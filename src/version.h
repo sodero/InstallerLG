@@ -11,7 +11,7 @@
 #define VERSION_H_
 
 #ifndef _VER_
-#define _VER_ 1.0.5
+#define _VER_ 1.0.6
 #endif
 
 #define MAJOR 44

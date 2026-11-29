@@ -14,7 +14,7 @@
 @{" License          " LINK "License"} InstallerLG software license
 
 @{B}-----------------------------------------------------------------------@{UB}
-Copyright © 2018-2025, Ola Söder. All rights reserved.
+Copyright © 2018-2026, Ola Söder. All rights reserved.
 
 @ENDNODE
 
@@ -125,7 +125,7 @@ Russian translation.
 @{B}-----------------------------------------------------------------------@{UB}
 
 @{B}__VER__ (__NOW__)@{UB}
-- ?
+- AmigaOS 3 support.
 
 @{B}1.0.5 (2026-11-22)@{UB}
 - Invalid pointer type on aarch64 fix (Stefan Haubenthal).
