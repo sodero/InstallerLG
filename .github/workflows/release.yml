@@ -27,6 +27,10 @@ jobs:
           - name: MorphOS
             image: rolfkopman/mosenv
             mount: /gg/code
+          - name: AmigaOS 3
+            image: stefanreinauer/amiga-gcc:gcc-v16.2
+            mount: /opt/code
+            args: UNM=AmigaOS OS=AmigaOS CPU=m68k CC=m68k-amigaos-gcc DD=.. LHAFLAGS=ao5
 
     steps:
     - name: Checkout code
@@ -37,7 +41,7 @@ jobs:
         docker run --rm \
           -v ${{ github.workspace }}:${{ matrix.platform.mount }} \
           -w ${{ matrix.platform.mount }} \
-          ${{ matrix.platform.image }} make -C dist
+          ${{ matrix.platform.image }} make -C dist ${{ matrix.platform.args }}
 
     - name: Publish release
       uses: softprops/action-gh-release@v1

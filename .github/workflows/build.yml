@@ -32,6 +32,11 @@ jobs:
             short: ppc-morphos
             image: rolfkopman/mosenv
             mount: /gg/code
+          - name: AmigaOS 3
+            short: m68k-amigaos
+            image: stefanreinauer/amiga-gcc:gcc-v16.2
+            mount: /opt/code
+            args: UNM=AmigaOS OS=AmigaOS CPU=m68k CC=m68k-amigaos-gcc DD=.. LHAFLAGS=ao5
 
     steps:
     - name: Checkout code
@@ -44,7 +49,7 @@ jobs:
           -w ${{ matrix.platform.mount }} \
           -e VER=${{ github.sha }} \
           ${{ matrix.platform.image }} \
-          make CEXT=-D_VER_=${{ github.sha }} -C dist
+          make CEXT=-D_VER_=${{ github.sha }} -C dist ${{ matrix.platform.args }}
 
     - name: Save artifact
       uses: actions/upload-artifact@v4
