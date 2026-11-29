@@ -34,7 +34,7 @@ CDEF = -D_DEFAULT_SOURCE -D_GNU_SOURCE
 else
 ifeq ($(OS),Darwin)
 CGEN = -g -std=c99
-CWRN += -Wno-invalid-utf8 -Wno-unused-but-set-variable
+CWRN += -Wno-invalid-utf8 -Wno-unused-but-set-variable -Wno-unknown-warning-option
 else
 ifeq ($(OS),Windows_NT)
 CC = x86_64-w64-mingw32-gcc.exe
@@ -84,7 +84,7 @@ $(EXE): $(OBJ) parser.o lexer.o
 	$(CC) $^ -o $@ $(LDLIBS)
 
 parser.o: parser.c
-	$(CC) $(CFLAGS) -c $<
+	$(CC) $(CFLAGS) -Wno-unused-but-set-variable -c $<
 
 lexer.o: lexer.c
 	$(CC) $(CINC) $(CDEF) $(CGEN) -c $<

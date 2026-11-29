@@ -110,10 +110,10 @@ inp_t gui_choice(const char *msg, const char *hlp, const char **nms, int32_t def
         if(strcmp(response, "H\n") == 0) {
             printf("%s\n", hlp);
         } else if(strcmp(response, "\n") == 0) {
-            *ret = 1UL << def;
+            *ret = def;
             choseAnswer = true;
         } else if(strcmp(response, "0\n") == 0) {
-            *ret = 1;
+            *ret = 0;
             choseAnswer = true;
         } else {
             int32_t res = atoi(response);
@@ -425,9 +425,11 @@ inp_t gui_setmedia(int mid, int32_t act, const char *par)
     return G_TRUE;
 }
 
-inp_t gui_showmedia(const int *mid, const char* mda, int32_t act)
+inp_t gui_showmedia(int32_t *mid, const char* mda, int32_t act)
 {
-    printf("Set media with mid %d, act %d and mda %s", *mid, act, mda);
+    static int32_t num;
+    *mid = num++;
+    printf("Show media with mid %d, act %d and mda %s", *mid, act, mda);
 
     return G_TRUE;
 }
