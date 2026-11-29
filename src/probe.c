@@ -295,12 +295,12 @@ entry_p n_database(entry_p contxt)
     else if(strcasecmp(feat, "graphics-mem") == 0)
     {
         // Get free chipmem.
-        snprintf(buf_get(B_KEY), buf_len(), "%d", h_chipmem());
+        snprintf(buf_get(B_KEY), buf_len(), "%d", (int) h_chipmem());
     }
     else if(strcasecmp(feat, "total-mem") == 0)
     {
         // Get free fast + chipmem.
-        snprintf(buf_get(B_KEY), buf_len(), "%d", h_totalmem());
+        snprintf(buf_get(B_KEY), buf_len(), "%d", (int) h_totalmem());
     }
     else
     {

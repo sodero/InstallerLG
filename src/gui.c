@@ -92,10 +92,28 @@ Object *STDARGS VARARGS68K DoSuperNew(struct IClass *cl, Object *obj, ...)
 
     return rc;
 }
+#  elif defined(__amigaos3__)
+#   include <stdarg.h>
+Object *DoSuperNew(struct IClass *cl, Object *obj, ...)
+{
+    Object *rc;
+    va_list args;
+
+    va_start(args, obj);
+    rc = (Object *) DoSuperMethod(cl, obj, OM_NEW, args, NULL);
+    va_end(args);
+
+    return rc;
+}
 #  endif
 # endif
 # define DISPATCH_HEAD
-# define DISPATCH_ARGS Class *cls, Object *obj, Msg msg
+# ifdef __amigaos3__
+#  define DISPATCH_ARGS Class *cls __asm("a0"), Object *obj __asm("a2"), \
+  Msg msg __asm("a1")
+# else
+#  define DISPATCH_ARGS Class *cls, Object *obj, Msg msg
+# endif
 # define DISPATCH_GATE(C) C ## Dispatch
 # define CLASS_DEF(C) \
   struct MUI_CustomClass * C ## Class; \

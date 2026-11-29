@@ -55,7 +55,7 @@ ifeq ($(CPU),m68k)
 CDEF = -D__amigaos3__
 CWRN += -Wno-incompatible-pointer-types
 CGEN += -noixemul
-LDLIBS += -noixemul -lm -lmui
+LDLIBS += -noixemul -lm -lmui -Wl,-u,___stkinit
 else
 CDEF = -D__USE_INLINE__ -DUSE_OLD_ANCHORPATH
 CWRN += -Wno-deprecated-declarations

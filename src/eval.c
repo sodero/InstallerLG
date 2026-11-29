@@ -331,7 +331,7 @@ static char *h_str_num(entry_p entry)
     LG_ASSERT(entry->name, "");
 
     // Create formatted string and return.
-    snprintf(entry->name, LG_NUMLEN, "%d", entry->id);
+    snprintf(entry->name, LG_NUMLEN, "%d", (int) entry->id);
     return entry->name;
 }
 

@@ -4342,7 +4342,7 @@ void h_log(entry_p contxt, const char *fmt, ...)
     if(file)
     {
         // Line number and function name as prefix.
-        cnt = fprintf(file, "[%d:%s] ", contxt->id, contxt->name);
+        cnt = fprintf(file, "[%d:%s] ", (int) contxt->id, contxt->name);
 
         // Append formatted string.
         if(cnt > 0)
