@@ -54,3 +54,4 @@
 (user 2) (set @strict 0) (run "echo script" (confirm) (help "h")); "","h0 script 0",""
 (user 2) (set @strict 0) (run "echo script" (confirm) (prompt "p")); "","p0 script 0",""
 (set @execute-dir "_rn_") (run "ls") ; "mkdir _rn_ && touch _rn_/1","1 0","rm -rf _rn_"
+(run (confirm) (prompt "p") (help "h") (cat "echo " "script")); "","script 0",""

@@ -39,7 +39,10 @@
 %define api.pure full
 %lex-param   { yyscan_t scanner }
 %parse-param { yyscan_t scanner }
-%expect 10
+%expect 7
+/* Options are left associative, '(o1) (o2) (o3)' is '((o1) (o2)) (o3)'. Reducing 'opts opts' before shifting the next '(' keeps the parser in a state where that                      */
+/* '(' can start another option or something else, like the command in '(run (confirm) (prompt "p") (cat "c"))'. Only 'opts: opts opts' has a precedence.                              */
+%left '('
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Primitives                                                                                                                                                                           */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
@@ -115,7 +118,7 @@ vps:            vps vps                          { $$ = merge($1, $2); } |
                 opts vps                         { $$ = merge($1, $2);  } |
                 vp                               { $$ = push(new_contxt(), $1); } |
                 '(' vps ')'                      { $$ = $2; };
-opts:           opts opts                        { $$ = merge($1, $2); } |
+opts:           opts opts %prec '('              { $$ = merge($1, $2); } |
                 opt                              { $$ = push(new_contxt(), $1); } |
                 '(' opts ')'                     { $$ = $2; };
 xpb:            '(' vps ')'                      { $$ = $2; } |

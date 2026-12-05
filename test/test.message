@@ -29,3 +29,4 @@
 (message "1" (safe)) ; "","101",""
 (set @strict 0) (message undef (all)) ; "","01",""
 (set @strict 0) (set def "1") (message def "" "" undef (all)) ; "","101",""
+(message (all) (help "h") (cat "a")) ; "","ha01",""
