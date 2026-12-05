@@ -27,6 +27,7 @@
 
 #include <limits.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
 
@@ -69,8 +70,36 @@ static bool arg_post(void)
         // Lock might be invalid. The script might not exist.
         UnLock(lock);
 #else
-        // Prepend redundant path in test mode.
-        (void) snprintf(buf_get(B_KEY), buf_len(), "./%s", args[ARG_SCRIPT]);
+        // Like on Amiga systems, use the absolute path. arg_init() changes the
+        // current directory to the home directory, so a relative path would
+        // only work if the script was in the current directory to begin with.
+#if defined(__MINGW32__)
+        char *abs = _fullpath(NULL, args[ARG_SCRIPT], 0);
+#else
+        char *abs = realpath(args[ARG_SCRIPT], NULL);
+#endif
+
+        if(abs)
+        {
+            (void) snprintf(buf_get(B_KEY), buf_len(), "%s", abs);
+            free(abs);
+#if defined(__MINGW32__)
+            // h_pathonly() only knows about '/' and ':'.
+            for(char *chr = buf_get(B_KEY); *chr; chr++)
+            {
+                *chr = *chr == '\\' ? '/' : *chr;
+            }
+#endif
+        }
+        else
+        {
+            // Use script name if we fail to get the absolute path, the script
+            // might not exist. Prepend './' to relative paths so that we have
+            // a home directory, refer to h_pathonly().
+            (void) snprintf(buf_get(B_KEY), buf_len(), "%s%s",
+                            *args[ARG_SCRIPT] == '/' ? "" : "./",
+                            args[ARG_SCRIPT]);
+        }
 #endif
 
         // Copy of the (hopefully) absolute script path.

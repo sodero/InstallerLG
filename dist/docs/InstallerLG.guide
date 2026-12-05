@@ -132,6 +132,7 @@ Russian translation.
 
 @{B}__VER__ (__NOW__)@{UB}
 - SYNTAX switch, check the syntax of a script without executing it.
+- Scripts outside the current directory can be used on non-Amiga systems.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
