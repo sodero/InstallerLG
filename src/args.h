@@ -28,6 +28,7 @@ enum
     ARG_APPBANNER,
     ARG_NOLOG,
     ARG_NOPRETEND,
+    ARG_SYNTAX,
     ARG_OLDDIR,
     ARG_HOMEDIR,
     ARG_ICON,

@@ -74,6 +74,12 @@ undefined variables, invalid string formats, file permission problems
 and more. Please note that setting this variable won't break anything
 if another interpreter is used.
 
+Scripts can be checked for syntax errors without being executed by
+using the SYNTAX switch, e.g. 'Installer MyScript SYNTAX'. Nothing is
+installed and no GUI is shown. Syntax errors are printed with their
+line numbers. The return code is 0 (OK) if the script is valid, 10
+(ERROR) on syntax errors and 20 (FAIL) if the script can't be read.
+
 Unlike the original AmigaOS implementation, the (effect) statement is
 treated like any other statement by InstallerLG. This means that it's
 possible to change effect during the installation.
@@ -125,7 +131,7 @@ Russian translation.
 @{B}-----------------------------------------------------------------------@{UB}
 
 @{B}__VER__ (__NOW__)@{UB}
-- ?
+- SYNTAX switch, check the syntax of a script without executing it.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

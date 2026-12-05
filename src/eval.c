@@ -425,11 +425,20 @@ entry_p invoke(entry_p entry)
 //------------------------------------------------------------------------------
 // Name:        run
 // Description: Run script. Setup and teardown of everything, GUI included.
+//              With the SYNTAX switch set, the script is not executed. We
+//              only get here if it parsed, so there is nothing left to do.
 // Input:       entry_p entry:  The start symbol, refer to the parser.
 // Return:      -
 //------------------------------------------------------------------------------
 void run(entry_p entry)
 {
+    // Syntax check only. Nothing is executed and the GUI is never opened.
+    if(arg_get(ARG_SYNTAX))
+    {
+        del(entry);
+        return;
+    }
+
     // Is there an 'effect' statement in there?
     entry_p status = native_exists(entry, n_effect);
 

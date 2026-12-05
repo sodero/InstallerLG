@@ -335,6 +335,11 @@ int main(int argc, char **argv)
         }
     }
 
+#ifndef AMIGA
+    // Remember whether this is a syntax check. The arguments are freed below.
+    bool syntax = arg_get(ARG_SYNTAX) != NULL;
+#endif
+
     // Free all resources allocated by the argument handling routines.
     // This must be done even if arg_init() fails.
     arg_done();
@@ -343,8 +348,9 @@ int main(int argc, char **argv)
     // error is an ERROR and file not found / readable a FAIL.
     return (!ret ? ret : (ret == 1 ? RETURN_ERROR : RETURN_FAIL));
 #else
-    // Ignore errors on non Amiga systems.
-    return 0;
+    // Ignore errors on non Amiga systems, unless this is a syntax check. Then
+    // use the Amiga DOS values, 10 (ERROR) and 20 (FAIL), on all systems.
+    return syntax && ret ? (ret == 1 ? 10 : 20) : 0;
 #endif
 }
 

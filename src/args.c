@@ -33,6 +33,18 @@
 static char *args[ARG_NUMBER_OF];
 
 //------------------------------------------------------------------------------
+// Name:        arg_switch
+// Description: Tell switches from strings. Switches are booleans, set when
+//              non-NULL. Their values are never copied or freed.
+// Input:       size_t arg:     Argument index. Refer to ARG_* in args.h.
+// Return:      'true' if the argument is a switch, 'false' otherwise.
+//------------------------------------------------------------------------------
+static bool arg_switch(size_t arg)
+{
+    return arg == ARG_NOLOG || arg == ARG_NOPRETEND || arg == ARG_SYNTAX;
+}
+
+//------------------------------------------------------------------------------
 // Name:        arg_post
 // Description: Postprocess arguments from WB and CLI.
 // Input:       -
@@ -72,11 +84,11 @@ static bool arg_post(void)
         }
     }
 
-    // Copy string arguments. Note that we skip NOLOG and NOPRETEND, these are
-    // interpreted as booleans.
+    // Copy string arguments. Note that we skip switches, these are interpreted
+    // as booleans.
     for(size_t arg = ARG_APPNAME; arg < ARG_OLDDIR; arg++)
     {
-        if(args[arg] && arg != ARG_NOLOG && arg != ARG_NOPRETEND)
+        if(args[arg] && !arg_switch(arg))
         {
             args[arg] = DBG_ALLOC(strdup(args[arg]));
         }
@@ -102,7 +114,7 @@ static bool arg_cli(int argc, char **argv)
     (void) argv;
 
     const char *tpl = "SCRIPT/A,APPNAME/K,MINUSER/K,DEFUSER/K,LANGUAGE/K,"
-        "LOGFILE/K,APPBANNER/K,NOLOG/S,NOPRETEND/S";
+        "LOGFILE/K,APPBANNER/K,NOLOG/S,NOPRETEND/S,SYNTAX/S";
 
     // Use the builtin commandline parser.
     struct RDArgs *rda = (struct RDArgs *) ReadArgs(tpl, (IPTR *) args, NULL);
@@ -123,16 +135,27 @@ static bool arg_cli(int argc, char **argv)
     // Return the result of arg_post().
     return ret;
 #else
-    // On non-AMIGA systems, or in test mode, only the script name is supported.
-    if(argc < 2)
+    // On non-AMIGA systems, the script name and the SYNTAX switch are the only
+    // arguments supported. Like ReadArgs(), accept the switch in any position.
+    for(int arg = 1; arg < argc; arg++)
+    {
+        if(!strcasecmp(argv[arg], "SYNTAX"))
+        {
+            // Any non-NULL value means set. Refer to arg_switch().
+            args[ARG_SYNTAX] = argv[arg];
+        }
+        else if(!args[ARG_SCRIPT])
+        {
+            args[ARG_SCRIPT] = argv[arg];
+        }
+    }
+
+    if(!args[ARG_SCRIPT])
     {
         // Missing argument(s)
         fputs(tr(S_RQMS), stderr);
         return false;
     }
-
-    // This is the only argument we can handle on non-Amigas.
-    args[ARG_SCRIPT] = argv[1];
 
     // Copy and return.
     return arg_post();
@@ -336,11 +359,11 @@ void arg_done(void)
         chdir(args[ARG_OLDDIR]);
     }
 
-    // Free what we have allocated. Note that we skip NOLOG and NOPRETEND, these
-    // are non-valid pointers interpreted as booleans.
+    // Free what we have allocated. Note that we skip switches, these are
+    // non-valid pointers interpreted as booleans.
     for(size_t arg = ARG_SCRIPT; arg < ARG_NUMBER_OF; arg++)
     {
-        if(arg != ARG_NOLOG && arg != ARG_NOPRETEND)
+        if(!arg_switch(arg))
         {
             free(args[arg]);
         }
