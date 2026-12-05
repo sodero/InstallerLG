@@ -133,6 +133,8 @@ Russian translation.
 @{B}__VER__ (__NOW__)@{UB}
 - SYNTAX switch, check the syntax of a script without executing it.
 - Scripts outside the current directory can be used on non-Amiga systems.
+- A (procedure) can end in a value, its return value, as in
+  (procedure P (set x 1) x).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
