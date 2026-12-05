@@ -141,6 +141,8 @@ Russian translation.
   arguments in order, first to last, not last to first.
 - Strings ending in an escaped backslash, like "C:\\", no longer run on
   to the next quote.
+- A (procedure) can end in a value, its return value, as in
+  (procedure P (set x 1) x).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
