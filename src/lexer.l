@@ -269,6 +269,41 @@ int yyerror(yyscan_t scanner, const char *err)
 }
 
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* yywarn                                                                                                                                                                               */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+// Number of warnings so far. Refer to main().
+static int warnings;
+
+void yywarn(yyscan_t scanner, entry_p arg, const char *err)
+{
+    // Warnings are about valid code that is most likely a mistake, such as
+    // arguments that are ignored. Only syntax checks show them. Executing a
+    // script is not affected.
+    if(arg_get(ARG_SYNTAX))
+    {
+        // Use the line number of the offending argument if there is one.
+        int line = yyget_lineno(scanner);
+        const char *info = arg && arg->name ? arg->name : "";
+        char num[12];
+
+        if(arg && arg->type == NUMBER)
+        {
+            // The ID of a number is its value, and it has no name.
+            (void) snprintf(num, sizeof(num), "%d", (int) arg->id);
+            info = num;
+        }
+        else if(arg && arg->id > 0)
+        {
+            line = arg->id;
+        }
+
+        // Same format as syntax errors.
+        fprintf(stderr, tr(S_SYNT), line, err, info);
+        warnings++;
+    }
+}
+
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Main                                                                                                                                                                                 */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 int main(int argc, char **argv)
@@ -345,12 +380,15 @@ int main(int argc, char **argv)
     arg_done();
 #ifdef AMIGA
     // Translate value of ret to the appropriate Amiga DOS return value. Syntax
-    // error is an ERROR and file not found / readable a FAIL.
-    return (!ret ? ret : (ret == 1 ? RETURN_ERROR : RETURN_FAIL));
+    // error is an ERROR, file not found / readable a FAIL and warnings (syntax
+    // check only) a WARN.
+    return (!ret ? (warnings ? RETURN_WARN : ret) :
+            (ret == 1 ? RETURN_ERROR : RETURN_FAIL));
 #else
     // Ignore errors on non Amiga systems, unless this is a syntax check. Then
-    // use the Amiga DOS values, 10 (ERROR) and 20 (FAIL), on all systems.
-    return syntax && ret ? (ret == 1 ? 10 : 20) : 0;
+    // use the Amiga DOS values, 5 (WARN), 10 (ERROR) and 20 (FAIL), on all
+    // systems.
+    return syntax ? (ret ? (ret == 1 ? 10 : 20) : (warnings ? 5 : 0)) : 0;
 #endif
 }
 
