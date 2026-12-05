@@ -46,3 +46,4 @@
 (user 1) (execute "_ex_" (confirm 0) (prompt "p") (help "h")); "cp ../test/data.execute.i1 _ex_","ph0 execute _ex_ 0","rm -f _ex_"
 (user 0) (execute "_ex_" (confirm 0) (prompt "p") (help "h")); "cp ../test/data.execute.i1 _ex_","ph0 execute _ex_ 0","rm -f _ex_"
 (user 0) (execute "_ex_" (prompt "p") (help "h")); "cp ../test/data.execute.i1 _ex_","execute _ex_ 0","rm -f _ex_"
+(execute (confirm 0) (prompt "p") (help "h") (cat "_ex_") "extra"); "cp ../test/data.execute.i1 _ex_","ph0 execute _ex_ extra 0","rm -f _ex_"
