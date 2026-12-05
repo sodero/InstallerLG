@@ -139,6 +139,8 @@ Russian translation.
 - SYNTAX warns about extra arguments to (if). They are ignored.
 - (message), (welcome), (abort), (exit), (run) and others evaluate their
   arguments in order, first to last, not last to first.
+- Strings ending in an escaped backslash, like "C:\\", no longer run on
+  to the next quote.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
