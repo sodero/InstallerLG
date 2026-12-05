@@ -133,6 +133,8 @@ Russian translation.
 @{B}__VER__ (__NOW__)@{UB}
 - SYNTAX switch, check the syntax of a script without executing it.
 - Scripts outside the current directory can be used on non-Amiga systems.
+- (message), (welcome), (abort), (exit), (run) and others evaluate their
+  arguments in order, first to last, not last to first.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

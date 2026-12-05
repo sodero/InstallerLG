@@ -791,9 +791,11 @@ char *get_chlstr(entry_p contxt, bool pad)
     // and thereby set of side effects more than once. A pointer is not
     // enough: the string may belong to an entry that a later evaluation
     // changes, such as the result of a procedure that is called again.
-    while(cnt > 0)
+    size_t ndx = 0;
+
+    for(child = contxt->children; ndx < cnt; child++)
     {
-        entry_p cur = *(--child);
+        entry_p cur = *child;
 
         // Ignore contexts.
         if(cur->type == CONTXT)
@@ -801,16 +803,17 @@ char *get_chlstr(entry_p contxt, bool pad)
             continue;
         }
 
-        // Go backwards, evaluate and increase total string length as
-        // we go. Also, include padding if necessary.
+        // Evaluate in order, first to last, since evaluation can have side
+        // effects that later children depend on. Increase total string
+        // length as we go. Also, include padding if necessary.
         char *val = DBG_ALLOC(strdup(str(cur)));
 
         // Free what we have on OOM.
         if(!val)
         {
-            while(stv[cnt])
+            while(ndx > 0)
             {
-                free(stv[cnt++]);
+                free(stv[--ndx]);
             }
 
             free(stv);
@@ -818,8 +821,8 @@ char *get_chlstr(entry_p contxt, bool pad)
             return NULL;
         }
 
-        stv[--cnt] = val;
-        len += strlen(stv[cnt]) + (pad ? 1 : 0);
+        stv[ndx++] = val;
+        len += strlen(val) + (pad ? 1 : 0);
     }
 
     // Memory to hold the full concatenation.
@@ -828,13 +831,12 @@ char *get_chlstr(entry_p contxt, bool pad)
     if(ret)
     {
         // The concatenation, 'stv' is null terminated.
-        while(stv[cnt])
+        for(ndx = 0; stv[ndx]; ndx++)
         {
-            strncat(ret, stv[cnt], len + 1 - strlen(ret));
-            cnt++;
+            strncat(ret, stv[ndx], len + 1 - strlen(ret));
 
             // Is padding applicable?
-            if(pad && stv[cnt])
+            if(pad && stv[ndx + 1])
             {
                 // Insert whitespace.
                 strncat(ret, " ", len + 1 - strlen(ret));
