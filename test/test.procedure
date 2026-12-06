@@ -85,3 +85,5 @@
 (procedure f1 "s") (f1); "","s",""
 (procedure f1 42) (f1); "","42",""
 (procedure f1 a "s") (f1 1); "","s",""
+(procedure P a (+ a 1)) (debug (P 2 (safe))) ; "","Line 1: syntax error, option outside of a command 'safe'",""
+(set m "x") (askchoice (prompt (m (default 1))) (help "h") (choices "a" "b")) ; "","Line 1: Undefined function 'm' 0",""

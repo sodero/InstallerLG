@@ -46,3 +46,4 @@
 (set @strict 0) (askchoice (prompt "p") (help "h") (choices b c d) (default 2)) ; "","2",""
 (set @strict 0) (askchoice (prompt "p") (help "h") (choices "b" "c" "d") (default d)) ; "","phb00 0",""
 (askchoice (set x "p") (prompt x) (help "h") (choices "a" "b" "c")) ; "","pha00 0",""
+(set @strict 0) (set m "p") (askchoice (prompt (m (default 1))) (help "h") (choices "a" "b")) ; "","pha10 1",""

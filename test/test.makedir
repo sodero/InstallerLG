@@ -39,3 +39,7 @@
 (user 1) (makedir "_md_" (confirm 2) (prompt "p") (help "h")) ; "rm -Rf _md_","1","test -d _md_ && rm -Rf _md_"
 (user 1) (makedir "_md_" (confirm "EXPERT") (prompt "p") (help "h")) ; "rm -Rf _md_","1","test -d _md_ && rm -Rf _md_"
 (makedir (tackon "." "_md_" (infos))) ; "rm -Rf _md_ _md_.info && mkdir _md_","1","test -f _md_.info && rm -Rf _md_ _md_.info"
+(set @strict 0) (set d "_md_") (makedir (d (infos))) ; "rm -Rf _md_ _md_.info","1","test -d _md_ && test -f _md_.info && rm -Rf _md_ _md_.info"
+(procedure P a (cat a "d_")) (makedir (P "_m" (infos))) ; "rm -Rf _md_ _md_.info","1","test -d _md_ && test -f _md_.info && rm -Rf _md_ _md_.info"
+(set @strict 0) (set d "_md_") (makedir (d (infos))) ; "","1","printf '(makedir (d (infos)))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w && rm -Rf _md_ _md_.info"
+(set @strict 0) (set d "_md_") (makedir (d (infos))) ; "","1","(echo && echo && echo '(makedir (d 1 (infos)))') > _w && $prg _w SYNTAX 2>&1 | grep -q '^Line 3: warning, option in a procedure call or format clause .infos.$' && rm _w && rm -Rf _md_ _md_.info"

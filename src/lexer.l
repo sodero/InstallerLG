@@ -322,8 +322,9 @@ void yywarn(yyscan_t scanner, entry_p arg, const char *err)
             (void) snprintf(num, sizeof(num), "%d", (int) arg->id);
             info = num;
         }
-        else if(arg && arg->id > 0)
+        else if(arg && arg->id > 0 && arg->type != OPTION)
         {
+            // The ID of an option is its kind, not a line number.
             line = arg->id;
         }
 

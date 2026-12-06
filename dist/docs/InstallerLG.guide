@@ -167,6 +167,10 @@ Russian translation.
   file, like the CBM Installer (FAXX-dt).
 - (=) accepts extra arguments like the CBM Installer: they are evaluated
   but not compared. SYNTAX warns about them (SkyChat, SlotMachine).
+- Options in a procedure call or a format clause headed by a variable,
+  (makedir (dir (infos))), go to the enclosing command, as in a format
+  clause with a string. SYNTAX warns about them (cdxNetL, DMS_MUI,
+  DVD-RAM, Dune and ICFDesert Greek translations).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
