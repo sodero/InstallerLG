@@ -82,3 +82,6 @@
 (procedure f1 a (set b (+ a 1)) b) (f1 4); "","5",""
 (procedure f1 (set a 1) "s") (f1); "","s",""
 (procedure f1 (set a 1) 42) (f1); "","42",""
+(procedure f1 "s") (f1); "","s",""
+(procedure f1 42) (f1); "","42",""
+(procedure f1 a "s") (f1 1); "","s",""

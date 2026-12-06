@@ -73,7 +73,7 @@
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Token data types                                                                                                                                                                     */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-%type<e> /* all nodes    */ start s p pp ps ivp vp vps dynopt opt opts xpb xpbs np nps sps par c cv cvv add sub lt lte neq gt gte eq set cus dcl fmt if while until and or xor bitand
+%type<e> /* all nodes    */ start s p pp ps ivp vp vps dynopt opt opts xpb xpbs np nps cp sps par c cv cvv add sub lt lte neq gt gte eq set cus dcl fmt if while until and or xor bitand
        /*                */ bitor bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk cat exists expandpath not
        /*                */ earlier fileonly getassign getdefaulttool getposition getstack gettooltype getdevice getdiskspace getenv getsize getsum getversion iconinfo querydisplay
        /*                */ pathonly patmatch div select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib database debug delete execute exit
@@ -89,7 +89,7 @@
 /* Primitive strings are freed like you would expect                                                                                                                                    */
 %destructor { free($$); }   SYM STR
 /* Complex types are freed using the del() function found in alloc.c                                                                                                                   */
-%destructor { del($$); }    s p pp ps ivp vp vps dynopt opt opts xpb xpbs np nps sps par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
+%destructor { del($$); }    s p pp ps ivp vp vps dynopt opt opts xpb xpbs np nps cp sps par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
                             bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk exists expandpath earlier not
                             fileonly getassign pattern getdefaulttool getposition getstack gettooltype optional resident override source getdevice getdiskspace getenv getsize getsum
                             getversion iconinfo querydisplay pathonly patmatch select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib
@@ -133,6 +133,10 @@ np:             INT                              { $$ = new_number($1); } |
                 OOM                              { $$ = NULL; YYFPRINTF(stderr, "Out of memory in line %d\n", LINE); YYABORT; };
 nps:            nps np                           { $$ = push($1, $2); } |
                 np                               { $$ = push(new_contxt(), $1); };
+cp:             INT                              { $$ = new_number($1); } |
+                HEX                              { $$ = new_number($1); } |
+                BIN                              { $$ = new_number($1); } |
+                STR                              { $$ = new_string($1); };
 sps:            sps SYM xpb                      { $$ = push(push($1, new_symbol($2)), $3) ; } |
                 SYM xpb                          { $$ = push(push(new_contxt(), new_symbol($1)), $2); } |
                 sps SYM                          { $$ = push($1, new_symbol($2)); } |
@@ -474,9 +478,11 @@ querydisplay:   '(' QUERYDISPLAY pp ')'          { $$ = new_native(DBG_ALLOC(str
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 dcl:            '(' DCL SYM par s ')'            { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, $4, $5)), NUMBER); } |
                 '(' DCL SYM par s np ')'         { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, $4, push($5, $6))), NUMBER); } |
+                '(' DCL SYM par cp ')'           { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, $4, push(new_contxt(), $5))), NUMBER); } |
                 '(' DCL SYM par ')'              { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, $4, NULL)), NUMBER); } |
                 '(' DCL SYM s ')'                { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, $4)), NUMBER); } |
                 '(' DCL SYM s np ')'             { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, push($4, $5))), NUMBER); } |
+                '(' DCL SYM cp ')'               { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, push(new_contxt(), $4))), NUMBER); } |
                 '(' DCL SYM ')'                  { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, NULL)), NUMBER); };
 cus:            '(' SYM ps ')'                   { $$ = new_cusref($2, LINE, $3); } |
                 '(' SYM ')'                      { $$ = new_cusref($2, LINE, NULL); };

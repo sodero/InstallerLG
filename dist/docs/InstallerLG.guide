@@ -143,6 +143,8 @@ Russian translation.
   to the next quote.
 - A (procedure) can end in a value, its return value, as in
   (procedure P (set x 1) x).
+- A (procedure) body can be a single string or number, as in
+  (procedure P ""), found in AmiTCP.
 - (run), (execute), (rexx) and (message) accept two or more options
   before a command that is a function call, e.g. (cat ...).
 - A sequence of statements, ((...) (...)), can be an argument or a
