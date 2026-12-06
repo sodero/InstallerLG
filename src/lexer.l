@@ -269,6 +269,29 @@ int yyerror(yyscan_t scanner, const char *err)
 }
 
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* yystray                                                                                                                                                                              */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+int yystray(yyscan_t scanner, entry_p nest)
+{
+    // Use the line number of the function holding the option if there is one.
+    entry_p opt = nest->children && exists(nest->children[0]) ? nest->children[0] : nest;
+    int line = nest->parent && nest->parent->type != CONTXT && nest->parent->id > 0 ? nest->parent->id : yyget_lineno(scanner);
+    const char *err = "syntax error, option outside of a command";
+
+    // Same as yyerror().
+    if(arg_argc(-1))
+    {
+        fprintf(stderr, tr(S_SYNT), line, err, opt->name ? opt->name : "");
+    }
+    else
+    {
+        error(NULL, line, ERR_PARSE, err);
+    }
+
+    return line;
+}
+
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* yywarn                                                                                                                                                                               */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 // Number of warnings so far. Refer to main().
@@ -281,6 +304,13 @@ void yywarn(yyscan_t scanner, entry_p arg, const char *err)
     // script is not affected.
     if(arg_get(ARG_SYNTAX))
     {
+        // Show the first statement of a sequence, ((...) (...)).
+        while(arg && arg->type == CONTXT && arg->children &&
+              exists(arg->children[0]))
+        {
+            arg = arg->children[0];
+        }
+
         // Use the line number of the offending argument if there is one.
         int line = yyget_lineno(scanner);
         const char *info = arg && arg->name ? arg->name : "";

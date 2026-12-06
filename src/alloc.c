@@ -699,6 +699,412 @@ void del(entry_p entry)
 }
 
 //------------------------------------------------------------------------------
+// Name:        nest
+// Description: Wrap options found inside an option or a function, e.g. (safe)
+//              in (cat "a" (safe)), in an OPT_NESTED option. The CBM Installer
+//              applies such options to the closest enclosing command, refer to
+//              hoist().
+// Input:       entry_p opts:   A CONTXT with the options.
+// Return:      entry_p:        An OPT_NESTED OPTION on success, NULL otherwise.
+//------------------------------------------------------------------------------
+entry_p nest(entry_p opts)
+{
+    return new_option(DBG_ALLOC(strdup("nested")), OPT_NESTED, opts);
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_nested
+// Description: Detach the OPT_NESTED options found in the children of an entry,
+//              and in their children, and push them to a CONTXT. Conditional
+//              options and (back) are left as they are, they are resolved when
+//              the command runs, refer to opt().
+// Input:       entry_p entry:  The entry to search.
+//              entry_p found:  A CONTXT to hold the OPT_NESTED options found.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_nested(entry_p entry, entry_p found)
+{
+    // Skip conditional options, (back) and procedure definitions.
+    if(!entry->children || entry->type == CUSTOM || (entry->type == OPTION &&
+      (entry->id == OPT_IFOPT || entry->id == OPT_SELOPT ||
+       entry->id == OPT_BACK)))
+    {
+        return;
+    }
+
+    for(size_t i = 0; exists(entry->children[i]);)
+    {
+        entry_p cur = entry->children[i];
+
+        // Only search what we own.
+        if(cur->parent != entry)
+        {
+            i++;
+            continue;
+        }
+
+        // Search the children first, nested options may contain nested options.
+        h_nested(cur, found);
+
+        if(cur->type != OPTION || cur->id != OPT_NESTED)
+        {
+            i++;
+            continue;
+        }
+
+        // Detach and close the gap.
+        for(size_t j = i; exists(entry->children[j]); j++)
+        {
+            entry->children[j] = exists(entry->children[j + 1]) ?
+                                 entry->children[j + 1] : NULL;
+        }
+
+        push(found, cur);
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        hoist
+// Description: Move options nested in the arguments and options of a command to
+//              the command itself, e.g. (dest) in (copyfiles (source "a" (dest
+//              "b"))) and (infos) in (makedir (tackon "a" "b" (infos))). This is
+//              what the CBM Installer does. Commands are created bottom up, so
+//              nested commands have already taken the options nested in them.
+// Input:       entry_p contxt: The CONTXT that will become the command.
+//              bool sub:       Put the options in a CONTXT of their own among
+//                              the children, like (run) and (execute) use.
+// Return:      entry_p:        The context.
+//------------------------------------------------------------------------------
+entry_p hoist(entry_p contxt, bool sub)
+{
+    // Nothing to search?
+    if(!contxt || !contxt->children)
+    {
+        return contxt;
+    }
+
+    entry_p found = new_contxt();
+
+    if(!found)
+    {
+        return contxt;
+    }
+
+    h_nested(contxt, found);
+
+    // Options go to the command, or to the CONTXT holding its options.
+    entry_p dst = contxt;
+
+    if(sub && exists(found->children[0]))
+    {
+        dst = NULL;
+
+        // Use the first CONTXT, if there is one.
+        for(size_t i = 0; !dst && exists(contxt->children[i]); i++)
+        {
+            if(contxt->children[i]->type == CONTXT)
+            {
+                dst = contxt->children[i];
+            }
+        }
+
+        // Create one if there isn't.
+        if(!dst)
+        {
+            dst = new_contxt();
+
+            if(dst)
+            {
+                push(contxt, dst);
+            }
+            else
+            {
+                dst = contxt;
+            }
+        }
+    }
+
+    // Move the options out of their wrappers.
+    for(size_t i = 0; exists(found->children[i]); i++)
+    {
+        entry_p wrap = found->children[i];
+
+        for(size_t j = 0; wrap->children && exists(wrap->children[j]); j++)
+        {
+            push(dst, wrap->children[j]);
+        }
+    }
+
+    // Free the empty wrappers.
+    del(found);
+    return contxt;
+}
+
+//------------------------------------------------------------------------------
+// Name:        stray
+// Description: Find an option nested in a function that isn't part of any
+//              command, e.g. (safe) in (set x (cat "a" (safe))). The CBM
+//              Installer rejects this, "parameter outside of statement". What
+//              is inside an option is not searched, options are resolved when
+//              the command runs, refer to opt().
+// Input:       entry_p entry:  The entry to search.
+// Return:      entry_p:        The OPT_NESTED option found, or NULL.
+//------------------------------------------------------------------------------
+entry_p stray(entry_p entry)
+{
+    if(!entry)
+    {
+        return NULL;
+    }
+
+    // Procedure bodies are found among the symbols.
+    for(size_t i = 0; entry->symbols && exists(entry->symbols[i]); i++)
+    {
+        entry_p cur = entry->symbols[i];
+        entry_p found = cur->type == CUSTOM && cur->parent == entry ?
+                        stray(cur) : NULL;
+
+        if(found)
+        {
+            return found;
+        }
+    }
+
+    for(size_t i = 0; entry->children && exists(entry->children[i]); i++)
+    {
+        entry_p cur = entry->children[i];
+
+        if(cur->parent != entry)
+        {
+            continue;
+        }
+
+        if(cur->type == OPTION)
+        {
+            if(cur->id == OPT_NESTED)
+            {
+                return cur;
+            }
+
+            continue;
+        }
+
+        entry_p found = stray(cur);
+
+        if(found)
+        {
+            return found;
+        }
+    }
+
+    return NULL;
+}
+
+
+//------------------------------------------------------------------------------
+// Name:        h_option_branch
+// Description: Tell whether a branch of an (if) picks options. A block that
+//              does is reordered, statements first and options last, so that
+//              resolving the block ends in an option, refer to opt().
+// Input:       entry_p branch: The branch.
+// Return:      bool:           'true' if the branch picks options.
+//------------------------------------------------------------------------------
+static entry_p h_dynopt(entry_p entry);
+static bool h_option_branch(entry_p branch)
+{
+    if(branch->type == OPTION)
+    {
+        return true;
+    }
+
+    if(branch->type != CONTXT || !branch->children)
+    {
+        return false;
+    }
+
+    size_t num = 0, opts = 0;
+
+    // Conditional statements may pick options too.
+    for(; exists(branch->children[num]); num++)
+    {
+        entry_p cur = branch->children[num];
+
+        if(cur->parent == branch)
+        {
+            branch->children[num] = h_dynopt(cur);
+            branch->children[num]->parent = branch;
+        }
+
+        opts += branch->children[num]->type == OPTION ? 1 : 0;
+    }
+
+    if(!opts || opts == num)
+    {
+        return opts != 0;
+    }
+
+    // Statements first, options last. Keep the order within each group.
+    entry_p *tmp = DBG_ALLOC(calloc(num, sizeof(entry_p)));
+
+    if(!tmp)
+    {
+        (void) PANIC(NULL);
+        return true;
+    }
+
+    size_t ndx = 0;
+
+    for(size_t i = 0; i < num; i++)
+    {
+        if(branch->children[i]->type != OPTION)
+        {
+            tmp[ndx++] = branch->children[i];
+        }
+    }
+
+    for(size_t i = 0; i < num; i++)
+    {
+        if(branch->children[i]->type == OPTION)
+        {
+            tmp[ndx++] = branch->children[i];
+        }
+    }
+
+    memcpy(branch->children, tmp, num * sizeof(entry_p));
+    free(tmp);
+    return true;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_dynopt
+// Description: Turn an (if) statement among the options of a command into a
+//              conditional option if a branch picks options, e.g. (if c
+//              ((set x 1) (default 1))).
+// Input:       entry_p entry:  Any entry.
+// Return:      entry_p:        A conditional option, or the entry as it was.
+//------------------------------------------------------------------------------
+static entry_p h_dynopt(entry_p entry)
+{
+    if(entry->type != NATIVE || !entry->children || entry->call != n_if)
+    {
+        return entry;
+    }
+
+    bool opts = false;
+
+    // The first child is the condition, the rest are branches.
+    for(size_t i = 1; exists(entry->children[0]) &&
+                      exists(entry->children[i]); i++)
+    {
+        entry_p cur = entry->children[i];
+
+        if(cur->parent != entry)
+        {
+            continue;
+        }
+
+        if(cur->type != CONTXT)
+        {
+            entry->children[i] = h_dynopt(cur);
+            entry->children[i]->parent = entry;
+        }
+
+        opts = h_option_branch(entry->children[i]) || opts;
+    }
+
+    if(!opts)
+    {
+        return entry;
+    }
+
+    // Move the children to a conditional option.
+    entry_p chl = new_contxt();
+    entry_p dyn = chl ? new_option(DBG_ALLOC(strdup("ifopt")), OPT_IFOPT, chl) :
+                  NULL;
+
+    if(!dyn)
+    {
+        (void) PANIC(NULL);
+        return entry;
+    }
+
+    for(size_t i = 0; exists(entry->children[i]); i++)
+    {
+        push(dyn, entry->children[i]);
+    }
+
+    entry->children[0] = end();
+    del(entry);
+    return dyn;
+}
+
+//------------------------------------------------------------------------------
+// Name:        lift
+// Description: Move statements found among the options of a command out of it,
+//              to run before it, e.g. (copyfiles (source "") (set d (askdir))
+//              (dest d)). The Commodore Installer runs them in order and drops
+//              their values. Conditional statements that pick options become
+//              conditional options instead.
+// Input:       entry_p native: The command.
+//              size_t skip:    Number of arguments that aren't options.
+// Return:      entry_p:        The command, or a CONTXT holding the statements
+//                              followed by the command.
+//------------------------------------------------------------------------------
+entry_p lift(entry_p native, size_t skip)
+{
+    if(!native || !native->children)
+    {
+        return native;
+    }
+
+    entry_p block = NULL;
+
+    for(size_t i = skip; exists(native->children[i]);)
+    {
+        entry_p cur = native->children[i];
+
+        // Only options and what we don't own stay.
+        if(cur->type == OPTION || cur->parent != native)
+        {
+            i++;
+            continue;
+        }
+
+        entry_p dyn = h_dynopt(cur);
+
+        if(dyn->type == OPTION)
+        {
+            native->children[i++] = dyn;
+            dyn->parent = native;
+            continue;
+        }
+
+        // Detach and close the gap.
+        for(size_t j = i; exists(native->children[j]); j++)
+        {
+            native->children[j] = exists(native->children[j + 1]) ?
+                                  native->children[j + 1] : NULL;
+        }
+
+        if(!block)
+        {
+            block = new_contxt();
+
+            if(!block)
+            {
+                (void) PANIC(NULL);
+                del(cur);
+                continue;
+            }
+        }
+
+        push(block, cur);
+    }
+
+    return block ? push(block, native) : native;
+}
+
+//------------------------------------------------------------------------------
 // Name:        end
 // Description: Get entry_p sentinel.
 // Input:       -

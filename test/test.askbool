@@ -47,3 +47,6 @@
 (set @strict 0) (user 2) (askbool (prompt "p") (default 0) (choices "Ja" "Nej")) ; "","pJaNej0 1",""
 (set @strict 0) (user 2) (askbool (default 0) (choices "Ja" "Nej") (prompt "p")) ; "","pJaNej0 1",""
 (set @strict 0) (user 2) (askbool (default 0) (help "h") (choices "Ja" "Nej")) ; "","hJaNej0 1",""
+(user 0) (set c 1) (set r (askbool (prompt "p") (help "h") (if c ((set d 9) (default 1))))) (cat r d) ; "","19",""
+(user 0) (set c 0) (set r (askbool (prompt "p") (help "h") (if c ((set d 9) (default 1)) ((set d 8) (default 0))))) (cat r d) ; "","08",""
+(user 0) (set r (askbool (prompt "p") (help "h") ((default 1) (set d 9)))) (cat r d) ; "","19",""

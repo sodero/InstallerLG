@@ -26,6 +26,7 @@ typedef union
 int yyget_lineno(yyscan_t yyscanner);
 int yylex(YYSTYPE * yylval_param ,yyscan_t yyscanner);
 int yyerror(yyscan_t scanner, const char *err);
+int yystray(yyscan_t scanner, entry_p nest);
 void yywarn(yyscan_t scanner, entry_p arg, const char *err);
 
 #endif

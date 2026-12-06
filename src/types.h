@@ -123,7 +123,8 @@ typedef enum
     OPT_OKNODELETE,         // 46
     OPT_UNIX,               // 47
     OPT_INIT,               // 48
-    OPT_LAST,               // 49
+    OPT_NESTED,             // 49, options to be moved, never cached.
+    OPT_LAST,               // 50
 } opt_t;
 
 //------------------------------------------------------------------------------
