@@ -10,6 +10,7 @@
 #ifndef UTIL_H_
 #define UTIL_H_
 
+#include "error.h"
 #include "types.h"
 #include <dirent.h>
 #include <stdbool.h>
