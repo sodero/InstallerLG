@@ -199,6 +199,9 @@ Russian translation.
   (makedir (dir (infos))), go to the enclosing command, as in a format
   clause with a string. SYNTAX warns about them (cdxNetL, DMS_MUI,
   DVD-RAM, Dune and ICFDesert Greek translations).
+- (onerror) accepts values in place of statements, (onerror cleanup), and
+  ignores them like the CBM Installer: the procedure is not called.
+  SYNTAX warns about them (DOpus patches, vokabi, AmiTCP patch).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
