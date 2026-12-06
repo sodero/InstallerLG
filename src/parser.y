@@ -526,7 +526,11 @@ dcl:            '(' DCL sym par s ')'            { $$ = new_native(DBG_ALLOC(str
                 '(' DCL sym cp ')'               { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, push(new_contxt(), $4))), NUMBER); } |
                 '(' DCL sym ')'                  { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, NULL)), NUMBER); };
 cus:            '(' SYM ps ')'                   { $$ = new_cusref($2, LINE, $3); } |
-                '(' SYM ')'                      { $$ = new_cusref($2, LINE, NULL); };
+                '(' SYM ')'                      { $$ = new_cusref($2, LINE, NULL); } |
+                '(' SYM ps opts ')'              { yywarn(scanner, $4->children[0], "warning, option in a procedure call or format clause");
+                                                   $$ = new_cusref($2, LINE, push($3, nest($4))); } |
+                '(' SYM opts ')'                 { yywarn(scanner, $3->children[0], "warning, option in a procedure call or format clause");
+                                                   $$ = new_cusref($2, LINE, push(new_contxt(), nest($3))); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* prompt.c|h                                                                                                                                                                           */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/

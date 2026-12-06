@@ -195,6 +195,10 @@ Russian translation.
   does nothing but leave the dialog. SYNTAX warns about it (NewHomer).
 - (<), (<=), (>), (>=) and (<>) accept extra arguments like (=): they are
   evaluated but not compared, and SYNTAX warns about them (sofa, PGPAmi).
+- Options in a procedure call or a format clause headed by a variable,
+  (makedir (dir (infos))), go to the enclosing command, as in a format
+  clause with a string. SYNTAX warns about them (cdxNetL, DMS_MUI,
+  DVD-RAM, Dune and ICFDesert Greek translations).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

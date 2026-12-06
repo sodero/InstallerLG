@@ -48,3 +48,4 @@
 (askchoice (set x "p") (prompt x) (help "h") (choices "a" "b" "c")) ; "","pha00 0",""
 (askchoice (prompt "p") (help "h") (choices "a" "b") 1 (default 1)) ; "","pha10 1",""
 (set @back 1) (debug (askchoice (help "h") (prompt "p") (choices "a") (back))) ; "","pha01 <NIL> 1",""
+(set @strict 0) (set m "p") (askchoice (prompt (m (default 1))) (help "h") (choices "a" "b")) ; "","pha10 1",""
