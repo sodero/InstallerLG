@@ -35,3 +35,4 @@
 (askdir (if 1 (prompt (cat "p" (help "h")))) (default "d")) ; "","ph000d0 d",""
 (askdir (if 1 ((prompt (cat "p" (help "h"))) (default "d")))) ; "","ph000d0 d",""
 (set c 1) (askdir (prompt "p") (help "h") (if (= c 0) ((set s "d0") (default "D0"))) (if (= c 1) ((set s "d1") (default "D1")))) (debug s) ; "","ph000D10 d1 1",""
+(askdir (prompt "p") (help "h") (default "d") (newpath) (disk TRUE) (assigns 1)) ; "","ph111d0 d",""
