@@ -36,3 +36,4 @@
 (askoptions (prompt "p") (help "h") (default 1) (choices (if (IN %1110 0) (cat "A") ("")) (if (IN %1111 1) (cat "C") ("D")))) ; "","ph1-10 1",""
 (askoptions (prompt "p") (help "h") (default 1) (choices (if (IN %1110 0) ("") ("")) (if (IN %1111 1) (cat "C") ("D")))) ; "","ph1-10 1",""
 (askoptions (prompt "p") (help "h") (default 3) (choices (if (IN %1110 0) "" "") (if (IN %1111 1) "" ""))) ; "","ph3-10 3",""
+(askoptions (prompt "p") (help "h") (choices "a" ((set #i 1) (cat "b" #i)))) ; "","pha-1-10 -1",""

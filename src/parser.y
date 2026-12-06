@@ -39,7 +39,7 @@
 %define api.pure full
 %lex-param   { yyscan_t scanner }
 %parse-param { yyscan_t scanner }
-%expect 7
+%expect 6
 /* Options are left associative, '(o1) (o2) (o3)' is '((o1) (o2)) (o3)'. Reducing 'opts opts' before shifting the next '(' keeps the parser in a state where that                      */
 /* '(' can start another option or something else, like the command in '(run (confirm) (prompt "p") (cat "c"))'. Only 'opts: opts opts' has a precedence.                              */
 %left '('
@@ -107,12 +107,13 @@ s:              vps                              ;
 /* Phrase types                                                                                                                                                                         */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 p:              vp                               |
-                np                               ;
+                np                               |
+                '(' vps ')'                      { $$ = $2; } |
+                '(' vps np ')'                   { $$ = push($2, $3); };
 pp:             p p                              { $$ = push(push(new_contxt(), $1), $2); };
 ps:             ps p                             { $$ = push($1, $2); } |
                 p                                { $$ = push(new_contxt(), $1); };
-vp:             ivp                              |
-                '(' vp ')'                       { $$ = $2; };
+vp:             ivp                              ;
 vps:            vps vps                          { $$ = merge($1, $2); } |
                 vps opts                         { $$ = merge($1, $2);  } |
                 opts vps                         { $$ = merge($1, $2);  } |
@@ -121,9 +122,7 @@ vps:            vps vps                          { $$ = merge($1, $2); } |
 opts:           opts opts %prec '('              { $$ = merge($1, $2); } |
                 opt                              { $$ = push(new_contxt(), $1); } |
                 '(' opts ')'                     { $$ = $2; };
-xpb:            '(' vps ')'                      { $$ = $2; } |
-                '(' vps np ')'                   { $$ = push($2, $3); } |
-                p                                { $$ = push(new_contxt(), $1); };
+xpb:            p                                { $$ = $1->type == CONTXT ? $1 : push(new_contxt(), $1); };
 xpbs:           xpb                              { $$ = push(new_contxt(), $1); }|
                 xpbs xpb                         { $$ = push($1, $2); };
 np:             INT                              { $$ = new_number($1); } |

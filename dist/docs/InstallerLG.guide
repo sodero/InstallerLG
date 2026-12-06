@@ -145,6 +145,9 @@ Russian translation.
   (procedure P (set x 1) x).
 - (run), (execute), (rexx) and (message) accept two or more options
   before a command that is a function call, e.g. (cat ...).
+- A sequence of statements, ((...) (...)), can be an argument or a
+  condition, with the value of its last statement, e.g. (while ((set x
+  (askstring ...)) (= x ""))) (AmiTCP, AmigaGPT, raystorm).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
