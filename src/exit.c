@@ -43,8 +43,9 @@ entry_p n_abort(entry_p contxt)
         R_NUM(LG_FALSE);
     }
 
-    // Show the result of the concatenation unless it's empty.
-    if(*msg)
+    // Show the result of the concatenation unless it's empty or the abort is
+    // trapped. The CBM Installer doesn't show it then either.
+    if(*msg && !get_num(contxt, "@trap"))
     {
         gui_abort(msg);
     }
@@ -185,14 +186,63 @@ entry_p n_onerror(entry_p contxt)
 //
 // Refer to Installer.guide 1.19 (29.4.96) 1995-96 by ESCOM AG
 //
-// TODO: Currently all errors are trapped. Implement error categories.
+// Like the CBM Installer 43.3, all errors are trapped whatever the flags are,
+// and the code of the error is returned, 0 if there was none. (exit) is not an
+// error and ends the installation also when trapped.
 //------------------------------------------------------------------------------
+static int32_t h_trap_code(err_t err)
+{
+    switch(err)
+    {
+    case ERR_NONE:
+    case ERR_RESET:
+        return 0;
+
+    // (abort).
+    case ERR_ABORT:
+        return 1;
+
+    // Out of memory.
+    case ERR_PANIC:
+        return 2;
+
+    // DOS errors.
+    case ERR_READ:
+    case ERR_READ_FILE:
+    case ERR_READ_DIR:
+    case ERR_WRITE_FILE:
+    case ERR_WRITE_DIR:
+    case ERR_RENAME_FILE:
+    case ERR_DELETE_FILE:
+    case ERR_NOT_A_FILE:
+    case ERR_NOT_A_DIR:
+    case ERR_NO_SUCH_FILE_OR_DIR:
+    case ERR_GET_PERM:
+    case ERR_SET_PERM:
+    case ERR_EXEC:
+    case ERR_ASSIGN:
+    case ERR_INVALID_VOLUME:
+    case ERR_INVALID_ASSIGN:
+        return 4;
+
+    // Bad parameter data.
+    case ERR_OVERFLOW:
+    case ERR_VAL_INVALID:
+        return 5;
+
+    // Errors in the script.
+    default:
+        return 3;
+    }
+}
+
 entry_p n_trap(entry_p contxt)
 {
     // Two arguments.
     C_SANE(1, NULL);
 
-    // Enter trap mode.
+    // Enter trap mode, (trap) can be nested.
+    int32_t old = get_num(contxt, "@trap");
     set_num(contxt, "@trap", num(C_ARG(1)));
 
     // Resolve statements if there are any.
@@ -201,12 +251,19 @@ entry_p n_trap(entry_p contxt)
         (void) resolve(C_ARG(2));
     }
 
-    // Leave trap mode and clear errors.
-    set_num(contxt, "@trap", LG_FALSE);
-    RESET;
+    // Leave trap mode.
+    set_num(contxt, "@trap", old);
 
-    // TODO: Everything is OK.
-    R_NUM(LG_FALSE);
+    // (exit) and the user aborting the installation end it, trap or not.
+    if(DID_HALT)
+    {
+        R_NUM(LG_FALSE);
+    }
+
+    // Clear the error and return its code.
+    int32_t code = h_trap_code(error(NULL, 0, ERR_NONE, __func__));
+    RESET;
+    R_NUM(code);
 }
 
 //------------------------------------------------------------------------------
