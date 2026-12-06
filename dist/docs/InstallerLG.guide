@@ -162,6 +162,8 @@ Russian translation.
   (dest d)), and an (if) among them may pick options from a block, e.g.
   (if c ((set x 1) (default "a"))) (AKCC, KFrac, SView5 and others built
   from the same template, HSMathLibs, UMS).
+- (foreach) without a statement is accepted and does nothing for each
+  file, like the CBM Installer (FAXX-dt).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
