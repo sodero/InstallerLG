@@ -131,8 +131,18 @@ entry_p n_eq(entry_p contxt)
     C_SANE(1, NULL);
 
     // Translate the result of h_cmp or return 'true' dummy value.
-    R_NUM(exists(C_ARG(2)) && h_cmp(C_ARG(1), C_ARG(2)) != 0 ? LG_FALSE :
-                                                               LG_TRUE);
+    int32_t res = exists(C_ARG(2)) && h_cmp(C_ARG(1), C_ARG(2)) != 0 ?
+                  LG_FALSE : LG_TRUE;
+
+    // The CBM implementation evaluates extra arguments without comparing
+    // them, e.g. (= (exists "x") 0 (makedir "x")) always runs (makedir).
+    for(size_t i = 2; exists(C_ARG(2)) && exists(contxt->children[i]) &&
+                      NOT_ERR; i++)
+    {
+        resolve(contxt->children[i]);
+    }
+
+    R_NUM(res);
 }
 
 //------------------------------------------------------------------------------
