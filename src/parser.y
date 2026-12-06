@@ -355,10 +355,14 @@ neq:            '(' NEQ pp ps ')'                { yywarn(scanner, $4 && $4->chi
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* control.c|h                                                                                                                                                                          */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* In a statement, the CBM Installer takes options nested in (if) as options of the statement, also when one branch is a block and the other picks options only,                        */
+/* (copyfiles (source "s") (if c ((choices "a") (set x 1)) (choices "b")) (dest "d")). The (if) becomes a conditional option (h_dynopt).                                                */
 if:             '(' IF cvv ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, ignoring extra argument to (if)");
                                                    $$ = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, push($3, $4), DANGLE); } |
                 '(' IF cvv ')'                   { $$ = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, $3, DANGLE); } |
                 '(' IF cv ')'                    { $$ = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, $3, DANGLE); } |
+                '(' IF p xpb opts ')'            { $$ = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, push(push(push(new_contxt(), $3), $4), $5), DANGLE); } |
+                '(' IF p opts xpb ')'            { $$ = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, push(push(push(new_contxt(), $3), $4), $5), DANGLE); } |
                 '(' IF c ')'                     { $$ = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, push(new_contxt(), $3), DANGLE); };
 select:         '(' SELECT p xpbs ')'            { $$ = new_native(DBG_ALLOC(strdup("select")), LINE, n_select, push(push(new_contxt(), $3), $4), NUMBER); };
 until:          '(' UNTIL p vps ')'              { $$ = new_native(DBG_ALLOC(strdup("until")), LINE, n_until, push(push(new_contxt(), $3), $4), DANGLE); } |
