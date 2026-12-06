@@ -191,6 +191,8 @@ Russian translation.
 - Flag options such as (infos), (noposition), (all) and (safe) accept and
   ignore values, (infos TRUE), like the CBM Installer. SYNTAX warns about
   them (RexxLocalDates).
+- (back) may be empty, like (help) and (prompt). The Back button then
+  does nothing but leave the dialog. SYNTAX warns about it (NewHomer).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
