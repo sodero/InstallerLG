@@ -12,6 +12,7 @@
 
 #include "types.h"
 #include <stdbool.h>
+#include <stddef.h>
 
 //------------------------------------------------------------------------------
 // Allocation of entry_t types.
@@ -36,6 +37,7 @@ entry_p push(entry_p dst, entry_p src);
 entry_p nest(entry_p opts);
 entry_p hoist(entry_p contxt, bool sub);
 entry_p stray(entry_p entry);
+entry_p lift(entry_p native, size_t skip);
 entry_p end(void);
 
 #endif

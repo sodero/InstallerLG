@@ -154,6 +154,12 @@ Russian translation.
   (choices "a" "b" (prompt "p") (help "h"))) (Picasso96, CyberGraphX,
   the ak datatypes and others). An option without a command around it,
   e.g. (set x (cat "a" (safe))), is a syntax error.
+- Statements among the options of (copyfiles), (copylib), (textfile),
+  (tooltype), (iconinfo), (startup) and the (ask...) functions run
+  before the command, e.g. (copyfiles (source "a") (set d (askdir ...))
+  (dest d)), and an (if) among them may pick options from a block, e.g.
+  (if c ((set x 1) (default "a"))) (AKCC, KFrac, SView5 and others built
+  from the same template, HSMathLibs, UMS).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

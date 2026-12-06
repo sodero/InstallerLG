@@ -97,3 +97,4 @@
 (textfile (safe)) ; "","Line 1: Missing option 'dest' 0",""
 (textfile (safe) (quiet)) ; "","Line 1: Missing option 'dest' 0",""
 (textfile err (safe)) ; "","Line 1: syntax error, unexpected SYM, expecting '(' 'err'",""
+(textfile (dest "_tf_") (set a "x") (append a)) ; "rm -f _tf_","1","grep -qx x _tf_ && rm _tf_"
