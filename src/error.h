@@ -78,5 +78,6 @@ typedef enum
 // Don't use this function directly, use the macros above instead.
 //------------------------------------------------------------------------------
 err_t error(entry_p contxt, int32_t line, err_t type, const char *info);
+int32_t error_code(err_t err);
 
 #endif

@@ -226,6 +226,11 @@ Russian translation.
 - (if) inside a command may have one branch that is a block and one that
   picks options only, (copyfiles ... (if c ((choices "a") (set x 1))
   (choices "b"))), like in the CBM Installer (mpls_v1_4_demo).
+- Like in the CBM Installer, a DOS error sets @ioerr to its AmigaDOS
+  error code (e.g. 205, object not found), also outside (trap), so
+  (onerror) can report it. A trapped error, (abort) included, puts its
+  message in @error-msg, "<description>: <details>". Before, @ioerr was
+  only set by (run) and @error-msg never.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

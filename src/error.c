@@ -10,6 +10,14 @@
 #include "error.h"
 #include "gui.h"
 #include "util.h"
+#include <errno.h>
+#include <stdio.h>
+#include <stdlib.h>
+#include <string.h>
+
+#ifdef AMIGA
+#include <proto/dos.h>
+#endif
 
 //------------------------------------------------------------------------------
 // Name:        h_error_str
@@ -65,6 +73,198 @@ static const char *h_error_str(err_t err)
 }
 
 //------------------------------------------------------------------------------
+// Name:        error_code
+// Description: Translate an error to the code (trap) returns, like the CBM
+//              Installer: 1 abort, 2 out of memory, 3 error in the script, 4
+//              DOS error, 5 bad parameter data, 0 no error.
+// Input:       err_t err:          Type of error.
+// Return:      int32_t:            Error code.
+//------------------------------------------------------------------------------
+int32_t error_code(err_t err)
+{
+    switch(err)
+    {
+    case ERR_NONE:
+    case ERR_HALT:
+    case ERR_RESET:
+        return 0;
+
+    // (abort).
+    case ERR_ABORT:
+        return 1;
+
+    // Out of memory.
+    case ERR_PANIC:
+        return 2;
+
+    // DOS errors.
+    case ERR_READ:
+    case ERR_READ_FILE:
+    case ERR_READ_DIR:
+    case ERR_WRITE_FILE:
+    case ERR_WRITE_DIR:
+    case ERR_RENAME_FILE:
+    case ERR_DELETE_FILE:
+    case ERR_NOT_A_FILE:
+    case ERR_NOT_A_DIR:
+    case ERR_NO_SUCH_FILE_OR_DIR:
+    case ERR_GET_PERM:
+    case ERR_SET_PERM:
+    case ERR_EXEC:
+    case ERR_ASSIGN:
+    case ERR_INVALID_VOLUME:
+    case ERR_INVALID_ASSIGN:
+        return 4;
+
+    // Bad parameter data.
+    case ERR_OVERFLOW:
+    case ERR_VAL_INVALID:
+        return 5;
+
+    // Errors in the script.
+    default:
+        return 3;
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_ioerr
+// Description: Get the AmigaDOS error code of a DOS error, for @ioerr. On
+//              AmigaOS from IoErr(), elsewhere by translating errno, and from
+//              the type of error if neither tells.
+// Input:       err_t type:         Type of error.
+// Return:      int32_t:            AmigaDOS error code, 0 if unknown.
+//------------------------------------------------------------------------------
+static int32_t h_ioerr(err_t type)
+{
+    // Found by InstallerLG, not by a failing call.
+    switch(type)
+    {
+    case ERR_NO_SUCH_FILE_OR_DIR:
+        return 205;                     // ERROR_OBJECT_NOT_FOUND
+
+    case ERR_NOT_A_FILE:
+    case ERR_NOT_A_DIR:
+        return 212;                     // ERROR_OBJECT_WRONG_TYPE
+
+    default:
+        break;
+    }
+
+    #ifdef AMIGA
+    LONG ioe = IoErr();
+
+    if(ioe)
+    {
+        return (int32_t) ioe;
+    }
+    #else
+    switch(errno)
+    {
+    case ENOMEM:
+        return 103;                     // ERROR_NO_FREE_STORE
+
+    case EBUSY:
+    case ETXTBSY:
+        return 202;                     // ERROR_OBJECT_IN_USE
+
+    case EEXIST:
+        return 203;                     // ERROR_OBJECT_EXISTS
+
+    case ENOENT:
+        return 205;                     // ERROR_OBJECT_NOT_FOUND
+
+    case EFBIG:
+        return 207;                     // ERROR_OBJECT_TOO_LARGE
+
+    case ENAMETOOLONG:
+        return 210;                     // ERROR_INVALID_COMPONENT_NAME
+
+    case ENOTDIR:
+    case EISDIR:
+        return 212;                     // ERROR_OBJECT_WRONG_TYPE
+
+    case EROFS:
+        return 214;                     // ERROR_DISK_WRITE_PROTECTED
+
+    case EXDEV:
+        return 215;                     // ERROR_RENAME_ACROSS_DEVICES
+
+    case ENOTEMPTY:
+        return 216;                     // ERROR_DIRECTORY_NOT_EMPTY
+
+    case ELOOP:
+        return 217;                     // ERROR_TOO_MANY_LEVELS
+
+    case ENODEV:
+    case ENXIO:
+        return 218;                     // ERROR_DEVICE_NOT_MOUNTED
+
+    case ENOSPC:
+        return 221;                     // ERROR_DISK_FULL
+
+    // EACCES, EPERM and the rest, see below.
+    default:
+        break;
+    }
+    #endif
+
+    // Protection, judging by what failed.
+    switch(type)
+    {
+    case ERR_DELETE_FILE:
+        return 222;                     // ERROR_DELETE_PROTECTED
+
+    case ERR_WRITE_FILE:
+    case ERR_WRITE_DIR:
+    case ERR_RENAME_FILE:
+    case ERR_SET_PERM:
+        return 223;                     // ERROR_WRITE_PROTECTED
+
+    case ERR_READ:
+    case ERR_READ_FILE:
+    case ERR_READ_DIR:
+    case ERR_GET_PERM:
+        return 224;                     // ERROR_READ_PROTECTED
+
+    default:
+        return 0;
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_error_msg
+// Description: Put the message of a trapped error in @error-msg, the way the
+//              CBM Installer does: "<description>: <info>".
+// Input:       entry_p contxt:     The execution context.
+//              err_t type:         Type of error.
+//              const char *info:   Error information.
+//------------------------------------------------------------------------------
+static void h_error_msg(entry_p contxt, err_t type, const char *info)
+{
+    const char *des = h_error_str(type);
+    size_t len = strlen(des) + (info ? strlen(info) : 0) + 3;
+    char *msg = DBG_ALLOC(malloc(len));
+
+    if(!msg)
+    {
+        return;
+    }
+
+    if(info && *info)
+    {
+        snprintf(msg, len, "%s: %s", des, info);
+    }
+    else
+    {
+        snprintf(msg, len, "%s", des);
+    }
+
+    // Taking ownership of 'msg'.
+    set_str(contxt, "@error-msg", msg);
+}
+
+//------------------------------------------------------------------------------
 // Name:        error
 // Description: Function used to set / get / communicate errors.
 // Input:       int32_t line:       Line number.
@@ -101,10 +301,27 @@ err_t error(entry_p contxt, int32_t line, err_t type, const char *info)
         return type;
     }
 
-    // Show error in window / console unless trap mode is active.
+    // Like the CBM Installer, a DOS error sets @ioerr. (run) and (execute) set
+    // it themselves.
+    if(contxt && error_code(type) == 4 && type != ERR_EXEC)
+    {
+        int32_t ioe = h_ioerr(type);
+
+        if(ioe)
+        {
+            set_num(contxt, "@ioerr", ioe);
+        }
+    }
+
+    // Show error in window / console unless trap mode is active. A trapped
+    // error puts its message in @error-msg instead, like the CBM Installer.
     if(get_num(contxt, "@trap") == LG_FALSE)
     {
         gui_error(line, h_error_str(type), info);
+    }
+    else if(contxt)
+    {
+        h_error_msg(contxt, type, info);
     }
 
     return last;

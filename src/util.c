@@ -937,7 +937,11 @@ void set_str(entry_p contxt, char *var, char *val)
         // Taking ownership of 'val'.
         free(sym->resolved->name);
         sym->resolved->name = val;
+        return;
     }
+
+    // Owned but not stored, e.g. if the script has set 'var' to a number.
+    free(val);
 }
 
 //------------------------------------------------------------------------------
