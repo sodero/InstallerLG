@@ -71,7 +71,9 @@ typedef enum
     ERR_INVALID_VOLUME,         // 34
     ERR_INVALID_ASSIGN,         // 35
     ERR_OPTION_MUTEX,           // 36
-    ERR_VAL_INVALID             // 37
+    ERR_MAX_ARGS,               // 37
+    ERR_NOT_A_SYMBOL,           // 38
+    ERR_VAL_INVALID             // 39
 } err_t;
 
 //------------------------------------------------------------------------------
@@ -79,5 +81,6 @@ typedef enum
 //------------------------------------------------------------------------------
 err_t error(entry_p contxt, int32_t line, err_t type, const char *info);
 int32_t error_code(err_t err);
+const char *error_str(err_t err);
 
 #endif

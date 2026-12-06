@@ -81,8 +81,10 @@ line numbers. Code that is valid but most likely a mistake, such as
 extra arguments to (if) that are ignored or to (=) and the other
 comparisons that are not compared, values among statements or among the
 options of (copyfiles), (askchoice) and the other (ask...) functions,
-extra values to (startup), values given to flag options like (infos), or
-C-style comments (an InstallerNG extension), is reported as a warning.
+extra values to (startup), values given to flag options like (infos),
+C-style comments (an InstallerNG extension), or what the CBM Installer
+only reports when it gets there, such as too many arguments to (tackon),
+is reported as a warning.
 The return code is 0 (OK) if the script is valid, 5 (WARN) if it is
 valid but there are warnings, 10 (ERROR) on syntax errors and 20
 (FAIL) if the script can't be read.
@@ -235,6 +237,18 @@ Russian translation.
   so that scripts written for InstallerNG work (InstallerNG's own
   installer). SYNTAX warns about them, as the CBM Installer doesn't have
   them.
+- Mistakes the CBM Installer only reports when the statement is executed
+  are errors at run time, not syntax errors, so the script works as long
+  as it doesn't get there: too many arguments to (tackon) and (exists),
+  "Too many arguments", and a value where (set) needs a variable name,
+  (set a 1 "b"), "Symbol name expected" (the pairs before it are set).
+  SYNTAX warns about them. (delete) accepts statements among its options,
+  like (copyfiles).
+- SYNTAX reports an error when such a mistake, or a call to a function
+  that is neither a procedure nor a variable, is at the top level of the
+  script, not in a condition, loop, (trap) or procedure: the CBM
+  Installer stops there every time, and InstallerLG does in strict
+  mode.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
