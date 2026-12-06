@@ -43,15 +43,23 @@ entry_p n_abort(entry_p contxt)
         R_NUM(LG_FALSE);
     }
 
-    // Show the result of the concatenation unless it's empty or the abort is
-    // trapped. The CBM Installer doesn't show it then either.
-    if(*msg && !get_num(contxt, "@trap"))
+    // A trapped abort puts its message in @error-msg, like the CBM Installer.
+    if(get_num(contxt, "@trap"))
     {
-        gui_abort(msg);
+        // Taking ownership of 'msg'.
+        set_str(contxt, "@error-msg", msg);
     }
+    else
+    {
+        // Show the result of the concatenation unless it's empty.
+        if(*msg)
+        {
+            gui_abort(msg);
+        }
 
-    // Free temporary buffer.
-    free(msg);
+        // Free temporary buffer.
+        free(msg);
+    }
 
     // Set ABORT and return. This will make invoke() halt.
     error(contxt, -3, ERR_ABORT, __func__);
@@ -190,52 +198,6 @@ entry_p n_onerror(entry_p contxt)
 // and the code of the error is returned, 0 if there was none. (exit) is not an
 // error and ends the installation also when trapped.
 //------------------------------------------------------------------------------
-static int32_t h_trap_code(err_t err)
-{
-    switch(err)
-    {
-    case ERR_NONE:
-    case ERR_RESET:
-        return 0;
-
-    // (abort).
-    case ERR_ABORT:
-        return 1;
-
-    // Out of memory.
-    case ERR_PANIC:
-        return 2;
-
-    // DOS errors.
-    case ERR_READ:
-    case ERR_READ_FILE:
-    case ERR_READ_DIR:
-    case ERR_WRITE_FILE:
-    case ERR_WRITE_DIR:
-    case ERR_RENAME_FILE:
-    case ERR_DELETE_FILE:
-    case ERR_NOT_A_FILE:
-    case ERR_NOT_A_DIR:
-    case ERR_NO_SUCH_FILE_OR_DIR:
-    case ERR_GET_PERM:
-    case ERR_SET_PERM:
-    case ERR_EXEC:
-    case ERR_ASSIGN:
-    case ERR_INVALID_VOLUME:
-    case ERR_INVALID_ASSIGN:
-        return 4;
-
-    // Bad parameter data.
-    case ERR_OVERFLOW:
-    case ERR_VAL_INVALID:
-        return 5;
-
-    // Errors in the script.
-    default:
-        return 3;
-    }
-}
-
 entry_p n_trap(entry_p contxt)
 {
     // Two arguments.
@@ -261,7 +223,7 @@ entry_p n_trap(entry_p contxt)
     }
 
     // Clear the error and return its code.
-    int32_t code = h_trap_code(error(NULL, 0, ERR_NONE, __func__));
+    int32_t code = error_code(error(NULL, 0, ERR_NONE, __func__));
     RESET;
     R_NUM(code);
 }
