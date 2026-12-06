@@ -202,6 +202,10 @@ Russian translation.
 - (onerror) accepts values in place of statements, (onerror cleanup), and
   ignores them like the CBM Installer: the procedure is not called.
   SYNTAX warns about them (DOpus patches, vokabi, AmiTCP patch).
+- Symbols may start with +, * and /, e.g. *name, like in the CBM Installer
+  (LK, QuickDOS). A lone +, -, * or / is still an operator, and +5 is a
+  symbol, as in the CBM Installer. The shorthand (+a) for (+ a) is gone:
+  (+a) calls a procedure named +a.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

@@ -10,7 +10,7 @@
 (symbolset "a+" "1") (+ A+ 1) ; "","2",""
 (symbolset "a+a" "1") (+ a+a 1) ; "","2",""
 (symbolset "a+a*" "1") (+ a+a* 1) ; "","2",""
-(symbolset "+a+a" "1") (+ +a+a 1) ; "","Line 1: syntax error, unexpected '+' '+'",""
+(symbolset "+a+a" "1") (+ +a+a 1) ; "","2",""
 (symbolset "A" "1") (+ a 1) ; "","2",""
 (symbolset "a" b) (+ a 1) ; "","Line 1: Undefined variable 'b' 0",""
 (set @strict 0) (symbolset "a" b) (+ a 1) ; "","1",""
