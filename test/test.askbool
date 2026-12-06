@@ -50,3 +50,4 @@
 (user 0) (set c 1) (set r (askbool (prompt "p") (help "h") (if c ((set d 9) (default 1))))) (cat r d) ; "","19",""
 (user 0) (set c 0) (set r (askbool (prompt "p") (help "h") (if c ((set d 9) (default 1)) ((set d 8) (default 0))))) (cat r d) ; "","08",""
 (user 0) (set r (askbool (prompt "p") (help "h") ((default 1) (set d 9)))) (cat r d) ; "","19",""
+(askbool (prompt "p") (help "h") 0) ; "","phYesNo0 1",""

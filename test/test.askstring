@@ -17,3 +17,5 @@
 (user 0) (= 0 (askstring (prompt "p") (help "h") (default ""))) ; "","0",""
 (user 1) (askstring (prompt "p") (help "h") (default "d")) ; "","phd0 d",""
 (user 2) (askstring (prompt "p") (help "h") (default "d")) ; "","phd0 d",""
+(askstring "v" "w" (prompt "p") 3 (help "h") (default "d")) ; "","phd0 d",""
+(askstring (prompt "p") (help "h") (set x 1) "v" (default "d")) (+ x) ; "","phd0 1",""

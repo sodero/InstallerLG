@@ -37,3 +37,5 @@
 (set @strict 0) (user 1) (askfile (prompt "p")(default "d")) ; "","pd000 d",""
 (set @strict 0) (user 2) (askfile (help "h") (default "d")) ; "","hd000 d",""
 (set @strict 0) (user 2) (askfile (default "d") (help "h")) ; "","hd000 d",""
+(askfile (prompt "p") (help "h") 'newpath' (default "d")) ; "","phd000 d",""
+(askfile (prompt "p") (help "h") 'newpath' (default "d")) ; "","phd000 d","printf '(askfile (prompt 1) (help 1) 2 (default 1))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
