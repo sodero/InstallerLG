@@ -63,6 +63,28 @@ static entry_p h_strict(const char *name, int line, err_t err)
 {
     return new_native(DBG_ALLOC(strdup(name)), line, n_strict, push(new_contxt(), new_number(err)), NUMBER);
 }
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* The CBM Installer parses a call with any number of arguments. Functions that check the number check it when called, refer to the table in the disassembly (0xb6da): too few */
+/* or too many is an error when executed, a deferred error. Functions that don't check use what they get; in InstallerLG it is an error in strict mode only.                  */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+static entry_p h_count(yyscan_t scanner, const char *name, int line, entry_p args, int min, int max, bool checked)
+{
+    size_t n = 0;
+    while(args && args->children && exists(args->children[n]))
+    {
+        n++;
+    }
+    bool few = (int) n < min;
+    entry_p at = !few && max >= 0 && (size_t) max < n ? args->children[max] : NULL;
+    char msg[112];
+    (void) snprintf(msg, sizeof(msg), checked ? "warning, too %s arguments to (%s), an error when executed" : "warning, too %s arguments to (%s), an error in strict mode", few ? "few" : "many", name);
+    yywarn(scanner, at, msg);
+    del(args);
+    return checked ? h_deferred(name, line, few ? ERR_MIN_ARGS : ERR_MAX_ARGS, NUMBER) : h_strict(name, line, few ? ERR_MIN_ARGS : ERR_MAX_ARGS);
+}
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* Options in a command that takes none, (abort "a" (help "h")): ignored with a warning, an error in strict mode.                                                                       */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 static entry_p h_noopts(yyscan_t scanner, entry_p native, entry_p opts, int line)
 {
     entry_p opt = opts && opts->children && exists(opts->children[0]) ? opts->children[0] : NULL;
@@ -72,6 +94,113 @@ static entry_p h_noopts(yyscan_t scanner, entry_p native, entry_p opts, int line
     entry_p err = h_strict(opt && opt->name ? opt->name : "option", line, ERR_BAD_OPTION);
     del(opts);
     return push(push(new_contxt(), err), native);
+}
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* How a command takes its options, refer to h_cmd(). Or'ed with CBM when the CBM Installer checks the number of values when the command runs (the table at 0xb6da in the               */
+/* disassembly), and with O_CMP for comparisons, which compare two values.                                                                                                              */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+enum { O_NONE, O_MERGE, O_NEST, O_SUB, O_IGNORE, O_LIFT, O_MASK = 7, CBM = 8, O_CMP = 16 };
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* An option that takes no values, (all). Values are ignored with a warning, (all "yes").                                                                                               */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+static entry_p h_flag(yyscan_t scanner, const char *name, int32_t id, entry_p vals)
+{
+    if(exists(vals->children[0]))
+    {
+        char msg[96];
+        (void) snprintf(msg, sizeof(msg), "warning, value of (%s) is ignored", name);
+        yywarn(scanner, vals->children[0], msg);
+    }
+    del(vals);
+    return new_option(DBG_ALLOC(strdup(name)), id, NULL);
+}
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* The values of an option, followed by the options nested in it, if any, (dest "d" (help "h")). The nested options are for the command, refer to hoist().                              */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+static entry_p h_nest(entry_p vals, entry_p opts)
+{
+    return opts ? push(vals, nest(opts)) : vals;
+}
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* A command and its arguments, the values and options in args (vs, vos or oos). With fewer than min values or more than max (-1: no limit), refer to h_count(). Options:               */
+/* O_NONE:   none, args is vs.                                                                                                                                                          */
+/* O_MERGE:  after the values, with the options nested in the values, refer to hoist().                                                                                                 */
+/* O_NEST:   nested, for the command that the function is part of, (copyfiles (source (cat "a" (help "h")))).                                                                           */
+/* O_SUB:    in a CONTXT of their own after the values, as (run), (execute) and (rexx) want them.                                                                                       */
+/* O_IGNORE: ignored with a warning, an error in strict mode, refer to h_noopts().                                                                                                      */
+/* O_LIFT:   options and statements, args is oos. The statements run before the command, refer to lift(). min is the number of options needed.                                          */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, entry_p args, int min, int max, type_t type, int how)
+{
+    char msg[96];
+    if((how & O_MASK) == O_LIFT)
+    {
+        if(exists(args->children[0]))
+        {
+            return lift(new_native(DBG_ALLOC(strdup(name)), line, call, hoist(args, false), type), 0);
+        }
+        del(args);
+        if(min > 0)
+        {
+            (void) snprintf(msg, sizeof(msg), "warning, (%s) without options, an error in strict mode", name);
+            yywarn(scanner, NULL, msg);
+            return h_strict(name, line, ERR_MISSING_OPTION);
+        }
+        return new_native(DBG_ALLOC(strdup(name)), line, call, NULL, type);
+    }
+    // Values first, then options, each in the order given.
+    entry_p vals = new_contxt(), opts = new_contxt();
+    int n = 0, o = 0;
+    for(size_t i = 0; exists(args->children[i]); i++)
+    {
+        entry_p cur = args->children[i];
+        push(cur->type == OPTION ? opts : vals, cur);
+        o += cur->type == OPTION ? 1 : 0;
+        n += cur->type == OPTION ? 0 : 1;
+    }
+    args->children[0] = end();
+    del(args);
+    if(n < min || (max >= 0 && n > max))
+    {
+        del(opts);
+        return h_count(scanner, name, line, vals, min, max, how & CBM);
+    }
+    if((how & O_CMP) && n > 2)
+    {
+        (void) snprintf(msg, sizeof(msg), "warning, extra argument to (%s) is not compared", name);
+        yywarn(scanner, vals->children[2], msg);
+    }
+    entry_p chl = vals;
+    switch(how & O_MASK)
+    {
+        case O_MERGE:
+            chl = hoist(merge(vals, opts), false);
+            opts = NULL;
+            break;
+        case O_NEST:
+            chl = o ? push(vals, nest(opts)) : vals;
+            opts = o ? NULL : opts;
+            break;
+        case O_SUB:
+            chl = hoist(o ? push(vals, opts) : vals, true);
+            opts = o ? NULL : opts;
+            break;
+        default:
+            break;
+    }
+    // No arguments, (abort).
+    if(!exists(chl->children[0]))
+    {
+        del(chl);
+        chl = NULL;
+    }
+    entry_p native = new_native(DBG_ALLOC(strdup(name)), line, call, chl, type);
+    if(o && (how & O_MASK) == O_IGNORE)
+    {
+        return h_noopts(scanner, native, opts, line);
+    }
+    del(opts);
+    return native;
 }
 %}
 
@@ -122,7 +251,7 @@ static entry_p h_noopts(yyscan_t scanner, entry_p native, entry_p opts, int line
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Token data types                                                                                                                                                                     */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-%type<e> /* all nodes    */ start s p pp ps ivp vp vps sqv ovs dynopt opt opts xpb xpbs np nps cp sps spsx sargs par c cv cvv add sub lt lte neq gt gte eq set cus dcl fmt if while until and or xor bitand
+%type<e> /* all nodes    */ start s p pp ps vs vos oos nvs xo ivp vp vps sqv ovs dynopt opt opts xpb xpbs np nps cp sps spsx sargs par c cv cvv add sub lt lte neq gt gte eq set cus dcl fmt if while until and or xor bitand
        /*                */ bitor bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk cat exists expandpath not
        /*                */ earlier fileonly getassign getdefaulttool getposition getstack gettooltype getdevice getdiskspace getenv getsize getsum getversion iconinfo querydisplay
        /*                */ pathonly patmatch div select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib database debug delete execute exit
@@ -140,7 +269,7 @@ static entry_p h_noopts(yyscan_t scanner, entry_p native, entry_p opts, int line
 /* Primitive strings are freed like you would expect                                                                                                                                    */
 %destructor { free($$); }   SYM STR sym
 /* Complex types are freed using the del() function found in alloc.c                                                                                                                   */
-%destructor { del($$); }    s p pp ps ivp vp vps sqv ovs dynopt opt opts xpb xpbs np nps cp sps spsx sargs par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
+%destructor { del($$); }    s p pp ps vs vos oos nvs xo ivp vp vps sqv ovs dynopt opt opts xpb xpbs np nps cp sps spsx sargs par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
                             bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk exists expandpath earlier not
                             fileonly getassign pattern getdefaulttool getposition getstack gettooltype optional resident override source getdevice getdiskspace getenv getsize getsum
                             getversion iconinfo querydisplay pathonly patmatch select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib
@@ -191,6 +320,26 @@ ovs:            opts np                          { yywarn(scanner, $2, "warning,
                 ovs np                           { yywarn(scanner, $2, "warning, value among options is ignored"); del($2); $$ = $1; } |
                 ovs opt                          { $$ = push($1, $2); } |
                 ovs vp                           { $$ = push($1, $2); };
+/* The arguments of a function: values, or none.                                                                                                                                      */
+vs:             %empty                           { $$ = new_contxt(); } |
+                ps                               ;
+/* The arguments of a command: values with options before, after or around them, options only, or none. h_cmd() takes them apart.                                                    */
+vos:            vs                               |
+                opts                             |
+                ps opts                          { $$ = merge($1, $2); } |
+                opts ps                          { $$ = merge($1, $2); } |
+                opts ps opts                     { $$ = merge(merge($1, $2), $3); };
+/* The arguments of (copyfiles), (askchoice) etc.: options and statements, which run first, with values among them that are ignored (ovs), or none. See h_cmd().                     */
+oos:            %empty                           { $$ = new_contxt(); } |
+                opts                             |
+                vps                              |
+                ovs                              ;
+/* Plain values or none, of an option that takes no values, (all "yes"). See h_flag().                                                                                                  */
+nvs:            %empty                           { $$ = new_contxt(); } |
+                nps                              ;
+/* Options nested in an option, or none. See h_nest().                                                                                                                                 */
+xo:             %empty                           { $$ = NULL; } |
+                opts                             ;
 xpb:            p                                { $$ = $1->type == CONTXT ? $1 : push(new_contxt(), $1); };
 xpbs:           xpb                              { $$ = push(new_contxt(), $1); }|
                 xpbs xpb                         { $$ = push($1, $2); };
@@ -372,49 +521,19 @@ ivp:            add        /* arithmetic.c|h */  |
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* arithmetic.c|h                                                                                                                                                                       */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-add:            '(' '+' ps ')'                   { $$ = new_native(DBG_ALLOC(strdup("+")), LINE, n_add, $3, NUMBER); };
-div:            '(' '/' pp ')'                   { $$ = new_native(DBG_ALLOC(strdup("/")), LINE, n_div, $3, NUMBER); };
-mul:            '(' '*' ps ')'                   { $$ = new_native(DBG_ALLOC(strdup("*")), LINE, n_mul, $3, NUMBER); };
-sub:            '(' '-' ps ')'                   { $$ = new_native(DBG_ALLOC(strdup("-")), LINE, n_sub, $3, NUMBER); };
+add:            '(' '+' vs ')'                   { $$ = h_cmd(scanner, "+", LINE, n_add, $3, 1, -1, NUMBER, O_NONE); };
+div:            '(' '/' vs ')'                   { $$ = h_cmd(scanner, "/", LINE, n_div, $3, 2, 2, NUMBER, O_NONE | CBM); };
+mul:            '(' '*' vs ')'                   { $$ = h_cmd(scanner, "*", LINE, n_mul, $3, 1, -1, NUMBER, O_NONE); };
+sub:            '(' '-' vs ')'                   { $$ = h_cmd(scanner, "-", LINE, n_sub, $3, 1, -1, NUMBER, O_NONE); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* comparison.c|h                                                                                                                                                                       */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-eq:             '(' '=' pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (=) is not compared");
-                                                   $$ = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, merge($3, $4), NUMBER); } |
-                '(' '=' pp ')'                       { $$ = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, $3, NUMBER); } |
-                '(' '=' p ')'                    { $$ = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, push(new_contxt(), $3), NUMBER); } |
-                '(' '=' p opts ')'       { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, push(new_contxt(), $3), NUMBER), $4, LINE); } |
-                '(' '=' pp opts ')'      { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, $3, NUMBER), $4, LINE); };
-gt:             '(' '>' pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (>) is not compared");
-                                                   $$ = new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, merge($3, $4), NUMBER); } |
-                '(' '>' pp ')'                   { $$ = new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, $3, NUMBER); } |
-                '(' '>' p ')'                    { $$ = new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, push(new_contxt(), $3), NUMBER); } |
-                '(' '>' p opts ')'       { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, push(new_contxt(), $3), NUMBER), $4, LINE); } |
-                '(' '>' pp opts ')'      { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, $3, NUMBER), $4, LINE); };
-gte:            '(' GTE pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (>=) is not compared");
-                                                   $$ = new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, merge($3, $4), NUMBER); } |
-                '(' GTE pp ')'                   { $$ = new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, $3, NUMBER); } |
-                '(' GTE p ')'                    { $$ = new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, push(new_contxt(), $3), NUMBER); } |
-                '(' GTE p opts ')'       { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, push(new_contxt(), $3), NUMBER), $4, LINE); } |
-                '(' GTE pp opts ')'      { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, $3, NUMBER), $4, LINE); };
-lt:             '(' '<' pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (<) is not compared");
-                                                   $$ = new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, merge($3, $4), NUMBER); } |
-                '(' '<' pp ')'                   { $$ = new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, $3, NUMBER); } |
-                '(' '<' p ')'                    { $$ = new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, push(new_contxt(), $3), NUMBER); } |
-                '(' '<' p opts ')'       { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, push(new_contxt(), $3), NUMBER), $4, LINE); } |
-                '(' '<' pp opts ')'      { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, $3, NUMBER), $4, LINE); };
-lte:            '(' LTE pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (<=) is not compared");
-                                                   $$ = new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, merge($3, $4), NUMBER); } |
-                '(' LTE pp ')'                   { $$ = new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, $3, NUMBER); } |
-                '(' LTE p ')'                    { $$ = new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, push(new_contxt(), $3), NUMBER); } |
-                '(' LTE p opts ')'       { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, push(new_contxt(), $3), NUMBER), $4, LINE); } |
-                '(' LTE pp opts ')'      { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, $3, NUMBER), $4, LINE); };
-neq:            '(' NEQ pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (<>) is not compared");
-                                                   $$ = new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, merge($3, $4), NUMBER); } |
-                '(' NEQ pp ')'                   { $$ = new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, $3, NUMBER); } |
-                '(' NEQ p ')'                    { $$ = new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, push(new_contxt(), $3), NUMBER); } |
-                '(' NEQ p opts ')'       { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, push(new_contxt(), $3), NUMBER), $4, LINE); } |
-                '(' NEQ pp opts ')'      { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, $3, NUMBER), $4, LINE); };
+eq:             '(' '=' vos ')'                  { $$ = h_cmd(scanner, "=", LINE, n_eq, $3, 1, -1, NUMBER, O_IGNORE | O_CMP); };
+gt:             '(' '>' vos ')'                  { $$ = h_cmd(scanner, ">", LINE, n_gt, $3, 1, -1, NUMBER, O_IGNORE | O_CMP); };
+gte:            '(' GTE vos ')'                  { $$ = h_cmd(scanner, ">=", LINE, n_gte, $3, 1, -1, NUMBER, O_IGNORE | O_CMP); };
+lt:             '(' '<' vos ')'                  { $$ = h_cmd(scanner, "<", LINE, n_lt, $3, 1, -1, NUMBER, O_IGNORE | O_CMP); };
+lte:            '(' LTE vos ')'                  { $$ = h_cmd(scanner, "<=", LINE, n_lte, $3, 1, -1, NUMBER, O_IGNORE | O_CMP); };
+neq:            '(' NEQ vos ')'                  { $$ = h_cmd(scanner, "<>", LINE, n_neq, $3, 1, -1, NUMBER, O_IGNORE | O_CMP); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* control.c|h                                                                                                                                                                          */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
@@ -445,29 +564,17 @@ options:        '(' OPTIONS ')'                  { $$ = new_native(DBG_ALLOC(str
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* external.c|h                                                                                                                                                                         */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-execute:        '(' EXECUTE ps opts ')'          { $$ = new_native(DBG_ALLOC(strdup("execute")), LINE, n_execute, hoist(push($3, $4), true), NUMBER); } |
-                '(' EXECUTE opts ps ')'          { $$ = new_native(DBG_ALLOC(strdup("execute")), LINE, n_execute, hoist(push($4, $3), true), NUMBER); } |
-                '(' EXECUTE opts ps opts ')'     { $$ = new_native(DBG_ALLOC(strdup("execute")), LINE, n_execute, hoist(push($4, merge($3, $5)), true), NUMBER); } |
-                '(' EXECUTE ps ')'               { $$ = new_native(DBG_ALLOC(strdup("execute")), LINE, n_execute, hoist($3, true), NUMBER); };
-rexx:           '(' REXX ps opts ')'             { $$ = new_native(DBG_ALLOC(strdup("rexx")), LINE, n_rexx, hoist(push($3, $4), true), NUMBER); } |
-                '(' REXX opts ps ')'             { $$ = new_native(DBG_ALLOC(strdup("rexx")), LINE, n_rexx, hoist(push($4, $3), true), NUMBER); } |
-                '(' REXX opts ps opts ')'        { $$ = new_native(DBG_ALLOC(strdup("rexx")), LINE, n_rexx, hoist(push($4, merge($3, $5)), true), NUMBER); } |
-                '(' REXX ps ')'                  { $$ = new_native(DBG_ALLOC(strdup("rexx")), LINE, n_rexx, hoist($3, true), NUMBER); };
+execute:        '(' EXECUTE vos ')'              { $$ = h_cmd(scanner, "execute", LINE, n_execute, $3, 1, -1, NUMBER, O_SUB); };
+rexx:           '(' REXX vos ')'                 { $$ = h_cmd(scanner, "rexx", LINE, n_rexx, $3, 1, -1, NUMBER, O_SUB); };
 /* The CBM Installer joins all values of (run) with spaces, wherever they are among the options, (run "cmd" (prompt "p") (help "h") "arg").                                             */
-run:            '(' RUN ps opts ')'              { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push($3, $4), true), NUMBER); } |
+run:            '(' RUN vos ')'                  { $$ = h_cmd(scanner, "run", LINE, n_run, $3, 1, -1, NUMBER, O_SUB); } |
                 '(' RUN ps opts ps ')'           { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge($3, $5), $4), true), NUMBER); } |
                 '(' RUN ps opts ps opts ')'      { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge($3, $5), merge($4, $6)), true), NUMBER); } |
-                '(' RUN opts ps opts ps ')'      { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge($4, $6), merge($3, $5)), true), NUMBER); } |
-                '(' RUN opts ps ')'              { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push($4, $3), true), NUMBER); } |
-                '(' RUN opts ps opts ')'         { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push($4, merge($3, $5)), true), NUMBER); } |
-                '(' RUN ps ')'                   { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist($3, true), NUMBER); };
+                '(' RUN opts ps opts ps ')'      { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge($4, $6), merge($3, $5)), true), NUMBER); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* exit.c|h                                                                                                                                                                             */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-abort:          '(' ABORT ps ')'                 { $$ = new_native(DBG_ALLOC(strdup("abort")), LINE, n_abort, $3, NUMBER); } |
-                '(' ABORT ')'                    { $$ = new_native(DBG_ALLOC(strdup("abort")), LINE, n_abort, NULL, NUMBER); } |
-                '(' ABORT ps opts ')'            { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("abort")), LINE, n_abort, $3, NUMBER), $4, LINE); } |
-                '(' ABORT opts ')'               { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("abort")), LINE, n_abort, NULL, NUMBER), $3, LINE); };
+abort:          '(' ABORT vos ')'                { $$ = h_cmd(scanner, "abort", LINE, n_abort, $3, 0, -1, NUMBER, O_IGNORE); };
 exit:           '(' EXIT ps quiet ')'            { $$ = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist(push($3, $4), false), NUMBER); } |
                 '(' EXIT quiet ps ')'            { $$ = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist(push($4, $3), false), NUMBER); } |
                 '(' EXIT quiet')'                { $$ = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist(push(new_contxt(), $3), false), NUMBER); } |
@@ -489,27 +596,14 @@ trap:           '(' TRAP nps vps ')'             { $$ = new_native(DBG_ALLOC(str
 /* file.c|h                                                                                                                                                                             */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* The CBM Installer evaluates values among the options of (copyfiles) and ignores them, (copyfiles (source "s") (dest "d") nofail). See ovs.                                           */
-copyfiles:      '(' COPYFILES opts ')'           { $$ = new_native(DBG_ALLOC(strdup("copyfiles")), LINE, n_copyfiles, hoist($3, false), STRING); } |
-                '(' COPYFILES vps ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("copyfiles")), LINE, n_copyfiles, hoist($3, false), STRING), 0); } |
-                '(' COPYFILES ovs ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("copyfiles")), LINE, n_copyfiles, hoist($3, false), STRING), 0); };
-copylib:        '(' COPYLIB opts ')'             { $$ = new_native(DBG_ALLOC(strdup("copylib")), LINE, n_copylib, hoist($3, false), NUMBER); } |
-                '(' COPYLIB vps ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("copylib")), LINE, n_copylib, hoist($3, false), NUMBER), 0); };
-delete:         '(' DELETE ps opts')'            { $$ = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist(merge($3, $4), false), NUMBER); } |
-                '(' DELETE opts ps')'            { $$ = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist(merge($4, $3), false), NUMBER); } |
-                '(' DELETE opts ps opts ')'      { $$ = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist(merge($4, merge($3, $5)), false), NUMBER); } |
-                '(' DELETE ps ')'                { $$ = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist($3, false), NUMBER); } |
-                '(' DELETE opts ')'              { yywarn(scanner, $3, "warning, (delete) without a file name, an error when executed"); del($3); $$ = h_deferred("delete", LINE, ERR_MIN_ARGS, NUMBER); } |
+copyfiles:      '(' COPYFILES oos ')'            { $$ = h_cmd(scanner, "copyfiles", LINE, n_copyfiles, $3, 1, -1, STRING, O_LIFT); };
+copylib:        '(' COPYLIB oos ')'              { $$ = h_cmd(scanner, "copylib", LINE, n_copylib, $3, 1, -1, NUMBER, O_LIFT); };
+delete:         '(' DELETE vos ')'               { $$ = h_cmd(scanner, "delete", LINE, n_delete, $3, 1, -1, NUMBER, O_MERGE); } |
                 '(' DELETE ps opts ps opts ')'   { size_t n = 0; while(exists($3->children[n])) { n++; }
                                                    $$ = lift(new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist(merge($3, merge($4, merge($5, $6))), false), NUMBER), n); };
-exists:         '(' EXISTS p ')'                 { $$ = new_native(DBG_ALLOC(strdup("exists")), LINE, n_exists, hoist(push(new_contxt(), $3), false), NUMBER); } |
-                '(' EXISTS p opts ')'            { $$ = new_native(DBG_ALLOC(strdup("exists")), LINE, n_exists, hoist(merge(push(new_contxt(), $3), $4), false), NUMBER); } |
-                '(' EXISTS opts p ')'            { $$ = new_native(DBG_ALLOC(strdup("exists")), LINE, n_exists, hoist(merge(push(new_contxt(), $4), $3), false), NUMBER); } |
-                '(' EXISTS p ps ')'              { yywarn(scanner, $4->children[0], "warning, too many arguments to (exists), an error when executed"); del($3); del($4);
-                                                   $$ = h_deferred("exists", LINE, ERR_MAX_ARGS, NUMBER); };
-expandpath:     '(' EXPANDPATH p ')'             { $$ = new_native(DBG_ALLOC(strdup("expandpath")), LINE, n_expandpath, hoist(push(new_contxt(), $3), false), STRING); } |
-                '(' EXPANDPATH p opts ')'        { $$ = new_native(DBG_ALLOC(strdup("expandpath")), LINE, n_expandpath, hoist(merge(push(new_contxt(), $3), $4), false), STRING); } |
-                '(' EXPANDPATH opts p ')'        { $$ = new_native(DBG_ALLOC(strdup("expandpath")), LINE, n_expandpath, hoist(merge(push(new_contxt(), $4), $3), false), STRING); };
-fileonly:       '(' FILEONLY p ')'               { $$ = new_native(DBG_ALLOC(strdup("fileonly")), LINE, n_fileonly, push(new_contxt(), $3), STRING); };
+exists:         '(' EXISTS vos ')'               { $$ = h_cmd(scanner, "exists", LINE, n_exists, $3, 1, 1, NUMBER, O_MERGE | CBM); };
+expandpath:     '(' EXPANDPATH vos ')'           { $$ = h_cmd(scanner, "expandpath", LINE, n_expandpath, $3, 1, 1, STRING, O_MERGE | CBM); };
+fileonly:       '(' FILEONLY vs ')'              { $$ = h_cmd(scanner, "fileonly", LINE, n_fileonly, $3, 1, 1, STRING, O_NONE | CBM); };
 foreach:        '(' FOREACH pp vps ')'           { $$ = new_native(DBG_ALLOC(strdup("foreach")), LINE, n_foreach, push($3, $4), NUMBER); } |
                 '(' FOREACH pp ')'               { $$ = new_native(DBG_ALLOC(strdup("foreach")), LINE, n_foreach, push($3, new_contxt()), NUMBER); };
 makeassign:     '(' MAKEASSIGN pp safe ')'       { $$ = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push($3, $4), false), NUMBER); } |
@@ -517,18 +611,11 @@ makeassign:     '(' MAKEASSIGN pp safe ')'       { $$ = new_native(DBG_ALLOC(str
                 '(' MAKEASSIGN pp ')'            { $$ = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist($3, false), NUMBER); } |
                 '(' MAKEASSIGN p safe ')'        { $$ = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push(push(new_contxt(), $3), $4), false), NUMBER); } |
                 '(' MAKEASSIGN p '(' safe ')' ')' { $$ = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push(push(new_contxt(), $3), $5), false), NUMBER); } |
-                '(' MAKEASSIGN p ')'             { $$ = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push(new_contxt(), $3), false), NUMBER); };
-makedir:        '(' MAKEDIR p opts')'            { $$ = new_native(DBG_ALLOC(strdup("makedir")), LINE, n_makedir, hoist(merge(push(new_contxt(), $3), $4), false), NUMBER); } |
-                '(' MAKEDIR opts p ')'           { $$ = new_native(DBG_ALLOC(strdup("makedir")), LINE, n_makedir, hoist(merge(push(new_contxt(), $4), $3), false), NUMBER); } |
-                '(' MAKEDIR opts p opts ')'      { $$ = new_native(DBG_ALLOC(strdup("makedir")), LINE, n_makedir, hoist(merge(push(new_contxt(), $4), merge($3, $5)), false), NUMBER); } |
-                '(' MAKEDIR p ')'                { $$ = new_native(DBG_ALLOC(strdup("makedir")), LINE, n_makedir, hoist(push(new_contxt(), $3), false), NUMBER); } |
-                '(' MAKEDIR opts ')'             { yywarn(scanner, $3, "warning, (makedir) without a directory name, an error when executed"); del($3); $$ = h_deferred("makedir", LINE, ERR_MIN_ARGS, NUMBER); } |
-                '(' MAKEDIR p ps ')'             { yywarn(scanner, $4, "warning, too many arguments to (makedir), an error when executed"); del($3); del($4); $$ = h_deferred("makedir", LINE, ERR_MAX_ARGS, NUMBER); } |
-                '(' MAKEDIR p ps opts ')'        { yywarn(scanner, $4, "warning, too many arguments to (makedir), an error when executed"); del($3); del($4); del($5); $$ = h_deferred("makedir", LINE, ERR_MAX_ARGS, NUMBER); };
-protect:        '(' PROTECT pp opts ')'          { $$ = new_native(DBG_ALLOC(strdup("protect")), LINE, n_protect, hoist(merge($3, $4), false), NUMBER); } |
-                '(' PROTECT pp ')'               { $$ = new_native(DBG_ALLOC(strdup("protect")), LINE, n_protect, hoist($3, false), NUMBER); } |
-                '(' PROTECT p opts ')'           { $$ = new_native(DBG_ALLOC(strdup("protect")), LINE, n_protect, hoist(merge(push(new_contxt(), $3), $4), false), NUMBER); } |
-                '(' PROTECT p ')'                { $$ = new_native(DBG_ALLOC(strdup("protect")), LINE, n_protect, hoist(push(new_contxt(), $3), false), NUMBER); };
+                '(' MAKEASSIGN p ')'             { $$ = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push(new_contxt(), $3), false), NUMBER); } |
+                '(' MAKEASSIGN ')'               { $$ = h_count(scanner, "makeassign", LINE, NULL, 1, 2, true); } |
+                '(' MAKEASSIGN pp ps ')'         { $$ = h_count(scanner, "makeassign", LINE, merge($3, $4), 1, 2, true); };
+makedir:        '(' MAKEDIR vos ')'              { $$ = h_cmd(scanner, "makedir", LINE, n_makedir, $3, 1, 1, NUMBER, O_MERGE | CBM); };
+protect:        '(' PROTECT vos ')'              { $$ = h_cmd(scanner, "protect", LINE, n_protect, $3, 1, 2, NUMBER, O_MERGE | CBM); };
 /* The CBM Installer uses the first value of (startup) as the name of the application, and evaluates the other values and ignores them, (startup @app-name "" (command "c")).           */
 /* They have no effect, so they are dropped here. SYNTAX warns about them.                                                                                                              */
 startup:        '(' STARTUP p opts ')'           { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $3), $4), false), NUMBER); } |
@@ -537,45 +624,38 @@ startup:        '(' STARTUP p opts ')'           { $$ = new_native(DBG_ALLOC(str
                 '(' STARTUP opts p opts ')'      { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $4), merge($3, $5)), false), NUMBER); } |
                 '(' STARTUP opts ')'             { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@app-name")), LINE)), $3), false), NUMBER); } |
                 '(' STARTUP p ')'                { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(push(new_contxt(), $3), false), NUMBER); } |
-                '(' STARTUP p vps ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $3), $4), false), NUMBER), 1); };
-textfile:       '(' TEXTFILE opts ')'            { $$ = new_native(DBG_ALLOC(strdup("textfile")), LINE, n_textfile, hoist($3, false), NUMBER); } |
-                '(' TEXTFILE vps ')'             { $$ = lift(new_native(DBG_ALLOC(strdup("textfile")), LINE, n_textfile, hoist($3, false), NUMBER), 0); };
-tooltype:       '(' TOOLTYPE opts ')'            { $$ = new_native(DBG_ALLOC(strdup("tooltype")), LINE, n_tooltype, hoist($3, false), NUMBER); } |
-                '(' TOOLTYPE vps ')'             { $$ = lift(new_native(DBG_ALLOC(strdup("tooltype")), LINE, n_tooltype, hoist($3, false), NUMBER), 0); };
-transcript:     '(' TRANSCRIPT ps ')'            { $$ = new_native(DBG_ALLOC(strdup("transcript")), LINE, n_transcript, $3, NUMBER); };
-rename:         '(' RENAME pp opts')'            { $$ = new_native(DBG_ALLOC(strdup("rename")), LINE, n_rename, hoist(merge($3, $4), false), NUMBER); } |
-                '(' RENAME pp ')'                { $$ = new_native(DBG_ALLOC(strdup("rename")), LINE, n_rename, hoist($3, false), NUMBER); };
+                '(' STARTUP p vps ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $3), $4), false), NUMBER), 1); } |
+                '(' STARTUP ')'                  { $$ = h_count(scanner, "startup", LINE, NULL, 1, 1, true); } |
+                '(' STARTUP p nps ')'            { $$ = h_count(scanner, "startup", LINE, merge(push(new_contxt(), $3), $4), 1, 1, true); };
+textfile:       '(' TEXTFILE oos ')'             { $$ = h_cmd(scanner, "textfile", LINE, n_textfile, $3, 1, -1, NUMBER, O_LIFT); };
+tooltype:       '(' TOOLTYPE oos ')'             { $$ = h_cmd(scanner, "tooltype", LINE, n_tooltype, $3, 1, -1, NUMBER, O_LIFT); };
+transcript:     '(' TRANSCRIPT vs ')'            { $$ = h_cmd(scanner, "transcript", LINE, n_transcript, $3, 1, -1, NUMBER, O_NONE); };
+rename:         '(' RENAME vos ')'               { $$ = h_cmd(scanner, "rename", LINE, n_rename, $3, 2, 2, NUMBER, O_MERGE | CBM); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* information.c|h                                                                                                                                                                      */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-complete:       '(' COMPLETE ps ')'              { $$ = new_native(DBG_ALLOC(strdup("complete")), LINE, n_complete, $3, NUMBER); };
-debug:          '(' DEBUG ps ')'                 { $$ = new_native(DBG_ALLOC(strdup("debug")), LINE, n_debug, $3, NUMBER); } |
-                '(' DEBUG ')'                    { $$ = new_native(DBG_ALLOC(strdup("debug")), LINE, n_debug, NULL, NUMBER); };
-message:        '(' MESSAGE ps opts ')'          { $$ = new_native(DBG_ALLOC(strdup("message")), LINE, n_message, hoist(merge($4, $3), false), NUMBER); } |
-                '(' MESSAGE opts ps')'           { $$ = new_native(DBG_ALLOC(strdup("message")), LINE, n_message, hoist(merge($3, $4), false), NUMBER); } |
-                '(' MESSAGE opts ps opts ')'     { $$ = new_native(DBG_ALLOC(strdup("message")), LINE, n_message, hoist(push(merge($3, $5), $4), false), NUMBER); } |
-                '(' MESSAGE ps ')'               { $$ = new_native(DBG_ALLOC(strdup("message")), LINE, n_message, hoist($3, false), NUMBER); };
-user:           '(' USER p ')'                   { $$ = new_native(DBG_ALLOC(strdup("user")), LINE, n_user, push(new_contxt(), $3), NUMBER); };
-welcome:        '(' WELCOME ps ')'               { $$ = new_native(DBG_ALLOC(strdup("welcome")), LINE, n_welcome, $3, NUMBER); } |
-                '(' WELCOME ')'                  { $$ = new_native(DBG_ALLOC(strdup("welcome")), LINE, n_welcome, NULL, NUMBER); };
-working:        '(' WORKING ps ')'               { $$ = new_native(DBG_ALLOC(strdup("working")), LINE, n_working, $3, NUMBER); } |
-                '(' WORKING ')'                  { $$ = new_native(DBG_ALLOC(strdup("working")), LINE, n_working, NULL, NUMBER); } |
-                '(' WORKING ps opts ')'          { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("working")), LINE, n_working, $3, NUMBER), $4, LINE); } |
-                '(' WORKING opts ')'             { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("working")), LINE, n_working, NULL, NUMBER), $3, LINE); };
+complete:       '(' COMPLETE vs ')'              { $$ = h_cmd(scanner, "complete", LINE, n_complete, $3, 1, -1, NUMBER, O_NONE); };
+debug:          '(' DEBUG vs ')'                 { $$ = h_cmd(scanner, "debug", LINE, n_debug, $3, 0, -1, NUMBER, O_NONE); };
+message:        '(' MESSAGE vos ')'              { $$ = h_cmd(scanner, "message", LINE, n_message, $3, 1, -1, NUMBER, O_MERGE); };
+user:           '(' USER vs ')'                  { $$ = h_cmd(scanner, "user", LINE, n_user, $3, 1, 1, NUMBER, O_NONE | CBM); };
+welcome:        '(' WELCOME vs ')'               { $$ = h_cmd(scanner, "welcome", LINE, n_welcome, $3, 0, -1, NUMBER, O_NONE); };
+working:        '(' WORKING vos ')'              { $$ = h_cmd(scanner, "working", LINE, n_working, $3, 0, -1, NUMBER, O_IGNORE); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* logic.c|h                                                                                                                                                                            */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-and:            '(' AND ps ')'                   { $$ = new_native(DBG_ALLOC(strdup("AND")), LINE, n_and, $3, NUMBER); };
-bitand:         '(' BITAND ps ')'                { $$ = new_native(DBG_ALLOC(strdup("BITAND")), LINE, n_bitand, $3, NUMBER); };
-bitnot:         '(' BITNOT p ')'                 { $$ = new_native(DBG_ALLOC(strdup("BITNOT")), LINE, n_bitnot, push(new_contxt(), $3), NUMBER); };
-bitor:          '(' BITOR ps ')'                 { $$ = new_native(DBG_ALLOC(strdup("BITOR")), LINE, n_bitor, $3, NUMBER); };
-bitxor:         '(' BITXOR ps ')'                { $$ = new_native(DBG_ALLOC(strdup("BITXOR")), LINE, n_bitxor, $3, NUMBER); };
-not:            '(' NOT p ')'                    { $$ = new_native(DBG_ALLOC(strdup("NOT")), LINE, n_not, push(new_contxt(), $3), NUMBER); };
-in:             '(' IN p ps ')'                  { $$ = new_native(DBG_ALLOC(strdup("IN")), LINE, n_in, push(push(new_contxt(), $3), $4), NUMBER); };
-or:             '(' OR ps ')'                    { $$ = new_native(DBG_ALLOC(strdup("OR")), LINE, n_or, $3, NUMBER); };
-shiftleft:      '(' SHIFTLEFT pp ')'             { $$ = new_native(DBG_ALLOC(strdup("shiftleft")), LINE, n_shiftleft, $3, NUMBER); };
-shiftright:     '(' SHIFTRIGHT pp ')'            { $$ = new_native(DBG_ALLOC(strdup("shiftright")), LINE, n_shiftright, $3, NUMBER); };
-xor:            '(' XOR ps ')'                   { $$ = new_native(DBG_ALLOC(strdup("XOR")), LINE, n_xor, $3, NUMBER); };
+and:            '(' AND vs ')'                   { $$ = h_cmd(scanner, "AND", LINE, n_and, $3, 1, -1, NUMBER, O_NONE); };
+bitand:         '(' BITAND vs ')'                { $$ = h_cmd(scanner, "BITAND", LINE, n_bitand, $3, 1, -1, NUMBER, O_NONE); };
+bitnot:         '(' BITNOT vs ')'                { $$ = h_cmd(scanner, "BITNOT", LINE, n_bitnot, $3, 1, 1, NUMBER, O_NONE | CBM); };
+bitor:          '(' BITOR vs ')'                 { $$ = h_cmd(scanner, "BITOR", LINE, n_bitor, $3, 1, -1, NUMBER, O_NONE); };
+bitxor:         '(' BITXOR vs ')'                { $$ = h_cmd(scanner, "BITXOR", LINE, n_bitxor, $3, 1, -1, NUMBER, O_NONE); };
+not:            '(' NOT vs ')'                   { $$ = h_cmd(scanner, "NOT", LINE, n_not, $3, 1, 1, NUMBER, O_NONE | CBM); };
+in:             '(' IN p ps ')'                  { $$ = new_native(DBG_ALLOC(strdup("IN")), LINE, n_in, push(push(new_contxt(), $3), $4), NUMBER); } |
+                '(' IN ')'                       { $$ = h_count(scanner, "in", LINE, NULL, 2, -1, false); } |
+                '(' IN p ')'                     { $$ = h_count(scanner, "in", LINE, push(new_contxt(), $3), 2, -1, false); };
+or:             '(' OR vs ')'                    { $$ = h_cmd(scanner, "OR", LINE, n_or, $3, 1, -1, NUMBER, O_NONE); };
+shiftleft:      '(' SHIFTLEFT vs ')'             { $$ = h_cmd(scanner, "shiftleft", LINE, n_shiftleft, $3, 2, 2, NUMBER, O_NONE | CBM); };
+shiftright:     '(' SHIFTRIGHT vs ')'            { $$ = h_cmd(scanner, "shiftright", LINE, n_shiftright, $3, 2, 2, NUMBER, O_NONE | CBM); };
+xor:            '(' XOR vs ')'                   { $$ = h_cmd(scanner, "XOR", LINE, n_xor, $3, 1, -1, NUMBER, O_NONE); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* media.c|h                                                                                                                                                                            */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
@@ -587,24 +667,21 @@ showmedia:      '(' SHOWMEDIA pp pp ps ')'       { $$ = new_native(DBG_ALLOC(str
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* probe.c|h                                                                                                                                                                            */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-database:       '(' DATABASE p ')'               { $$ = new_native(DBG_ALLOC(strdup("database")), LINE, n_database, push(new_contxt(), $3), STRING); } |
-                '(' DATABASE pp ')'              { $$ = new_native(DBG_ALLOC(strdup("database")), LINE, n_database, $3, STRING); };
-earlier:        '(' EARLIER pp ')'               { $$ = new_native(DBG_ALLOC(strdup("earlier")), LINE, n_earlier, $3, NUMBER); };
-getassign:      '(' GETASSIGN p ')'              { $$ = new_native(DBG_ALLOC(strdup("getassign")), LINE, n_getassign, push(new_contxt(), $3), STRING); } |
-                '(' GETASSIGN pp ')'             { $$ = new_native(DBG_ALLOC(strdup("getassign")), LINE, n_getassign, $3, STRING); };
-getdevice:      '(' GETDEVICE p ')'              { $$ = new_native(DBG_ALLOC(strdup("getdevice")), LINE, n_getdevice, push(new_contxt(), $3), STRING); };
-getdiskspace:   '(' GETDISKSPACE p ')'           { $$ = new_native(DBG_ALLOC(strdup("getdiskspace")), LINE, n_getdiskspace, push(new_contxt(), $3), NUMBER); } |
-                '(' GETDISKSPACE pp ')'          { $$ = new_native(DBG_ALLOC(strdup("getdiskspace")), LINE, n_getdiskspace, $3, NUMBER); };
-getenv:         '(' GETENV p ')'                 { $$ = new_native(DBG_ALLOC(strdup("getenv")), LINE, n_getenv, push(new_contxt(), $3), STRING); };
-getsize:        '(' GETSIZE p ')'                { $$ = new_native(DBG_ALLOC(strdup("getsize")), LINE, n_getsize, push(new_contxt(), $3), NUMBER); };
-getsum:         '(' GETSUM p ')'                 { $$ = new_native(DBG_ALLOC(strdup("getsum")), LINE, n_getsum, push(new_contxt(), $3), NUMBER); };
+database:       '(' DATABASE vs ')'              { $$ = h_cmd(scanner, "database", LINE, n_database, $3, 1, 2, STRING, O_NONE | CBM); };
+earlier:        '(' EARLIER vs ')'               { $$ = h_cmd(scanner, "earlier", LINE, n_earlier, $3, 2, 2, NUMBER, O_NONE | CBM); };
+getassign:      '(' GETASSIGN vs ')'             { $$ = h_cmd(scanner, "getassign", LINE, n_getassign, $3, 1, 2, STRING, O_NONE | CBM); };
+getdevice:      '(' GETDEVICE vs ')'             { $$ = h_cmd(scanner, "getdevice", LINE, n_getdevice, $3, 1, 1, STRING, O_NONE | CBM); };
+getdiskspace:   '(' GETDISKSPACE vs ')'          { $$ = h_cmd(scanner, "getdiskspace", LINE, n_getdiskspace, $3, 1, 2, NUMBER, O_NONE | CBM); };
+getenv:         '(' GETENV vs ')'                { $$ = h_cmd(scanner, "getenv", LINE, n_getenv, $3, 1, 1, STRING, O_NONE | CBM); };
+getsize:        '(' GETSIZE vs ')'               { $$ = h_cmd(scanner, "getsize", LINE, n_getsize, $3, 1, 1, NUMBER, O_NONE | CBM); };
+getsum:         '(' GETSUM vs ')'                { $$ = h_cmd(scanner, "getsum", LINE, n_getsum, $3, 1, 1, NUMBER, O_NONE | CBM); };
 getversion:     '(' GETVERSION ')'               { $$ = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, NULL, NUMBER); } |
                 '(' GETVERSION p ')'             { $$ = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, hoist(push(new_contxt(), $3), false), NUMBER); } |
                 '(' GETVERSION p resident ')'    { $$ = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, hoist(push(push(new_contxt(), $3), $4), false), NUMBER); } |
                 '(' GETVERSION resident p ')'    { $$ = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, hoist(push(push(new_contxt(), $4), $3), false), NUMBER); } |
-                '(' GETVERSION resident ')'      { del($3); $$ = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, NULL, NUMBER); };
-iconinfo:       '(' ICONINFO opts ')'            { $$ = new_native(DBG_ALLOC(strdup("iconinfo")), LINE, n_iconinfo, hoist($3, false), NUMBER); } |
-                '(' ICONINFO vps ')'             { $$ = lift(new_native(DBG_ALLOC(strdup("iconinfo")), LINE, n_iconinfo, hoist($3, false), NUMBER), 0); };
+                '(' GETVERSION resident ')'      { del($3); $$ = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, NULL, NUMBER); } |
+                '(' GETVERSION p ps ')'          { $$ = h_count(scanner, "getversion", LINE, merge(push(new_contxt(), $3), $4), 0, 1, true); };
+iconinfo:       '(' ICONINFO oos ')'             { $$ = h_cmd(scanner, "iconinfo", LINE, n_iconinfo, $3, 1, -1, NUMBER, O_LIFT); };
 querydisplay:   '(' QUERYDISPLAY pp ')'          { $$ = new_native(DBG_ALLOC(strdup("querydisplay")), LINE, n_querydisplay, $3, NUMBER); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* procedure.c|h                                                                                                                                                                        */
@@ -626,53 +703,27 @@ cus:            '(' SYM ps ')'                   { $$ = new_cusref($2, LINE, $3)
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* prompt.c|h                                                                                                                                                                           */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-askbool:        '(' ASKBOOL ')'                  { $$ = new_native(DBG_ALLOC(strdup("askbool")), LINE, n_askbool, NULL, NUMBER); } |
-                '(' ASKBOOL vps ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("askbool")), LINE, n_askbool, hoist($3, false), NUMBER), 0); } |
-                '(' ASKBOOL ovs ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("askbool")), LINE, n_askbool, hoist($3, false), NUMBER), 0); };
-askbool:        '(' ASKBOOL opts ')'             { $$ = new_native(DBG_ALLOC(strdup("askbool")), LINE, n_askbool, hoist($3, false), NUMBER); };
-askchoice:      '(' ASKCHOICE opts ')'           { $$ = new_native(DBG_ALLOC(strdup("askchoice")), LINE, n_askchoice, hoist($3, false), NUMBER); } |
-                '(' ASKCHOICE vps ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("askchoice")), LINE, n_askchoice, hoist($3, false), NUMBER), 0); } |
-                '(' ASKCHOICE ovs ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("askchoice")), LINE, n_askchoice, hoist($3, false), NUMBER), 0); };
-askdir:         '(' ASKDIR ')'                   { $$ = new_native(DBG_ALLOC(strdup("askdir")), LINE, n_askdir, NULL, STRING); } |
-                '(' ASKDIR vps ')'               { $$ = lift(new_native(DBG_ALLOC(strdup("askdir")), LINE, n_askdir, hoist($3, false), STRING), 0); } |
-                '(' ASKDIR ovs ')'               { $$ = lift(new_native(DBG_ALLOC(strdup("askdir")), LINE, n_askdir, hoist($3, false), STRING), 0); };
-askdir:         '(' ASKDIR opts ')'              { $$ = new_native(DBG_ALLOC(strdup("askdir")), LINE, n_askdir, hoist($3, false), STRING); };
-askdisk:        '(' ASKDISK opts ')'             { $$ = new_native(DBG_ALLOC(strdup("askdisk")), LINE, n_askdisk, hoist($3, false), NUMBER); } |
-                '(' ASKDISK vps ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("askdisk")), LINE, n_askdisk, hoist($3, false), NUMBER), 0); } |
-                '(' ASKDISK ovs ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("askdisk")), LINE, n_askdisk, hoist($3, false), NUMBER), 0); };
-askfile:        '(' ASKFILE ')'                  { $$ = new_native(DBG_ALLOC(strdup("askfile")), LINE, n_askfile, NULL, STRING); } |
-                '(' ASKFILE vps ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("askfile")), LINE, n_askfile, hoist($3, false), STRING), 0); } |
-                '(' ASKFILE ovs ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("askfile")), LINE, n_askfile, hoist($3, false), STRING), 0); };
-askfile:        '(' ASKFILE opts ')'             { $$ = new_native(DBG_ALLOC(strdup("askfile")), LINE, n_askfile, hoist($3, false), STRING); };
-asknumber:      '(' ASKNUMBER ')'                { $$ = new_native(DBG_ALLOC(strdup("asknumber")), LINE, n_asknumber, NULL, NUMBER); } |
-                '(' ASKNUMBER vps ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("asknumber")), LINE, n_asknumber, hoist($3, false), NUMBER), 0); } |
-                '(' ASKNUMBER ovs ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("asknumber")), LINE, n_asknumber, hoist($3, false), NUMBER), 0); };
-asknumber:      '(' ASKNUMBER opts ')'           { $$ = new_native(DBG_ALLOC(strdup("asknumber")), LINE, n_asknumber, hoist($3, false), NUMBER); };
-askoptions:     '(' ASKOPTIONS opts ')'          { $$ = new_native(DBG_ALLOC(strdup("askoptions")), LINE, n_askoptions, hoist($3, false), NUMBER); } |
-                '(' ASKOPTIONS vps ')'           { $$ = lift(new_native(DBG_ALLOC(strdup("askoptions")), LINE, n_askoptions, hoist($3, false), NUMBER), 0); } |
-                '(' ASKOPTIONS ovs ')'           { $$ = lift(new_native(DBG_ALLOC(strdup("askoptions")), LINE, n_askoptions, hoist($3, false), NUMBER), 0); };
-askstring:      '(' ASKSTRING ')'                { $$ = new_native(DBG_ALLOC(strdup("askstring")), LINE, n_askstring, NULL, STRING); } |
-                '(' ASKSTRING vps ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("askstring")), LINE, n_askstring, hoist($3, false), STRING), 0); } |
-                '(' ASKSTRING ovs ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("askstring")), LINE, n_askstring, hoist($3, false), STRING), 0); };
-askstring:      '(' ASKSTRING opts ')'           { $$ = new_native(DBG_ALLOC(strdup("askstring")), LINE, n_askstring, hoist($3, false), STRING); };
+askbool:        '(' ASKBOOL oos ')'              { $$ = h_cmd(scanner, "askbool", LINE, n_askbool, $3, 0, -1, NUMBER, O_LIFT); };
+askchoice:      '(' ASKCHOICE oos ')'            { $$ = h_cmd(scanner, "askchoice", LINE, n_askchoice, $3, 1, -1, NUMBER, O_LIFT); };
+askdir:         '(' ASKDIR oos ')'               { $$ = h_cmd(scanner, "askdir", LINE, n_askdir, $3, 0, -1, STRING, O_LIFT); };
+askdisk:        '(' ASKDISK oos ')'              { $$ = h_cmd(scanner, "askdisk", LINE, n_askdisk, $3, 1, -1, NUMBER, O_LIFT); };
+askfile:        '(' ASKFILE oos ')'              { $$ = h_cmd(scanner, "askfile", LINE, n_askfile, $3, 0, -1, STRING, O_LIFT); };
+asknumber:      '(' ASKNUMBER oos ')'            { $$ = h_cmd(scanner, "asknumber", LINE, n_asknumber, $3, 0, -1, NUMBER, O_LIFT); };
+askoptions:     '(' ASKOPTIONS oos ')'           { $$ = h_cmd(scanner, "askoptions", LINE, n_askoptions, $3, 1, -1, NUMBER, O_LIFT); };
+askstring:      '(' ASKSTRING oos ')'            { $$ = h_cmd(scanner, "askstring", LINE, n_askstring, $3, 0, -1, STRING, O_LIFT); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* strop.c|h                                                                                                                                                                            */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-cat:            '(' CAT ps ')'                   { $$ = new_native(DBG_ALLOC(strdup("cat")), LINE, n_cat, $3, STRING); } |
-                '(' CAT ps opts ')'              { $$ = new_native(DBG_ALLOC(strdup("cat")), LINE, n_cat, push($3, nest($4)), STRING); };
+cat:            '(' CAT vos ')'                  { $$ = h_cmd(scanner, "cat", LINE, n_cat, $3, 1, -1, STRING, O_NEST); };
 fmt:            '(' STR ps ')'                   { $$ = new_native($2, LINE, n_fmt, $3, STRING); } |
                 '(' STR ')'                      { $$ = new_native($2, LINE, n_fmt, NULL, STRING); } |
                 '(' STR ps opts ')'              { $$ = new_native($2, LINE, n_fmt, push($3, nest($4)), STRING); } |
                 '(' STR opts ')'                 { $$ = new_native($2, LINE, n_fmt, push(new_contxt(), nest($3)), STRING); };
-pathonly:       '(' PATHONLY p ')'               { $$ = new_native(DBG_ALLOC(strdup("pathonly")), LINE, n_pathonly, push(new_contxt(), $3), STRING); };
-patmatch:       '(' PATMATCH pp ')'              { $$ = new_native(DBG_ALLOC(strdup("patmatch")), LINE, n_patmatch, $3, NUMBER); };
-strlen:         '(' STRLEN p ')'                 { $$ = new_native(DBG_ALLOC(strdup("strlen")), LINE, n_strlen, push(new_contxt(), $3), NUMBER); };
-substr:         '(' SUBSTR pp ')'                { $$ = new_native(DBG_ALLOC(strdup("substr")), LINE, n_substr, $3, STRING); } |
-                '(' SUBSTR pp p ')'              { $$ = new_native(DBG_ALLOC(strdup("substr")), LINE, n_substr, push($3, $4), STRING); };
-tackon:         '(' TACKON pp ')'                { $$ = new_native(DBG_ALLOC(strdup("tackon")), LINE, n_tackon, $3, STRING); } |
-                '(' TACKON pp opts ')'           { $$ = new_native(DBG_ALLOC(strdup("tackon")), LINE, n_tackon, push($3, nest($4)), STRING); } |
-                '(' TACKON pp ps ')'             { yywarn(scanner, $4->children[0], "warning, too many arguments to (tackon), an error when executed"); del($3); del($4);
-                                                   $$ = h_deferred("tackon", LINE, ERR_MAX_ARGS, STRING); };
+pathonly:       '(' PATHONLY vs ')'              { $$ = h_cmd(scanner, "pathonly", LINE, n_pathonly, $3, 1, 1, STRING, O_NONE | CBM); };
+patmatch:       '(' PATMATCH vs ')'              { $$ = h_cmd(scanner, "patmatch", LINE, n_patmatch, $3, 2, 2, NUMBER, O_NONE | CBM); };
+strlen:         '(' STRLEN vs ')'                { $$ = h_cmd(scanner, "strlen", LINE, n_strlen, $3, 1, 1, NUMBER, O_NONE | CBM); };
+substr:         '(' SUBSTR vs ')'                { $$ = h_cmd(scanner, "substr", LINE, n_substr, $3, 2, 3, STRING, O_NONE | CBM); };
+tackon:         '(' TACKON vos ')'               { $$ = h_cmd(scanner, "tackon", LINE, n_tackon, $3, 2, 2, STRING, O_NEST | CBM); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* symbol.c|h                                                                                                                                                                           */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
@@ -690,7 +741,7 @@ sargs:          sps                              { $$ = new_native(DBG_ALLOC(str
                 spsx vp                          { $$ = h_badname(scanner, $1, $2, NULL, LINE); } |
                 spsx vp ps                       { $$ = h_badname(scanner, $1, $2, $3, LINE); };
 symbolset:      '(' SYMBOLSET ps ')'             { $$ = new_native(DBG_ALLOC(strdup("symbolset")), LINE, n_symbolset, $3, DANGLE); };
-symbolval:      '(' SYMBOLVAL p ')'              { $$ = new_native(DBG_ALLOC(strdup("symbolval")), LINE, n_symbolval, push(new_contxt(), $3), NUMBER); };
+symbolval:      '(' SYMBOLVAL vs ')'             { $$ = h_cmd(scanner, "symbolval", LINE, n_symbolval, $3, 1, 1, NUMBER, O_NONE | CBM); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* wb.c|h                                                                                                                                                                               */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
@@ -704,100 +755,61 @@ closewbobject:  '(' CLOSEWBOBJECT p ')'          { $$ = new_native(DBG_ALLOC(str
 /* Options                                                                                                                                                                              */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* The CBM Installer evaluates values given to flag options like (infos TRUE) and throws them away; the flag is set. Bare values are dropped here, and SYNTAX warns about them.         */
-all:            '(' ALL ')'                      { $$ = new_option(DBG_ALLOC(strdup("all")), OPT_ALL, NULL); } |
-                '(' ALL nps ')'                  { yywarn(scanner, $3->children[0], "warning, value of (all) is ignored"); del($3); $$ = new_option(DBG_ALLOC(strdup("all")), OPT_ALL, NULL); };
+all:            '(' ALL nvs ')'                  { $$ = h_flag(scanner, "all", OPT_ALL, $3); };
 append:         '(' APPEND ps ')'                { $$ = new_option(DBG_ALLOC(strdup("append")), OPT_APPEND, $3); } |
                 '(' APPEND ps opts ')'           { $$ = new_option(DBG_ALLOC(strdup("append")), OPT_APPEND, keep($3, $4, OPT_INCLUDE)); } |
                 '(' APPEND opts ')'              { $$ = new_option(DBG_ALLOC(strdup("append")), OPT_APPEND, keep(new_contxt(), $3, OPT_INCLUDE)); };
-assigns:        '(' ASSIGNS ')'                  { $$ = new_option(DBG_ALLOC(strdup("assigns")), OPT_ASSIGNS, NULL); } |
-                '(' ASSIGNS nps ')'              { yywarn(scanner, $3->children[0], "warning, value of (assigns) is ignored"); del($3); $$ = new_option(DBG_ALLOC(strdup("assigns")), OPT_ASSIGNS, NULL); };
+assigns:        '(' ASSIGNS nvs ')'              { $$ = h_flag(scanner, "assigns", OPT_ASSIGNS, $3); };
 back:           '(' BACK vps ')'                 { $$ = new_option(DBG_ALLOC(strdup("back")), OPT_BACK, $3); } |
                 '(' BACK ')'                     { yywarn(scanner, NULL, "warning, (back) without statements"); $$ = new_option(DBG_ALLOC(strdup("back")), OPT_BACK, NULL); };
-choices:        '(' CHOICES ps ')'               { $$ = new_option(DBG_ALLOC(strdup("choices")), OPT_CHOICES, $3); } |
-                '(' CHOICES ps opts ')'          { $$ = new_option(DBG_ALLOC(strdup("choices")), OPT_CHOICES, push($3, nest($4))); };
-command:        '(' COMMAND ps ')'               { $$ = new_option(DBG_ALLOC(strdup("command")), OPT_COMMAND, $3); } |
-                '(' COMMAND ps opts ')'          { $$ = new_option(DBG_ALLOC(strdup("command")), OPT_COMMAND, push($3, nest($4))); };
-compression:    '(' COMPRESSION ')'              { $$ = new_option(DBG_ALLOC(strdup("compression")), OPT_COMPRESSION, NULL); } |
-                '(' COMPRESSION nps ')'          { yywarn(scanner, $3->children[0], "warning, value of (compression) is ignored"); del($3); $$ = new_option(DBG_ALLOC(strdup("compression")), OPT_COMPRESSION, NULL); };
-confirm:        '(' CONFIRM ps ')'               { $$ = new_option(DBG_ALLOC(strdup("confirm")), OPT_CONFIRM, $3); } |
-                '(' CONFIRM ps opts ')'          { $$ = new_option(DBG_ALLOC(strdup("confirm")), OPT_CONFIRM, push($3, nest($4))); } |
+choices:        '(' CHOICES ps xo ')'            { $$ = new_option(DBG_ALLOC(strdup("choices")), OPT_CHOICES, h_nest($3, $4)); };
+command:        '(' COMMAND ps xo ')'            { $$ = new_option(DBG_ALLOC(strdup("command")), OPT_COMMAND, h_nest($3, $4)); };
+compression:    '(' COMPRESSION nvs ')'          { $$ = h_flag(scanner, "compression", OPT_COMPRESSION, $3); };
+confirm:        '(' CONFIRM ps xo ')'            { $$ = new_option(DBG_ALLOC(strdup("confirm")), OPT_CONFIRM, h_nest($3, $4)); } |
                 '(' CONFIRM ')'                  { $$ = new_option(DBG_ALLOC(strdup("confirm")), OPT_CONFIRM, NULL); };
-default:        '(' DEFAULT p ')'                { $$ = new_option(DBG_ALLOC(strdup("default")), OPT_DEFAULT, push(new_contxt(), $3)); } |
-                '(' DEFAULT p opts ')'           { $$ = new_option(DBG_ALLOC(strdup("default")), OPT_DEFAULT, push(push(new_contxt(), $3), nest($4))); };
-delopts:        '(' DELOPTS ps ')'               { $$ = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, $3); } |
-                '(' DELOPTS ps opts ')'          { $$ = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push($3, nest($4))); } |
+default:        '(' DEFAULT p xo ')'             { $$ = new_option(DBG_ALLOC(strdup("default")), OPT_DEFAULT, h_nest(push(new_contxt(), $3), $4)); };
+delopts:        '(' DELOPTS ps xo ')'            { $$ = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, h_nest($3, $4)); } |
                 '(' DELOPTS ')'                  { $$ = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); } |
                 '(' DELOPTS opts ')'             { $$ = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE)), nest($3))); };
-dest:           '(' DEST p ')'                   { $$ = new_option(DBG_ALLOC(strdup("dest")), OPT_DEST, push(new_contxt(), $3)); } |
-                '(' DEST p opts ')'              { $$ = new_option(DBG_ALLOC(strdup("dest")), OPT_DEST, push(push(new_contxt(), $3), nest($4))); };
-disk:           '(' DISK ')'                     { $$ = new_option(DBG_ALLOC(strdup("disk")), OPT_DISK, NULL); } |
-                '(' DISK nps ')'                 { yywarn(scanner, $3->children[0], "warning, value of (disk) is ignored"); del($3); $$ = new_option(DBG_ALLOC(strdup("disk")), OPT_DISK, NULL); };
+dest:           '(' DEST p xo ')'                { $$ = new_option(DBG_ALLOC(strdup("dest")), OPT_DEST, h_nest(push(new_contxt(), $3), $4)); };
+disk:           '(' DISK nvs ')'                 { $$ = h_flag(scanner, "disk", OPT_DISK, $3); };
 dynopt:         '(' IF p opts ')'                { $$ = new_option(DBG_ALLOC(strdup("ifopt")), OPT_IFOPT, push(push(new_contxt(), $3), $4)); } |
                 '(' IF p opts opts ')'           { $$ = new_option(DBG_ALLOC(strdup("ifopt")), OPT_IFOPT, push(push(push(new_contxt(), $3), $4), $5)); } |
                 '(' SELECT p opts ')'            { $$ = new_option(DBG_ALLOC(strdup("selopt")), OPT_SELOPT, push(push(new_contxt(), $3), $4)); };
-files:          '(' FILES ')'                    { $$ = new_option(DBG_ALLOC(strdup("files")), OPT_FILES, NULL); } |
-                '(' FILES nps ')'                { yywarn(scanner, $3->children[0], "warning, value of (files) is ignored"); del($3); $$ = new_option(DBG_ALLOC(strdup("files")), OPT_FILES, NULL); };
-fonts:          '(' FONTS ')'                    { $$ = new_option(DBG_ALLOC(strdup("fonts")), OPT_FONTS, NULL); } |
-                '(' FONTS nps ')'                { yywarn(scanner, $3->children[0], "warning, value of (fonts) is ignored"); del($3); $$ = new_option(DBG_ALLOC(strdup("fonts")), OPT_FONTS, NULL); };
-getdefaulttool: '(' GETDEFAULTTOOL p ')'         { $$ = new_option(DBG_ALLOC(strdup("getdefaulttool")), OPT_GETDEFAULTTOOL, push(new_contxt(), $3)); } |
-                '(' GETDEFAULTTOOL p opts ')'    { $$ = new_option(DBG_ALLOC(strdup("getdefaulttool")), OPT_GETDEFAULTTOOL, push(push(new_contxt(), $3), nest($4))); };
-getposition:    '(' GETPOSITION pp ')'           { $$ = new_option(DBG_ALLOC(strdup("getposition")), OPT_GETPOSITION, $3); } |
-                '(' GETPOSITION pp opts ')'      { $$ = new_option(DBG_ALLOC(strdup("getposition")), OPT_GETPOSITION, push($3, nest($4))); };
-getstack:       '(' GETSTACK p ')'               { $$ = new_option(DBG_ALLOC(strdup("getstack")), OPT_GETSTACK, push(new_contxt(), $3)); } |
-                '(' GETSTACK p opts ')'          { $$ = new_option(DBG_ALLOC(strdup("getstack")), OPT_GETSTACK, push(push(new_contxt(), $3), nest($4))); };
-gettooltype:    '(' GETTOOLTYPE pp ')'           { $$ = new_option(DBG_ALLOC(strdup("gettooltype")), OPT_GETTOOLTYPE, $3); } |
-                '(' GETTOOLTYPE pp opts ')'      { $$ = new_option(DBG_ALLOC(strdup("gettooltype")), OPT_GETTOOLTYPE, push($3, nest($4))); };
-help:           '(' HELP ps ')'                  { $$ = new_option(DBG_ALLOC(strdup("help")), OPT_HELP, $3); } |
-                '(' HELP ps opts ')'             { $$ = new_option(DBG_ALLOC(strdup("help")), OPT_HELP, push($3, nest($4))); } |
+files:          '(' FILES nvs ')'                { $$ = h_flag(scanner, "files", OPT_FILES, $3); };
+fonts:          '(' FONTS nvs ')'                { $$ = h_flag(scanner, "fonts", OPT_FONTS, $3); };
+getdefaulttool: '(' GETDEFAULTTOOL p xo ')'      { $$ = new_option(DBG_ALLOC(strdup("getdefaulttool")), OPT_GETDEFAULTTOOL, h_nest(push(new_contxt(), $3), $4)); };
+getposition:    '(' GETPOSITION pp xo ')'        { $$ = new_option(DBG_ALLOC(strdup("getposition")), OPT_GETPOSITION, h_nest($3, $4)); };
+getstack:       '(' GETSTACK p xo ')'            { $$ = new_option(DBG_ALLOC(strdup("getstack")), OPT_GETSTACK, h_nest(push(new_contxt(), $3), $4)); };
+gettooltype:    '(' GETTOOLTYPE pp xo ')'        { $$ = new_option(DBG_ALLOC(strdup("gettooltype")), OPT_GETTOOLTYPE, h_nest($3, $4)); };
+help:           '(' HELP ps xo ')'               { $$ = new_option(DBG_ALLOC(strdup("help")), OPT_HELP, h_nest($3, $4)); } |
                 '(' HELP ')'                     { $$ = new_option(DBG_ALLOC(strdup("help")), OPT_HELP, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); };
-infos:          '(' INFOS ')'                    { $$ = new_option(DBG_ALLOC(strdup("infos")), OPT_INFOS, NULL); } |
-                '(' INFOS nps ')'                { yywarn(scanner, $3->children[0], "warning, value of (infos) is ignored"); del($3); $$ = new_option(DBG_ALLOC(strdup("infos")), OPT_INFOS, NULL); };
-include:        '(' INCLUDE p ')'                { $$ = new_option(DBG_ALLOC(strdup("include")), OPT_INCLUDE, push(new_contxt(), $3)); } |
-                '(' INCLUDE p opts ')'           { $$ = new_option(DBG_ALLOC(strdup("include")), OPT_INCLUDE, push(push(new_contxt(), $3), nest($4))); };
-newname:        '(' NEWNAME p ')'                { $$ = new_option(DBG_ALLOC(strdup("newname")), OPT_NEWNAME, push(new_contxt(), $3)); } |
-                '(' NEWNAME p opts ')'           { $$ = new_option(DBG_ALLOC(strdup("newname")), OPT_NEWNAME, push(push(new_contxt(), $3), nest($4))); };
+infos:          '(' INFOS nvs ')'                { $$ = h_flag(scanner, "infos", OPT_INFOS, $3); };
+include:        '(' INCLUDE p xo ')'             { $$ = new_option(DBG_ALLOC(strdup("include")), OPT_INCLUDE, h_nest(push(new_contxt(), $3), $4)); };
+newname:        '(' NEWNAME p xo ')'             { $$ = new_option(DBG_ALLOC(strdup("newname")), OPT_NEWNAME, h_nest(push(new_contxt(), $3), $4)); };
 newpath:        '(' NEWPATH ')'                  { $$ = new_option(DBG_ALLOC(strdup("newpath")), OPT_NEWPATH, NULL); } |
-                '(' NEWPATH p ')'                { $$ = new_option(DBG_ALLOC(strdup("newpath")), OPT_NEWPATH, push(new_contxt(), $3)); } |
-                '(' NEWPATH p opts ')'           { $$ = new_option(DBG_ALLOC(strdup("newpath")), OPT_NEWPATH, push(push(new_contxt(), $3), nest($4))); };
-nogauge:        '(' NOGAUGE ')'                  { $$ = new_option(DBG_ALLOC(strdup("nogauge")), OPT_NOGAUGE, NULL); } |
-                '(' NOGAUGE nps ')'              { yywarn(scanner, $3->children[0], "warning, value of (nogauge) is ignored"); del($3); $$ = new_option(DBG_ALLOC(strdup("nogauge")), OPT_NOGAUGE, NULL); };
-noposition:     '(' NOPOSITION ')'               { $$ = new_option(DBG_ALLOC(strdup("noposition")), OPT_NOPOSITION, NULL); } |
-                '(' NOPOSITION nps ')'           { yywarn(scanner, $3->children[0], "warning, value of (noposition) is ignored"); del($3); $$ = new_option(DBG_ALLOC(strdup("noposition")), OPT_NOPOSITION, NULL); };
-noreq:          '(' NOREQ ')'                    { $$ = new_option(DBG_ALLOC(strdup("noreq")), OPT_NOREQ, NULL); } |
-                '(' NOREQ nps ')'                { yywarn(scanner, $3->children[0], "warning, value of (noreq) is ignored"); del($3); $$ = new_option(DBG_ALLOC(strdup("noreq")), OPT_NOREQ, NULL); };
-optional:       '(' OPTIONAL ps ')'              { $$ = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, $3); } |
-                '(' OPTIONAL ps opts ')'         { $$ = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, push($3, nest($4))); } |
+                '(' NEWPATH p xo ')'             { $$ = new_option(DBG_ALLOC(strdup("newpath")), OPT_NEWPATH, h_nest(push(new_contxt(), $3), $4)); };
+nogauge:        '(' NOGAUGE nvs ')'              { $$ = h_flag(scanner, "nogauge", OPT_NOGAUGE, $3); };
+noposition:     '(' NOPOSITION nvs ')'           { $$ = h_flag(scanner, "noposition", OPT_NOPOSITION, $3); };
+noreq:          '(' NOREQ nvs ')'                { $$ = h_flag(scanner, "noreq", OPT_NOREQ, $3); };
+optional:       '(' OPTIONAL ps xo ')'           { $$ = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, h_nest($3, $4)); } |
                 '(' OPTIONAL ')'                 { $$ = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); } |
                 '(' OPTIONAL opts ')'            { $$ = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, push(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE)), nest($3))); };
-override:       '(' OVERRIDE p ')'               { $$ = new_option(DBG_ALLOC(strdup("override")), OPT_OVERRIDE, push(new_contxt(), $3)); } |
-                '(' OVERRIDE p opts ')'          { $$ = new_option(DBG_ALLOC(strdup("override")), OPT_OVERRIDE, push(push(new_contxt(), $3), nest($4))); };
-pattern:        '(' PATTERN p ')'                { $$ = new_option(DBG_ALLOC(strdup("pattern")), OPT_PATTERN, push(new_contxt(), $3)); } |
-                '(' PATTERN p opts ')'           { $$ = new_option(DBG_ALLOC(strdup("pattern")), OPT_PATTERN, push(push(new_contxt(), $3), nest($4))); };
-prompt:         '(' PROMPT ps ')'                { $$ = new_option(DBG_ALLOC(strdup("prompt")), OPT_PROMPT, $3); } |
-                '(' PROMPT ps opts ')'           { $$ = new_option(DBG_ALLOC(strdup("prompt")), OPT_PROMPT, push($3, nest($4))); } |
+override:       '(' OVERRIDE p xo ')'            { $$ = new_option(DBG_ALLOC(strdup("override")), OPT_OVERRIDE, h_nest(push(new_contxt(), $3), $4)); };
+pattern:        '(' PATTERN p xo ')'             { $$ = new_option(DBG_ALLOC(strdup("pattern")), OPT_PATTERN, h_nest(push(new_contxt(), $3), $4)); };
+prompt:         '(' PROMPT ps xo ')'             { $$ = new_option(DBG_ALLOC(strdup("prompt")), OPT_PROMPT, h_nest($3, $4)); } |
                 '(' PROMPT ')'                   { $$ = new_option(DBG_ALLOC(strdup("prompt")), OPT_PROMPT, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); };
-quiet:          '(' QUIET ')'                    { $$ = new_option(DBG_ALLOC(strdup("quiet")), OPT_QUIET, NULL); } |
-                '(' QUIET nps ')'                { yywarn(scanner, $3->children[0], "warning, value of (quiet) is ignored"); del($3); $$ = new_option(DBG_ALLOC(strdup("quiet")), OPT_QUIET, NULL); };
-range:          '(' RANGE pp ')'                 { $$ = new_option(DBG_ALLOC(strdup("range")), OPT_RANGE, $3); } |
-                '(' RANGE pp opts ')'            { $$ = new_option(DBG_ALLOC(strdup("range")), OPT_RANGE, push($3, nest($4))); };
-resident:       '(' RESIDENT ')'                 { $$ = new_option(DBG_ALLOC(strdup("resident")), OPT_RESIDENT, NULL); } |
-                '(' RESIDENT nps ')'             { yywarn(scanner, $3->children[0], "warning, value of (resident) is ignored"); del($3); $$ = new_option(DBG_ALLOC(strdup("resident")), OPT_RESIDENT, NULL); };
-safe:           '(' SAFE ')'                     { $$ = new_option(DBG_ALLOC(strdup("safe")), OPT_SAFE, NULL); } |
-                '(' SAFE nps ')'                 { yywarn(scanner, $3->children[0], "warning, value of (safe) is ignored"); del($3); $$ = new_option(DBG_ALLOC(strdup("safe")), OPT_SAFE, NULL); };
-setdefaulttool: '(' SETDEFAULTTOOL p ')'         { $$ = new_option(DBG_ALLOC(strdup("setdefaulttool")), OPT_SETDEFAULTTOOL, push(new_contxt(), $3)); } |
-                '(' SETDEFAULTTOOL p opts ')'    { $$ = new_option(DBG_ALLOC(strdup("setdefaulttool")), OPT_SETDEFAULTTOOL, push(push(new_contxt(), $3), nest($4))); };
-setposition:    '(' SETPOSITION pp ')'           { $$ = new_option(DBG_ALLOC(strdup("setposition")), OPT_SETPOSITION, $3); } |
-                '(' SETPOSITION pp opts ')'      { $$ = new_option(DBG_ALLOC(strdup("setposition")), OPT_SETPOSITION, push($3, nest($4))); };
-setstack:       '(' SETSTACK p ')'               { $$ = new_option(DBG_ALLOC(strdup("setstack")), OPT_SETSTACK, push(new_contxt(), $3)); } |
-                '(' SETSTACK p opts ')'          { $$ = new_option(DBG_ALLOC(strdup("setstack")), OPT_SETSTACK, push(push(new_contxt(), $3), nest($4))); };
-settooltype:    '(' SETTOOLTYPE pp ')'           { $$ = new_option(DBG_ALLOC(strdup("settooltype")), OPT_SETTOOLTYPE, $3); } |
-                '(' SETTOOLTYPE pp opts ')'      { $$ = new_option(DBG_ALLOC(strdup("settooltype")), OPT_SETTOOLTYPE, push($3, nest($4))); } |
-                '(' SETTOOLTYPE p ')'            { $$ = new_option(DBG_ALLOC(strdup("settooltype")), OPT_SETTOOLTYPE, push(new_contxt(), $3)); } |
-                '(' SETTOOLTYPE p opts ')'       { $$ = new_option(DBG_ALLOC(strdup("settooltype")), OPT_SETTOOLTYPE, push(push(new_contxt(), $3), nest($4))); };
-source:         '(' SOURCE p ')'                 { $$ = new_option(DBG_ALLOC(strdup("source")), OPT_SOURCE, push(new_contxt(), $3)); } |
-                '(' SOURCE p opts ')'            { $$ = new_option(DBG_ALLOC(strdup("source")), OPT_SOURCE, push(push(new_contxt(), $3), nest($4))); };
-swapcolors:     '(' SWAPCOLORS ')'               { $$ = new_option(DBG_ALLOC(strdup("swapcolors")), OPT_SWAPCOLORS, NULL); } |
-                '(' SWAPCOLORS nps ')'           { yywarn(scanner, $3->children[0], "warning, value of (swapcolors) is ignored"); del($3); $$ = new_option(DBG_ALLOC(strdup("swapcolors")), OPT_SWAPCOLORS, NULL); };
+quiet:          '(' QUIET nvs ')'                { $$ = h_flag(scanner, "quiet", OPT_QUIET, $3); };
+range:          '(' RANGE pp xo ')'              { $$ = new_option(DBG_ALLOC(strdup("range")), OPT_RANGE, h_nest($3, $4)); };
+resident:       '(' RESIDENT nvs ')'             { $$ = h_flag(scanner, "resident", OPT_RESIDENT, $3); };
+safe:           '(' SAFE nvs ')'                 { $$ = h_flag(scanner, "safe", OPT_SAFE, $3); };
+setdefaulttool: '(' SETDEFAULTTOOL p xo ')'      { $$ = new_option(DBG_ALLOC(strdup("setdefaulttool")), OPT_SETDEFAULTTOOL, h_nest(push(new_contxt(), $3), $4)); };
+setposition:    '(' SETPOSITION pp xo ')'        { $$ = new_option(DBG_ALLOC(strdup("setposition")), OPT_SETPOSITION, h_nest($3, $4)); };
+setstack:       '(' SETSTACK p xo ')'            { $$ = new_option(DBG_ALLOC(strdup("setstack")), OPT_SETSTACK, h_nest(push(new_contxt(), $3), $4)); };
+settooltype:    '(' SETTOOLTYPE pp xo ')'        { $$ = new_option(DBG_ALLOC(strdup("settooltype")), OPT_SETTOOLTYPE, h_nest($3, $4)); } |
+                '(' SETTOOLTYPE p xo ')'         { $$ = new_option(DBG_ALLOC(strdup("settooltype")), OPT_SETTOOLTYPE, h_nest(push(new_contxt(), $3), $4)); };
+source:         '(' SOURCE p xo ')'              { $$ = new_option(DBG_ALLOC(strdup("source")), OPT_SOURCE, h_nest(push(new_contxt(), $3), $4)); };
+swapcolors:     '(' SWAPCOLORS nvs ')'           { $$ = h_flag(scanner, "swapcolors", OPT_SWAPCOLORS, $3); };
 unix:           '(' UNIX ')'                     { $$ = new_option(DBG_ALLOC(strdup("unix")), OPT_UNIX, NULL); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 %%

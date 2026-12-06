@@ -133,6 +133,28 @@ static entry_p h_strict(const char *name, int line, err_t err)
 {
     return new_native(DBG_ALLOC(strdup(name)), line, n_strict, push(new_contxt(), new_number(err)), NUMBER);
 }
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* The CBM Installer parses a call with any number of arguments. Functions that check the number check it when called, refer to the table in the disassembly (0xb6da): too few */
+/* or too many is an error when executed, a deferred error. Functions that don't check use what they get; in InstallerLG it is an error in strict mode only.                  */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+static entry_p h_count(yyscan_t scanner, const char *name, int line, entry_p args, int min, int max, bool checked)
+{
+    size_t n = 0;
+    while(args && args->children && exists(args->children[n]))
+    {
+        n++;
+    }
+    bool few = (int) n < min;
+    entry_p at = !few && max >= 0 && (size_t) max < n ? args->children[max] : NULL;
+    char msg[112];
+    (void) snprintf(msg, sizeof(msg), checked ? "warning, too %s arguments to (%s), an error when executed" : "warning, too %s arguments to (%s), an error in strict mode", few ? "few" : "many", name);
+    yywarn(scanner, at, msg);
+    del(args);
+    return checked ? h_deferred(name, line, few ? ERR_MIN_ARGS : ERR_MAX_ARGS, NUMBER) : h_strict(name, line, few ? ERR_MIN_ARGS : ERR_MAX_ARGS);
+}
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* Options in a command that takes none, (abort "a" (help "h")): ignored with a warning, an error in strict mode.                                                                       */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 static entry_p h_noopts(yyscan_t scanner, entry_p native, entry_p opts, int line)
 {
     entry_p opt = opts && opts->children && exists(opts->children[0]) ? opts->children[0] : NULL;
@@ -143,8 +165,115 @@ static entry_p h_noopts(yyscan_t scanner, entry_p native, entry_p opts, int line
     del(opts);
     return push(push(new_contxt(), err), native);
 }
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* How a command takes its options, refer to h_cmd(). Or'ed with CBM when the CBM Installer checks the number of values when the command runs (the table at 0xb6da in the               */
+/* disassembly), and with O_CMP for comparisons, which compare two values.                                                                                                              */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+enum { O_NONE, O_MERGE, O_NEST, O_SUB, O_IGNORE, O_LIFT, O_MASK = 7, CBM = 8, O_CMP = 16 };
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* An option that takes no values, (all). Values are ignored with a warning, (all "yes").                                                                                               */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+static entry_p h_flag(yyscan_t scanner, const char *name, int32_t id, entry_p vals)
+{
+    if(exists(vals->children[0]))
+    {
+        char msg[96];
+        (void) snprintf(msg, sizeof(msg), "warning, value of (%s) is ignored", name);
+        yywarn(scanner, vals->children[0], msg);
+    }
+    del(vals);
+    return new_option(DBG_ALLOC(strdup(name)), id, NULL);
+}
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* The values of an option, followed by the options nested in it, if any, (dest "d" (help "h")). The nested options are for the command, refer to hoist().                              */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+static entry_p h_nest(entry_p vals, entry_p opts)
+{
+    return opts ? push(vals, nest(opts)) : vals;
+}
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* A command and its arguments, the values and options in args (vs, vos or oos). With fewer than min values or more than max (-1: no limit), refer to h_count(). Options:               */
+/* O_NONE:   none, args is vs.                                                                                                                                                          */
+/* O_MERGE:  after the values, with the options nested in the values, refer to hoist().                                                                                                 */
+/* O_NEST:   nested, for the command that the function is part of, (copyfiles (source (cat "a" (help "h")))).                                                                           */
+/* O_SUB:    in a CONTXT of their own after the values, as (run), (execute) and (rexx) want them.                                                                                       */
+/* O_IGNORE: ignored with a warning, an error in strict mode, refer to h_noopts().                                                                                                      */
+/* O_LIFT:   options and statements, args is oos. The statements run before the command, refer to lift(). min is the number of options needed.                                          */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, entry_p args, int min, int max, type_t type, int how)
+{
+    char msg[96];
+    if((how & O_MASK) == O_LIFT)
+    {
+        if(exists(args->children[0]))
+        {
+            return lift(new_native(DBG_ALLOC(strdup(name)), line, call, hoist(args, false), type), 0);
+        }
+        del(args);
+        if(min > 0)
+        {
+            (void) snprintf(msg, sizeof(msg), "warning, (%s) without options, an error in strict mode", name);
+            yywarn(scanner, NULL, msg);
+            return h_strict(name, line, ERR_MISSING_OPTION);
+        }
+        return new_native(DBG_ALLOC(strdup(name)), line, call, NULL, type);
+    }
+    // Values first, then options, each in the order given.
+    entry_p vals = new_contxt(), opts = new_contxt();
+    int n = 0, o = 0;
+    for(size_t i = 0; exists(args->children[i]); i++)
+    {
+        entry_p cur = args->children[i];
+        push(cur->type == OPTION ? opts : vals, cur);
+        o += cur->type == OPTION ? 1 : 0;
+        n += cur->type == OPTION ? 0 : 1;
+    }
+    args->children[0] = end();
+    del(args);
+    if(n < min || (max >= 0 && n > max))
+    {
+        del(opts);
+        return h_count(scanner, name, line, vals, min, max, how & CBM);
+    }
+    if((how & O_CMP) && n > 2)
+    {
+        (void) snprintf(msg, sizeof(msg), "warning, extra argument to (%s) is not compared", name);
+        yywarn(scanner, vals->children[2], msg);
+    }
+    entry_p chl = vals;
+    switch(how & O_MASK)
+    {
+        case O_MERGE:
+            chl = hoist(merge(vals, opts), false);
+            opts = NULL;
+            break;
+        case O_NEST:
+            chl = o ? push(vals, nest(opts)) : vals;
+            opts = o ? NULL : opts;
+            break;
+        case O_SUB:
+            chl = hoist(o ? push(vals, opts) : vals, true);
+            opts = o ? NULL : opts;
+            break;
+        default:
+            break;
+    }
+    // No arguments, (abort).
+    if(!exists(chl->children[0]))
+    {
+        del(chl);
+        chl = NULL;
+    }
+    entry_p native = new_native(DBG_ALLOC(strdup(name)), line, call, chl, type);
+    if(o && (how & O_MASK) == O_IGNORE)
+    {
+        return h_noopts(scanner, native, opts, line);
+    }
+    del(opts);
+    return native;
+}
 
-#line 148 "parser.c"
+#line 277 "parser.c"
 
 # ifndef YY_CAST
 #  ifdef __cplusplus
@@ -337,162 +466,167 @@ enum yysymbol_kind_t
   YYSYMBOL_vps = 162,                      /* vps  */
   YYSYMBOL_opts = 163,                     /* opts  */
   YYSYMBOL_ovs = 164,                      /* ovs  */
-  YYSYMBOL_xpb = 165,                      /* xpb  */
-  YYSYMBOL_xpbs = 166,                     /* xpbs  */
-  YYSYMBOL_np = 167,                       /* np  */
-  YYSYMBOL_nps = 168,                      /* nps  */
-  YYSYMBOL_cp = 169,                       /* cp  */
-  YYSYMBOL_sps = 170,                      /* sps  */
-  YYSYMBOL_spsx = 171,                     /* spsx  */
-  YYSYMBOL_sym = 172,                      /* sym  */
-  YYSYMBOL_par = 173,                      /* par  */
-  YYSYMBOL_c = 174,                        /* c  */
-  YYSYMBOL_cv = 175,                       /* cv  */
-  YYSYMBOL_cvv = 176,                      /* cvv  */
-  YYSYMBOL_opt = 177,                      /* opt  */
-  YYSYMBOL_ivp = 178,                      /* ivp  */
-  YYSYMBOL_add = 179,                      /* add  */
-  YYSYMBOL_div = 180,                      /* div  */
-  YYSYMBOL_mul = 181,                      /* mul  */
-  YYSYMBOL_sub = 182,                      /* sub  */
-  YYSYMBOL_eq = 183,                       /* eq  */
-  YYSYMBOL_gt = 184,                       /* gt  */
-  YYSYMBOL_gte = 185,                      /* gte  */
-  YYSYMBOL_lt = 186,                       /* lt  */
-  YYSYMBOL_lte = 187,                      /* lte  */
-  YYSYMBOL_neq = 188,                      /* neq  */
-  YYSYMBOL_if = 189,                       /* if  */
-  YYSYMBOL_select = 190,                   /* select  */
-  YYSYMBOL_until = 191,                    /* until  */
-  YYSYMBOL_while = 192,                    /* while  */
-  YYSYMBOL_trace = 193,                    /* trace  */
-  YYSYMBOL_retrace = 194,                  /* retrace  */
-  YYSYMBOL_astraw = 195,                   /* astraw  */
-  YYSYMBOL_asbraw = 196,                   /* asbraw  */
-  YYSYMBOL_asbeval = 197,                  /* asbeval  */
-  YYSYMBOL_eval = 198,                     /* eval  */
-  YYSYMBOL_options = 199,                  /* options  */
-  YYSYMBOL_execute = 200,                  /* execute  */
-  YYSYMBOL_rexx = 201,                     /* rexx  */
-  YYSYMBOL_run = 202,                      /* run  */
-  YYSYMBOL_abort = 203,                    /* abort  */
-  YYSYMBOL_exit = 204,                     /* exit  */
-  YYSYMBOL_onerror = 205,                  /* onerror  */
-  YYSYMBOL_reboot = 206,                   /* reboot  */
-  YYSYMBOL_trap = 207,                     /* trap  */
-  YYSYMBOL_copyfiles = 208,                /* copyfiles  */
-  YYSYMBOL_copylib = 209,                  /* copylib  */
-  YYSYMBOL_delete = 210,                   /* delete  */
-  YYSYMBOL_exists = 211,                   /* exists  */
-  YYSYMBOL_expandpath = 212,               /* expandpath  */
-  YYSYMBOL_fileonly = 213,                 /* fileonly  */
-  YYSYMBOL_foreach = 214,                  /* foreach  */
-  YYSYMBOL_makeassign = 215,               /* makeassign  */
-  YYSYMBOL_makedir = 216,                  /* makedir  */
-  YYSYMBOL_protect = 217,                  /* protect  */
-  YYSYMBOL_startup = 218,                  /* startup  */
-  YYSYMBOL_textfile = 219,                 /* textfile  */
-  YYSYMBOL_tooltype = 220,                 /* tooltype  */
-  YYSYMBOL_transcript = 221,               /* transcript  */
-  YYSYMBOL_rename = 222,                   /* rename  */
-  YYSYMBOL_complete = 223,                 /* complete  */
-  YYSYMBOL_debug = 224,                    /* debug  */
-  YYSYMBOL_message = 225,                  /* message  */
-  YYSYMBOL_user = 226,                     /* user  */
-  YYSYMBOL_welcome = 227,                  /* welcome  */
-  YYSYMBOL_working = 228,                  /* working  */
-  YYSYMBOL_and = 229,                      /* and  */
-  YYSYMBOL_bitand = 230,                   /* bitand  */
-  YYSYMBOL_bitnot = 231,                   /* bitnot  */
-  YYSYMBOL_bitor = 232,                    /* bitor  */
-  YYSYMBOL_bitxor = 233,                   /* bitxor  */
-  YYSYMBOL_not = 234,                      /* not  */
-  YYSYMBOL_in = 235,                       /* in  */
-  YYSYMBOL_or = 236,                       /* or  */
-  YYSYMBOL_shiftleft = 237,                /* shiftleft  */
-  YYSYMBOL_shiftright = 238,               /* shiftright  */
-  YYSYMBOL_xor = 239,                      /* xor  */
-  YYSYMBOL_closemedia = 240,               /* closemedia  */
-  YYSYMBOL_effect = 241,                   /* effect  */
-  YYSYMBOL_setmedia = 242,                 /* setmedia  */
-  YYSYMBOL_showmedia = 243,                /* showmedia  */
-  YYSYMBOL_database = 244,                 /* database  */
-  YYSYMBOL_earlier = 245,                  /* earlier  */
-  YYSYMBOL_getassign = 246,                /* getassign  */
-  YYSYMBOL_getdevice = 247,                /* getdevice  */
-  YYSYMBOL_getdiskspace = 248,             /* getdiskspace  */
-  YYSYMBOL_getenv = 249,                   /* getenv  */
-  YYSYMBOL_getsize = 250,                  /* getsize  */
-  YYSYMBOL_getsum = 251,                   /* getsum  */
-  YYSYMBOL_getversion = 252,               /* getversion  */
-  YYSYMBOL_iconinfo = 253,                 /* iconinfo  */
-  YYSYMBOL_querydisplay = 254,             /* querydisplay  */
-  YYSYMBOL_dcl = 255,                      /* dcl  */
-  YYSYMBOL_cus = 256,                      /* cus  */
-  YYSYMBOL_askbool = 257,                  /* askbool  */
-  YYSYMBOL_askchoice = 258,                /* askchoice  */
-  YYSYMBOL_askdir = 259,                   /* askdir  */
-  YYSYMBOL_askdisk = 260,                  /* askdisk  */
-  YYSYMBOL_askfile = 261,                  /* askfile  */
-  YYSYMBOL_asknumber = 262,                /* asknumber  */
-  YYSYMBOL_askoptions = 263,               /* askoptions  */
-  YYSYMBOL_askstring = 264,                /* askstring  */
-  YYSYMBOL_cat = 265,                      /* cat  */
-  YYSYMBOL_fmt = 266,                      /* fmt  */
-  YYSYMBOL_pathonly = 267,                 /* pathonly  */
-  YYSYMBOL_patmatch = 268,                 /* patmatch  */
-  YYSYMBOL_strlen = 269,                   /* strlen  */
-  YYSYMBOL_substr = 270,                   /* substr  */
-  YYSYMBOL_tackon = 271,                   /* tackon  */
-  YYSYMBOL_set = 272,                      /* set  */
-  YYSYMBOL_sargs = 273,                    /* sargs  */
-  YYSYMBOL_symbolset = 274,                /* symbolset  */
-  YYSYMBOL_symbolval = 275,                /* symbolval  */
-  YYSYMBOL_openwbobject = 276,             /* openwbobject  */
-  YYSYMBOL_showwbobject = 277,             /* showwbobject  */
-  YYSYMBOL_closewbobject = 278,            /* closewbobject  */
-  YYSYMBOL_all = 279,                      /* all  */
-  YYSYMBOL_append = 280,                   /* append  */
-  YYSYMBOL_assigns = 281,                  /* assigns  */
-  YYSYMBOL_back = 282,                     /* back  */
-  YYSYMBOL_choices = 283,                  /* choices  */
-  YYSYMBOL_command = 284,                  /* command  */
-  YYSYMBOL_compression = 285,              /* compression  */
-  YYSYMBOL_confirm = 286,                  /* confirm  */
-  YYSYMBOL_default = 287,                  /* default  */
-  YYSYMBOL_delopts = 288,                  /* delopts  */
-  YYSYMBOL_dest = 289,                     /* dest  */
-  YYSYMBOL_disk = 290,                     /* disk  */
-  YYSYMBOL_dynopt = 291,                   /* dynopt  */
-  YYSYMBOL_files = 292,                    /* files  */
-  YYSYMBOL_fonts = 293,                    /* fonts  */
-  YYSYMBOL_getdefaulttool = 294,           /* getdefaulttool  */
-  YYSYMBOL_getposition = 295,              /* getposition  */
-  YYSYMBOL_getstack = 296,                 /* getstack  */
-  YYSYMBOL_gettooltype = 297,              /* gettooltype  */
-  YYSYMBOL_help = 298,                     /* help  */
-  YYSYMBOL_infos = 299,                    /* infos  */
-  YYSYMBOL_include = 300,                  /* include  */
-  YYSYMBOL_newname = 301,                  /* newname  */
-  YYSYMBOL_newpath = 302,                  /* newpath  */
-  YYSYMBOL_nogauge = 303,                  /* nogauge  */
-  YYSYMBOL_noposition = 304,               /* noposition  */
-  YYSYMBOL_noreq = 305,                    /* noreq  */
-  YYSYMBOL_optional = 306,                 /* optional  */
-  YYSYMBOL_override = 307,                 /* override  */
-  YYSYMBOL_pattern = 308,                  /* pattern  */
-  YYSYMBOL_prompt = 309,                   /* prompt  */
-  YYSYMBOL_quiet = 310,                    /* quiet  */
-  YYSYMBOL_range = 311,                    /* range  */
-  YYSYMBOL_resident = 312,                 /* resident  */
-  YYSYMBOL_safe = 313,                     /* safe  */
-  YYSYMBOL_setdefaulttool = 314,           /* setdefaulttool  */
-  YYSYMBOL_setposition = 315,              /* setposition  */
-  YYSYMBOL_setstack = 316,                 /* setstack  */
-  YYSYMBOL_settooltype = 317,              /* settooltype  */
-  YYSYMBOL_source = 318,                   /* source  */
-  YYSYMBOL_swapcolors = 319,               /* swapcolors  */
-  YYSYMBOL_unix = 320                      /* unix  */
+  YYSYMBOL_vs = 165,                       /* vs  */
+  YYSYMBOL_vos = 166,                      /* vos  */
+  YYSYMBOL_oos = 167,                      /* oos  */
+  YYSYMBOL_nvs = 168,                      /* nvs  */
+  YYSYMBOL_xo = 169,                       /* xo  */
+  YYSYMBOL_xpb = 170,                      /* xpb  */
+  YYSYMBOL_xpbs = 171,                     /* xpbs  */
+  YYSYMBOL_np = 172,                       /* np  */
+  YYSYMBOL_nps = 173,                      /* nps  */
+  YYSYMBOL_cp = 174,                       /* cp  */
+  YYSYMBOL_sps = 175,                      /* sps  */
+  YYSYMBOL_spsx = 176,                     /* spsx  */
+  YYSYMBOL_sym = 177,                      /* sym  */
+  YYSYMBOL_par = 178,                      /* par  */
+  YYSYMBOL_c = 179,                        /* c  */
+  YYSYMBOL_cv = 180,                       /* cv  */
+  YYSYMBOL_cvv = 181,                      /* cvv  */
+  YYSYMBOL_opt = 182,                      /* opt  */
+  YYSYMBOL_ivp = 183,                      /* ivp  */
+  YYSYMBOL_add = 184,                      /* add  */
+  YYSYMBOL_div = 185,                      /* div  */
+  YYSYMBOL_mul = 186,                      /* mul  */
+  YYSYMBOL_sub = 187,                      /* sub  */
+  YYSYMBOL_eq = 188,                       /* eq  */
+  YYSYMBOL_gt = 189,                       /* gt  */
+  YYSYMBOL_gte = 190,                      /* gte  */
+  YYSYMBOL_lt = 191,                       /* lt  */
+  YYSYMBOL_lte = 192,                      /* lte  */
+  YYSYMBOL_neq = 193,                      /* neq  */
+  YYSYMBOL_if = 194,                       /* if  */
+  YYSYMBOL_select = 195,                   /* select  */
+  YYSYMBOL_until = 196,                    /* until  */
+  YYSYMBOL_while = 197,                    /* while  */
+  YYSYMBOL_trace = 198,                    /* trace  */
+  YYSYMBOL_retrace = 199,                  /* retrace  */
+  YYSYMBOL_astraw = 200,                   /* astraw  */
+  YYSYMBOL_asbraw = 201,                   /* asbraw  */
+  YYSYMBOL_asbeval = 202,                  /* asbeval  */
+  YYSYMBOL_eval = 203,                     /* eval  */
+  YYSYMBOL_options = 204,                  /* options  */
+  YYSYMBOL_execute = 205,                  /* execute  */
+  YYSYMBOL_rexx = 206,                     /* rexx  */
+  YYSYMBOL_run = 207,                      /* run  */
+  YYSYMBOL_abort = 208,                    /* abort  */
+  YYSYMBOL_exit = 209,                     /* exit  */
+  YYSYMBOL_onerror = 210,                  /* onerror  */
+  YYSYMBOL_reboot = 211,                   /* reboot  */
+  YYSYMBOL_trap = 212,                     /* trap  */
+  YYSYMBOL_copyfiles = 213,                /* copyfiles  */
+  YYSYMBOL_copylib = 214,                  /* copylib  */
+  YYSYMBOL_delete = 215,                   /* delete  */
+  YYSYMBOL_exists = 216,                   /* exists  */
+  YYSYMBOL_expandpath = 217,               /* expandpath  */
+  YYSYMBOL_fileonly = 218,                 /* fileonly  */
+  YYSYMBOL_foreach = 219,                  /* foreach  */
+  YYSYMBOL_makeassign = 220,               /* makeassign  */
+  YYSYMBOL_makedir = 221,                  /* makedir  */
+  YYSYMBOL_protect = 222,                  /* protect  */
+  YYSYMBOL_startup = 223,                  /* startup  */
+  YYSYMBOL_textfile = 224,                 /* textfile  */
+  YYSYMBOL_tooltype = 225,                 /* tooltype  */
+  YYSYMBOL_transcript = 226,               /* transcript  */
+  YYSYMBOL_rename = 227,                   /* rename  */
+  YYSYMBOL_complete = 228,                 /* complete  */
+  YYSYMBOL_debug = 229,                    /* debug  */
+  YYSYMBOL_message = 230,                  /* message  */
+  YYSYMBOL_user = 231,                     /* user  */
+  YYSYMBOL_welcome = 232,                  /* welcome  */
+  YYSYMBOL_working = 233,                  /* working  */
+  YYSYMBOL_and = 234,                      /* and  */
+  YYSYMBOL_bitand = 235,                   /* bitand  */
+  YYSYMBOL_bitnot = 236,                   /* bitnot  */
+  YYSYMBOL_bitor = 237,                    /* bitor  */
+  YYSYMBOL_bitxor = 238,                   /* bitxor  */
+  YYSYMBOL_not = 239,                      /* not  */
+  YYSYMBOL_in = 240,                       /* in  */
+  YYSYMBOL_or = 241,                       /* or  */
+  YYSYMBOL_shiftleft = 242,                /* shiftleft  */
+  YYSYMBOL_shiftright = 243,               /* shiftright  */
+  YYSYMBOL_xor = 244,                      /* xor  */
+  YYSYMBOL_closemedia = 245,               /* closemedia  */
+  YYSYMBOL_effect = 246,                   /* effect  */
+  YYSYMBOL_setmedia = 247,                 /* setmedia  */
+  YYSYMBOL_showmedia = 248,                /* showmedia  */
+  YYSYMBOL_database = 249,                 /* database  */
+  YYSYMBOL_earlier = 250,                  /* earlier  */
+  YYSYMBOL_getassign = 251,                /* getassign  */
+  YYSYMBOL_getdevice = 252,                /* getdevice  */
+  YYSYMBOL_getdiskspace = 253,             /* getdiskspace  */
+  YYSYMBOL_getenv = 254,                   /* getenv  */
+  YYSYMBOL_getsize = 255,                  /* getsize  */
+  YYSYMBOL_getsum = 256,                   /* getsum  */
+  YYSYMBOL_getversion = 257,               /* getversion  */
+  YYSYMBOL_iconinfo = 258,                 /* iconinfo  */
+  YYSYMBOL_querydisplay = 259,             /* querydisplay  */
+  YYSYMBOL_dcl = 260,                      /* dcl  */
+  YYSYMBOL_cus = 261,                      /* cus  */
+  YYSYMBOL_askbool = 262,                  /* askbool  */
+  YYSYMBOL_askchoice = 263,                /* askchoice  */
+  YYSYMBOL_askdir = 264,                   /* askdir  */
+  YYSYMBOL_askdisk = 265,                  /* askdisk  */
+  YYSYMBOL_askfile = 266,                  /* askfile  */
+  YYSYMBOL_asknumber = 267,                /* asknumber  */
+  YYSYMBOL_askoptions = 268,               /* askoptions  */
+  YYSYMBOL_askstring = 269,                /* askstring  */
+  YYSYMBOL_cat = 270,                      /* cat  */
+  YYSYMBOL_fmt = 271,                      /* fmt  */
+  YYSYMBOL_pathonly = 272,                 /* pathonly  */
+  YYSYMBOL_patmatch = 273,                 /* patmatch  */
+  YYSYMBOL_strlen = 274,                   /* strlen  */
+  YYSYMBOL_substr = 275,                   /* substr  */
+  YYSYMBOL_tackon = 276,                   /* tackon  */
+  YYSYMBOL_set = 277,                      /* set  */
+  YYSYMBOL_sargs = 278,                    /* sargs  */
+  YYSYMBOL_symbolset = 279,                /* symbolset  */
+  YYSYMBOL_symbolval = 280,                /* symbolval  */
+  YYSYMBOL_openwbobject = 281,             /* openwbobject  */
+  YYSYMBOL_showwbobject = 282,             /* showwbobject  */
+  YYSYMBOL_closewbobject = 283,            /* closewbobject  */
+  YYSYMBOL_all = 284,                      /* all  */
+  YYSYMBOL_append = 285,                   /* append  */
+  YYSYMBOL_assigns = 286,                  /* assigns  */
+  YYSYMBOL_back = 287,                     /* back  */
+  YYSYMBOL_choices = 288,                  /* choices  */
+  YYSYMBOL_command = 289,                  /* command  */
+  YYSYMBOL_compression = 290,              /* compression  */
+  YYSYMBOL_confirm = 291,                  /* confirm  */
+  YYSYMBOL_default = 292,                  /* default  */
+  YYSYMBOL_delopts = 293,                  /* delopts  */
+  YYSYMBOL_dest = 294,                     /* dest  */
+  YYSYMBOL_disk = 295,                     /* disk  */
+  YYSYMBOL_dynopt = 296,                   /* dynopt  */
+  YYSYMBOL_files = 297,                    /* files  */
+  YYSYMBOL_fonts = 298,                    /* fonts  */
+  YYSYMBOL_getdefaulttool = 299,           /* getdefaulttool  */
+  YYSYMBOL_getposition = 300,              /* getposition  */
+  YYSYMBOL_getstack = 301,                 /* getstack  */
+  YYSYMBOL_gettooltype = 302,              /* gettooltype  */
+  YYSYMBOL_help = 303,                     /* help  */
+  YYSYMBOL_infos = 304,                    /* infos  */
+  YYSYMBOL_include = 305,                  /* include  */
+  YYSYMBOL_newname = 306,                  /* newname  */
+  YYSYMBOL_newpath = 307,                  /* newpath  */
+  YYSYMBOL_nogauge = 308,                  /* nogauge  */
+  YYSYMBOL_noposition = 309,               /* noposition  */
+  YYSYMBOL_noreq = 310,                    /* noreq  */
+  YYSYMBOL_optional = 311,                 /* optional  */
+  YYSYMBOL_override = 312,                 /* override  */
+  YYSYMBOL_pattern = 313,                  /* pattern  */
+  YYSYMBOL_prompt = 314,                   /* prompt  */
+  YYSYMBOL_quiet = 315,                    /* quiet  */
+  YYSYMBOL_range = 316,                    /* range  */
+  YYSYMBOL_resident = 317,                 /* resident  */
+  YYSYMBOL_safe = 318,                     /* safe  */
+  YYSYMBOL_setdefaulttool = 319,           /* setdefaulttool  */
+  YYSYMBOL_setposition = 320,              /* setposition  */
+  YYSYMBOL_setstack = 321,                 /* setstack  */
+  YYSYMBOL_settooltype = 322,              /* settooltype  */
+  YYSYMBOL_source = 323,                   /* source  */
+  YYSYMBOL_swapcolors = 324,               /* swapcolors  */
+  YYSYMBOL_unix = 325                      /* unix  */
 };
 typedef enum yysymbol_kind_t yysymbol_kind_t;
 
@@ -814,16 +948,16 @@ union yyalloc
 /* YYFINAL -- State number of the termination state.  */
 #define YYFINAL  292
 /* YYLAST -- Last index in YYTABLE.  */
-#define YYLAST   5781
+#define YYLAST   3261
 
 /* YYNTOKENS -- Number of terminals.  */
 #define YYNTOKENS  154
 /* YYNNTS -- Number of nonterminals.  */
-#define YYNNTS  167
+#define YYNNTS  172
 /* YYNRULES -- Number of rules.  */
-#define YYNRULES  556
+#define YYNRULES  442
 /* YYNSTATES -- Number of states.  */
-#define YYNSTATES  1054
+#define YYNSTATES  850
 
 /* YYMAXUTOK -- Last valid token kind.  */
 #define YYMAXUTOK   399
@@ -886,62 +1020,51 @@ static const yytype_uint8 yytranslate[] =
   /* YYRLINE[YYN] -- Source line where rule number YYN was defined.  */
 static const yytype_int16 yyrline[] =
 {
-       0,   155,   155,   156,   160,   161,   162,   163,   164,   165,
-     166,   167,   168,   171,   172,   173,   174,   175,   176,   177,
-     178,   179,   180,   181,   182,   183,   184,   185,   188,   189,
-     190,   191,   192,   193,   194,   195,   196,   197,   198,   199,
-     200,   201,   202,   203,   204,   205,   206,   207,   208,   209,
-     210,   211,   212,   214,   215,   217,   218,   219,   220,   221,
-     222,   223,   224,   228,   229,   230,   231,   232,   233,   234,
-     235,   236,   237,   238,   239,   240,   241,   242,   243,   244,
-     245,   246,   247,   248,   249,   250,   251,   252,   253,   254,
-     255,   256,   257,   258,   259,   260,   261,   262,   263,   264,
-     265,   266,   267,   268,   269,   273,   274,   275,   276,   277,
-     278,   279,   280,   281,   282,   283,   284,   285,   286,   287,
-     288,   289,   290,   291,   292,   293,   294,   295,   296,   297,
-     298,   299,   300,   301,   302,   303,   304,   305,   306,   307,
-     308,   309,   310,   311,   312,   313,   314,   315,   316,   317,
-     318,   319,   320,   321,   322,   323,   324,   325,   326,   327,
-     328,   329,   330,   331,   332,   333,   334,   335,   336,   337,
-     338,   339,   340,   341,   342,   343,   344,   345,   346,   347,
-     348,   349,   350,   351,   352,   353,   354,   355,   356,   357,
-     358,   359,   360,   361,   362,   363,   364,   365,   366,   367,
-     368,   369,   370,   371,   375,   376,   377,   378,   382,   384,
-     385,   386,   387,   388,   390,   391,   392,   393,   394,   396,
-     397,   398,   399,   400,   402,   403,   404,   405,   406,   408,
-     409,   410,   411,   412,   414,   415,   416,   417,   423,   425,
-     426,   427,   428,   429,   430,   431,   432,   433,   434,   435,
-     436,   440,   441,   442,   443,   444,   448,   449,   450,   451,
-     452,   453,   454,   455,   457,   458,   459,   460,   461,   462,
-     463,   467,   468,   469,   470,   471,   472,   473,   474,   475,
-     476,   478,   480,   483,   484,   485,   487,   492,   493,   494,
-     495,   496,   497,   498,   499,   500,   501,   502,   504,   505,
-     506,   507,   509,   510,   511,   512,   513,   514,   515,   516,
-     517,   518,   519,   520,   521,   522,   523,   524,   525,   526,
-     527,   528,   529,   530,   531,   534,   535,   536,   537,   538,
-     539,   540,   541,   542,   543,   544,   545,   546,   547,   551,
-     552,   553,   554,   555,   556,   557,   558,   559,   560,   561,
-     562,   563,   564,   568,   569,   570,   571,   572,   573,   574,
-     575,   576,   577,   578,   582,   583,   584,   585,   586,   590,
-     591,   592,   593,   594,   595,   596,   597,   598,   599,   600,
-     601,   602,   603,   604,   605,   606,   607,   608,   612,   613,
-     614,   615,   616,   617,   618,   619,   620,   621,   622,   624,
-     629,   630,   631,   632,   633,   634,   635,   636,   637,   638,
-     639,   640,   641,   642,   643,   644,   645,   646,   647,   648,
-     649,   650,   651,   652,   653,   654,   655,   656,   657,   661,
-     662,   663,   664,   665,   666,   667,   668,   669,   670,   671,
-     672,   673,   674,   679,   680,   683,   684,   685,   686,   687,
-     688,   689,   690,   691,   692,   693,   697,   698,   699,   700,
-     701,   702,   707,   708,   709,   710,   711,   712,   713,   714,
-     715,   716,   717,   718,   719,   720,   721,   722,   723,   724,
-     725,   726,   727,   728,   729,   730,   731,   732,   733,   734,
-     735,   736,   737,   738,   739,   740,   741,   742,   743,   744,
-     745,   746,   747,   748,   749,   750,   751,   752,   753,   754,
-     755,   756,   757,   758,   759,   760,   761,   762,   763,   764,
-     765,   766,   767,   768,   769,   770,   771,   772,   773,   774,
-     775,   776,   777,   778,   779,   780,   781,   782,   783,   784,
-     785,   786,   787,   788,   789,   790,   791,   792,   793,   794,
-     795,   796,   797,   798,   799,   800,   801
+       0,   284,   284,   285,   289,   290,   291,   292,   293,   294,
+     295,   296,   297,   300,   301,   302,   303,   304,   305,   306,
+     307,   308,   309,   310,   311,   312,   313,   314,   317,   318,
+     319,   320,   321,   322,   324,   325,   327,   328,   329,   330,
+     331,   333,   334,   335,   336,   338,   339,   341,   342,   343,
+     344,   345,   346,   347,   348,   349,   350,   351,   352,   353,
+     354,   355,   356,   357,   358,   359,   360,   361,   363,   364,
+     366,   367,   368,   369,   370,   371,   372,   373,   377,   378,
+     379,   380,   381,   382,   383,   384,   385,   386,   387,   388,
+     389,   390,   391,   392,   393,   394,   395,   396,   397,   398,
+     399,   400,   401,   402,   403,   404,   405,   406,   407,   408,
+     409,   410,   411,   412,   413,   414,   415,   416,   417,   418,
+     422,   423,   424,   425,   426,   427,   428,   429,   430,   431,
+     432,   433,   434,   435,   436,   437,   438,   439,   440,   441,
+     442,   443,   444,   445,   446,   447,   448,   449,   450,   451,
+     452,   453,   454,   455,   456,   457,   458,   459,   460,   461,
+     462,   463,   464,   465,   466,   467,   468,   469,   470,   471,
+     472,   473,   474,   475,   476,   477,   478,   479,   480,   481,
+     482,   483,   484,   485,   486,   487,   488,   489,   490,   491,
+     492,   493,   494,   495,   496,   497,   498,   499,   500,   501,
+     502,   503,   504,   505,   506,   507,   508,   509,   510,   511,
+     512,   513,   514,   515,   516,   517,   518,   519,   520,   524,
+     525,   526,   527,   531,   532,   533,   534,   535,   536,   542,
+     544,   545,   546,   547,   548,   549,   550,   551,   552,   553,
+     554,   555,   559,   560,   561,   562,   563,   567,   568,   570,
+     571,   572,   573,   577,   578,   579,   580,   581,   582,   583,
+     585,   587,   590,   591,   592,   594,   599,   600,   601,   602,
+     604,   605,   606,   607,   608,   609,   610,   611,   612,   613,
+     614,   615,   616,   617,   618,   621,   622,   623,   624,   625,
+     626,   627,   628,   629,   630,   631,   632,   633,   637,   638,
+     639,   640,   641,   642,   646,   647,   648,   649,   650,   651,
+     652,   653,   654,   655,   656,   657,   658,   662,   663,   664,
+     665,   666,   670,   671,   672,   673,   674,   675,   676,   677,
+     678,   679,   680,   681,   682,   683,   684,   685,   689,   690,
+     691,   692,   693,   694,   695,   696,   697,   698,   699,   701,
+     706,   707,   708,   709,   710,   711,   712,   713,   717,   718,
+     719,   720,   721,   722,   723,   724,   725,   726,   730,   731,
+     734,   735,   736,   737,   738,   739,   740,   741,   742,   743,
+     744,   748,   749,   750,   751,   752,   753,   758,   759,   760,
+     761,   762,   763,   764,   765,   766,   767,   768,   769,   770,
+     771,   772,   773,   774,   775,   776,   777,   778,   779,   780,
+     781,   782,   783,   784,   785,   786,   787,   788,   789,   790,
+     791,   792,   793,   794,   795,   796,   797,   798,   799,   800,
+     801,   802,   803,   804,   805,   806,   807,   808,   809,   810,
+     811,   812,   813
 };
 #endif
 
@@ -981,30 +1104,31 @@ static const char *const yytname[] =
   "RESIDENT", "SAFE", "SETDEFAULTTOOL", "SETPOSITION", "SETSTACK",
   "SETTOOLTYPE", "SOURCE", "SWAPCOLORS", "UNIX", "')'", "'+'", "'/'",
   "'*'", "'-'", "'='", "'>'", "'<'", "$accept", "start", "s", "p", "sqv",
-  "pp", "ps", "vp", "vps", "opts", "ovs", "xpb", "xpbs", "np", "nps", "cp",
-  "sps", "spsx", "sym", "par", "c", "cv", "cvv", "opt", "ivp", "add",
-  "div", "mul", "sub", "eq", "gt", "gte", "lt", "lte", "neq", "if",
-  "select", "until", "while", "trace", "retrace", "astraw", "asbraw",
-  "asbeval", "eval", "options", "execute", "rexx", "run", "abort", "exit",
-  "onerror", "reboot", "trap", "copyfiles", "copylib", "delete", "exists",
-  "expandpath", "fileonly", "foreach", "makeassign", "makedir", "protect",
-  "startup", "textfile", "tooltype", "transcript", "rename", "complete",
-  "debug", "message", "user", "welcome", "working", "and", "bitand",
-  "bitnot", "bitor", "bitxor", "not", "in", "or", "shiftleft",
-  "shiftright", "xor", "closemedia", "effect", "setmedia", "showmedia",
-  "database", "earlier", "getassign", "getdevice", "getdiskspace",
-  "getenv", "getsize", "getsum", "getversion", "iconinfo", "querydisplay",
-  "dcl", "cus", "askbool", "askchoice", "askdir", "askdisk", "askfile",
-  "asknumber", "askoptions", "askstring", "cat", "fmt", "pathonly",
-  "patmatch", "strlen", "substr", "tackon", "set", "sargs", "symbolset",
-  "symbolval", "openwbobject", "showwbobject", "closewbobject", "all",
-  "append", "assigns", "back", "choices", "command", "compression",
-  "confirm", "default", "delopts", "dest", "disk", "dynopt", "files",
-  "fonts", "getdefaulttool", "getposition", "getstack", "gettooltype",
-  "help", "infos", "include", "newname", "newpath", "nogauge",
-  "noposition", "noreq", "optional", "override", "pattern", "prompt",
-  "quiet", "range", "resident", "safe", "setdefaulttool", "setposition",
-  "setstack", "settooltype", "source", "swapcolors", "unix", YY_NULLPTR
+  "pp", "ps", "vp", "vps", "opts", "ovs", "vs", "vos", "oos", "nvs", "xo",
+  "xpb", "xpbs", "np", "nps", "cp", "sps", "spsx", "sym", "par", "c", "cv",
+  "cvv", "opt", "ivp", "add", "div", "mul", "sub", "eq", "gt", "gte", "lt",
+  "lte", "neq", "if", "select", "until", "while", "trace", "retrace",
+  "astraw", "asbraw", "asbeval", "eval", "options", "execute", "rexx",
+  "run", "abort", "exit", "onerror", "reboot", "trap", "copyfiles",
+  "copylib", "delete", "exists", "expandpath", "fileonly", "foreach",
+  "makeassign", "makedir", "protect", "startup", "textfile", "tooltype",
+  "transcript", "rename", "complete", "debug", "message", "user",
+  "welcome", "working", "and", "bitand", "bitnot", "bitor", "bitxor",
+  "not", "in", "or", "shiftleft", "shiftright", "xor", "closemedia",
+  "effect", "setmedia", "showmedia", "database", "earlier", "getassign",
+  "getdevice", "getdiskspace", "getenv", "getsize", "getsum", "getversion",
+  "iconinfo", "querydisplay", "dcl", "cus", "askbool", "askchoice",
+  "askdir", "askdisk", "askfile", "asknumber", "askoptions", "askstring",
+  "cat", "fmt", "pathonly", "patmatch", "strlen", "substr", "tackon",
+  "set", "sargs", "symbolset", "symbolval", "openwbobject", "showwbobject",
+  "closewbobject", "all", "append", "assigns", "back", "choices",
+  "command", "compression", "confirm", "default", "delopts", "dest",
+  "disk", "dynopt", "files", "fonts", "getdefaulttool", "getposition",
+  "getstack", "gettooltype", "help", "infos", "include", "newname",
+  "newpath", "nogauge", "noposition", "noreq", "optional", "override",
+  "pattern", "prompt", "quiet", "range", "resident", "safe",
+  "setdefaulttool", "setposition", "setstack", "settooltype", "source",
+  "swapcolors", "unix", YY_NULLPTR
 };
 
 static const char *
@@ -1038,12 +1162,12 @@ static const yytype_int16 yytoknum[] =
 };
 #endif
 
-#define YYPACT_NINF (-429)
+#define YYPACT_NINF (-408)
 
 #define yypact_value_is_default(Yyn) \
   ((Yyn) == YYPACT_NINF)
 
-#define YYTABLE_NINF (-51)
+#define YYTABLE_NINF (-66)
 
 #define yytable_value_is_error(Yyn) \
   0
@@ -1052,112 +1176,91 @@ static const yytype_int16 yytoknum[] =
      STATE-NUM.  */
 static const yytype_int16 yypact[] =
 {
-       9,  2960,    25,  -429,  -429,     9,     9,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-      12,    24,  1808,  1808,  1808,  1808,  1808,  1808,  1808,  -122,
-    -120,  -112,  1808,  1808,  1808,  -111,  2126,  2126,  2126,    33,
-      47,    56,  2683,  -103,  2683,     9,  2126,  2126,  2126,  1808,
-    1808,  1808,  2126,  1808,  2126,     9,     9,  1808,  1808,  1808,
-     139,  2126,  1808,   465,   544,  1808,  1808,  1808,  1808,  1808,
-    1808,  1808,  1808,  1808,  1808,  1808,  1808,  1808,  1808,  1808,
-    1808,  1808,  1808,  1808,  1808,  1808,  1808,  1808,   616,     9,
-    1808,   199,   677,  2683,   694,  2683,   709,   744,  2683,   800,
-    1808,  1808,  1808,  1808,  1808,  1808,   854,  1808,  1808,  2126,
-    1808,  1808,  1234,  2126,  1604,     8,  1808,  1808,  1976,   920,
-    1808,   932,  1808,  2311,  2650,  4461,  1808,  1808,  1808,  1808,
-     983,  5214,  1808,  1808,   997,  5220,  5238,  5325,  1091,  1808,
-    1808,  1115,  5331,  1808,  5343,  5349,  1808,  1808,  1808,  1808,
-    1808,  5364,   -98,  1808,  1808,  1808,  1808,  1808,  1808,  1808,
-    1147,    19,  -429,     9,     9,     9,  -429,  2809,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  1166,  -429,
-      41,  -429,  -429,  -429,  1186,    46,  3564,  1222,  1279,  1431,
-    1438,  1491,  1559,  2126,   -73,   -67,  1567,  2126,    54,    63,
-    -429,  -429,  -429,   -64,   -63,   -62,  -429,  1582,  2126,  1644,
-    2126,  1655,  2126,  -429,  1676,    65,  3111,  -429,  1830,  1893,
-    -429,    66,  -429,  5382,    67,  1900,  -429,  1915,  1958,  1965,
-    -429,    68,    69,  2190,  2197,  2206,  2126,    72,  2126,   -50,
-    1808,    74,  2255,    75,  2275,  2287,  2362,    85,  2401,  2408,
-      86,    88,    89,    91,  2420,    92,  2440,  -429,  2459,  2479,
-    2126,   -46,  -429,  2491,  -429,  2498,    98,  2515,  2530,   -44,
-    2554,  2566,   -38,  1808,  2573,   -21,   -19,  2586,   -18,  1808,
-    2605,  1808,  2644,   -11,     7,  2661,    17,    50,  3236,    52,
-      55,    62,    94,  3262,  -429,   100,  3387,   102,   106,    96,
-     107,  -429,  3538,  3966,  3973,  3984,  4016,  4023,  -429,  4030,
-    4037,  4079,  4091,  4098,  4143,  -429,  4150,  4185,  4204,  -429,
-    4225,  4257,  4264,  4271,  4279,  4311,  -429,  4318,  4332,  4350,
-    4386,   108,   138,   141,  4393,  4425,  3864,  -429,  -429,  -429,
-    -429,  1762,  1808,  1808,   199,   758,  1808,   143,  4438,   164,
-     121,  2126,   169,   179,  -429,  5388,  4445,   123,  -429,  5395,
-    -429,   126,  4477,  4484,  -429,  5401,  -429,  4500,   127,  -429,
-    4516,   128,   130,  -429,  5419,  -429,  5436,  -429,  5454,   131,
-     133,   134,   135,  -429,  4552,  -429,  5460,   136,   137,  -429,
-     146,  -429,  5477,  -429,  5508,  -429,  5514,  -429,  4559,   153,
-     154,   156,  -429,  4569,  -429,  5545,   157,  -429,  5565,  -429,
-    5584,   158,   159,   178,  4591,   180,   186,  -429,  5604,  -429,
-    4606,   184,  4613,  4630,  4645,  4666,  4677,  4684,  4720,  4727,
-    -429,   185,  -429,  -429,  5621,  4736,  -429,  -429,   187,  5174,
-    -429,  -429,  -429,   192,  -429,  1808,  1808,  -429,  -429,   194,
-    -429,  4759,   196,  -429,   201,  -429,  4775,   202,  -429,   203,
-    -429,  4791,   204,  -429,  4798,  2126,  -429,  -429,  -429,  4811,
-     214,  -429,  4834,  -429,   227,  -429,   233,  -429,  -429,  -429,
-    -429,   238,  4843,  -429,   246,  4850,  -429,  4882,  4889,  -429,
-     247,  -429,  -429,   197,  -429,  4904,  -429,  -429,  -429,  -429,
-    -429,   252,  -429,  -429,  -429,  -429,  3714,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  4921,  -429,  4957,  -429,  4964,   253,
-     210,  -429,   254,   213,  -429,  -429,   256,  3413,  -429,   220,
-      42,  -429,   222,  -429,  4979,   259,  -429,   260,  -429,   261,
-    -429,   262,  -429,   263,   272,  2700,  -429,   283,  -429,  -429,
-    -429,  -429,  -429,  -429,   285,  -429,  -429,  -429,   306,  4996,
-    -429,  -429,  -429,   309,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  5011,  -429,  -429,  -429,  -429,  -429,   223,  -429,   229,
-    1808,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,   250,  -429,   242,  -429,   244,  -429,  -429,  -429,
-    -429,  -429,  5627,   255,   114,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-     310,  -429,  -429,  -429,  -429,   257,  -429,  5018,   331,   258,
-    1808,  1808,  1808,  1808,  1808,   672,  -429,  -429,  -429,  -429,
-     332,   333,  -429,  -429,  -429,  -429,   342,  -429,  -429,  -429,
-    -429,   349,  -429,   350,  -429,  -429,   361,  -429,   367,  -429,
-     369,  -429,  -429,   383,  -429,  -429,  -429,  -429,   388,  -429,
-     391,  -429,   414,  -429,   417,  -429,   418,  -429,  -429,   421,
-    -429,   422,  -429,   431,  -429,  -429,  -429,  -429,   434,  -429,
-    -429,   435,  -429,   446,  -429,   459,  -429,  -429,   463,  -429,
-    -429,  -429,   464,  -429,   480,  -429,   481,  -429,   482,  -429,
-     484,  -429,   487,  -429,  -429,  -429,  -429,  -429,  -429,   498,
-    -429,  5035,   501,  -429,   502,  -429,  5050,   503,  -429,   505,
-    -429,  5071,   513,  -429,  -429,   264,  2683,  -429,   265,  2683,
-    -429,  1808,  1808,   516,  -429,  2126,  1808,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,   266,   269,   519,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,   520,
-    -429,  -429,   522,  -429,  5086,  -429,  5093,  -429,  -429,  -429,
-    -429,  -429,  2126,  -429,   523,  -429,  -429,  -429,  -429,  -429,
-    -429,   270,  -429,   284,   280,  -429,  -429,   524,  -429,  -429,
-     532,  -429,  -429,  -429,  -429,   573,  -429,   576,  -429,  -429,
-    -429,   579,  -429,  -429,  -429,  -429,  5125,  -429,  -429,  -429,
-     295,  -429,  -429,  -429,  5635,   298,  -429,  -429,  -429,  -429,
-    -429,   687,  1808,  1808,  -429,  -429,   580,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,     9,   299,  -429,     9,   313,   458,   458,
-    2126,  -429,  -429,  -429,  -429,  -429,  -429,   586,  -429,  5132,
-     587,  -429,   317,   318,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,   329,  -429,  -429,  -429,  -429,   590,  -429,  -429,
-    -429,  -429,  -429,  -429
+      17,  2014,    21,  -408,  -408,    17,    17,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+      10,    50,  1154,  1154,  1154,  1653,  1653,  1653,  1653,  -124,
+    -121,  -117,  1653,  1653,  1653,  -112,  1154,  1154,  1154,  1154,
+      62,    71,  1669,  -111,  1669,  1669,  1154,  1154,  1154,  1653,
+    1653,    85,  1154,  1154,   103,  1669,  1669,  1653,  1154,  1653,
+    1653,  1154,  1653,  1653,  1154,  1653,  1653,  1653,  1653,  1653,
+    1653,   139,  1653,  1653,  1653,  1653,  1653,  1653,  1653,  1653,
+    1653,  1653,  1653,  1653,  1653,  1653,  1653,  1653,   156,  1669,
+    1653,     6,  1669,  1669,  1669,  1669,  1669,  1669,  1669,  1669,
+    1154,  1653,  1653,  1653,  1653,  1154,   779,  1653,  1653,  1154,
+    1653,  1653,  1728,  1154,  1728,    34,  1653,  1653,  1728,   249,
+    1653,   267,  1653,  1728,  1728,  1728,  1653,  1653,  1653,  1653,
+     373,  1728,  1653,  1653,   380,  1728,  1728,  1728,   395,  1653,
+    1653,   414,  1728,  1653,  1728,  1728,  1653,  1653,  1653,  1653,
+    1653,  1728,  -110,  1653,  1653,  1653,  1653,  1154,  1154,  1154,
+     428,    43,  -408,    17,    17,    17,  -408,  1863,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,   503,  -408,
+      46,  -408,  -408,  -408,   564,    57,  1154,  1154,  -408,  -107,
+    -105,  -104,  2618,  1154,  -103,  -101,   599,  1154,    58,    61,
+    -408,  -408,  -408,   -99,   -98,   -84,  -408,   -65,   -64,  1154,
+    1154,   -63,   -61,  2165,  -408,   631,   687,  -408,    69,  -408,
+     580,    70,   709,  -408,  1669,  1669,  1720,   -60,  -408,   -59,
+    1154,   -51,   -49,   -48,  1653,   -47,  1653,   100,  -408,   795,
+     832,   -45,   -42,  -408,   845,   951,   -33,   -31,   -25,   -16,
+     -15,   -14,   -13,    54,    55,    56,    63,    66,    68,    91,
+     113,   115,  -408,   958,   121,   132,   133,   134,   140,  1653,
+     994,  1653,   159,   163,   164,   166,   167,   169,   171,   172,
+    2316,  -408,  1008,  1047,   173,   174,   120,   175,   179,   180,
+     186,   187,   188,   191,   200,   201,   204,   212,   215,   216,
+     218,  2918,  -408,  -408,  -408,  -408,  1187,  1653,  1653,     6,
+      23,  1653,   219,  1064,   220,   114,  1154,   222,   223,   224,
+    1728,  1195,   123,   225,  -408,   146,  1154,  1154,   226,  -408,
+    1154,   370,  -408,  1154,   152,   370,   244,   246,   248,   370,
+     370,   370,   370,  -408,  1154,   251,   370,   370,  -408,   370,
+     263,   265,   266,  -408,  1154,   154,   370,   370,  -408,  1154,
+     282,   370,   284,   293,   370,   370,   370,  1154,   370,   370,
+     294,  -408,   295,   297,   298,   306,   308,   312,   313,  -408,
+     318,  -408,  -408,  1081,  1265,  -408,  -408,   178,  3008,  -408,
+    -408,  -408,   192,  -408,   370,  1154,  -408,  -408,  -408,  1653,
+    1653,  -408,  1386,  1154,  -408,  -408,  -408,  1399,   194,  -408,
+    1443,  -408,   196,  -408,   203,  -408,  -408,  -408,  -408,  -408,
+    1154,  1154,  -408,  -408,  -408,   320,  -408,  1452,  -408,  -408,
+    -408,  -408,  -408,   207,  -408,  -408,  2768,  -408,  -408,  -408,
+    -408,  -408,  1154,  -408,  -408,  -408,  -408,  -408,  -408,   210,
+    2467,  -408,   321,  2467,  -408,  1463,   322,  -408,  -408,  -408,
+     217,   245,  1521,  -408,   247,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  1574,  -408,  -408,  -408,  -408,  -408,   327,  -408,
+     329,  1653,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  1596,   332,  -408,   334,  -408,  -408,  -408,  -408,  1114,
+     336,   131,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,   337,  1653,  1653,  1653,
+    1653,  1653,   307,  -408,  -408,  -408,  -408,   259,   260,  -408,
+    -408,  -408,  -408,   262,  -408,  -408,  -408,   370,   339,   344,
+    -408,   346,   347,   367,  -408,   371,  -408,  -408,  -408,   374,
+     375,   378,   381,   382,  -408,   383,   384,   385,  -408,  -408,
+    -408,   393,  -408,   397,   399,   400,  -408,   401,  -408,  -408,
+     402,   404,   415,   416,   418,   419,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,   430,  1669,  -408,   431,
+    1669,  -408,  1653,  1653,   278,  -408,   370,  1154,  1653,  -408,
+     432,   435,   279,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    1607,  1154,  -408,  -408,  -408,  1154,  -408,   436,  -408,   447,
+    -408,  -408,  -408,  -408,  -408,   281,  -408,   296,  -408,  -408,
+    -408,  1614,  -408,  -408,  -408,  -408,   449,  -408,  -408,  -408,
+    1561,   450,  -408,   392,  1653,  1653,  -408,  -408,   300,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,    17,   451,  -408,    17,
+     453,   370,   370,  1154,  -408,  -408,  -408,  -408,   301,  1630,
+     303,   454,   455,  -408,  -408,  -408,  -408,  -408,   463,  -408,
+    -408,  -408,  -408,   304,  -408,  -408,  -408,  -408,  -408,  -408
 };
 
   /* YYDEFACT[STATE-NUM] -- Default reduction number in state STATE-NUM.
@@ -1165,156 +1268,137 @@ static const yytype_int16 yypact[] =
      means the default is an error.  */
 static const yytype_int16 yydefact[] =
 {
-       0,     0,     0,     2,    22,     3,     0,    26,    18,   105,
-     106,   107,   108,   120,   121,   122,   123,   124,   125,   126,
-     127,   128,   129,   130,   131,   132,   133,   134,   135,   136,
-     137,   138,   139,   140,   141,   142,   144,   143,   145,   146,
-     147,   148,   191,   149,   150,   151,   152,   153,   154,   155,
-     156,   157,   158,   159,   160,   161,   162,   163,   164,   109,
+       0,     0,     0,     2,    22,     3,     0,    26,    18,   120,
+     121,   122,   123,   135,   136,   137,   138,   139,   140,   141,
+     142,   143,   144,   145,   146,   147,   148,   149,   150,   151,
+     152,   153,   154,   155,   156,   157,   159,   158,   160,   161,
+     162,   163,   206,   164,   165,   166,   167,   168,   169,   170,
+     171,   172,   173,   174,   175,   176,   177,   178,   179,   124,
+     125,   126,   127,   128,   129,   130,   131,   132,   133,   134,
+     180,   181,   182,   183,   184,   185,   186,   187,   188,   189,
+     190,   191,   192,   193,   194,   196,   195,   197,   198,   199,
+     200,   201,   202,   203,   204,   205,   207,   208,   209,   210,
+     211,   212,   213,   214,   215,   216,   217,   218,    78,    79,
+      80,    81,    82,    83,    84,    85,    86,    87,    88,    89,
+      90,    91,    92,    93,    94,    95,    96,    97,    99,    98,
+     100,   101,   102,   103,   104,   105,   106,   107,   108,   109,
      110,   111,   112,   113,   114,   115,   116,   117,   118,   119,
-     165,   166,   167,   168,   169,   170,   171,   172,   173,   174,
-     175,   176,   177,   178,   179,   181,   180,   182,   183,   184,
-     185,   186,   187,   188,   189,   190,   192,   193,   194,   195,
-     196,   197,   198,   199,   200,   201,   202,   203,    63,    64,
-      65,    66,    67,    68,    69,    70,    71,    72,    73,    74,
-      75,    76,    77,    78,    79,    80,    81,    82,    84,    83,
-      85,    86,    87,    88,    89,    90,    91,    92,    93,    94,
-      95,    96,    97,    98,    99,   100,   101,   102,   103,   104,
+       0,     0,    34,    34,    34,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,    34,    34,    34,    34,
+       0,     0,     0,     0,    41,    41,    34,    34,    34,    34,
+       0,     0,    34,    34,     0,    41,    41,    34,    34,    34,
+      34,    34,    34,    34,    34,    34,    34,    34,    34,    34,
+      34,     0,    34,    34,    34,    34,     0,     0,     0,     0,
+      34,    34,    34,    34,    34,    34,    34,    34,     0,    41,
+       0,     0,    41,    41,    41,    41,    41,    41,    41,    41,
+      34,    34,    34,    34,    34,    34,     0,     0,    34,     0,
+       0,     0,    45,     0,    45,     0,     0,     0,    45,     0,
+       0,     0,     0,    45,    45,    45,     0,     0,     0,     0,
+       0,    45,     0,     0,     0,    45,    45,    45,     0,     0,
+       0,     0,    45,     0,    45,    45,     0,     0,     0,     0,
+       0,    45,     0,    34,    34,    34,    34,    34,    34,    34,
+       0,     0,     1,    19,    20,    21,    25,     0,    70,    55,
+      57,    52,    53,    54,    72,    71,   347,    17,     0,     4,
+       0,     5,    56,   360,     0,     0,    35,    37,    36,     0,
+       0,     0,     0,    75,     0,     0,     0,     0,     0,     0,
+     240,   241,   242,     0,     0,     0,   246,     0,     0,    35,
+      37,     0,     0,     0,   258,     0,     0,   260,     0,    59,
+       0,     0,     0,   262,    43,    42,    44,     0,    30,     0,
+      35,     0,     0,     0,    35,     0,     0,     0,   281,     0,
+       0,     0,     0,   292,     0,     0,     0,     0,     0,     0,
        0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,   311,     0,     0,     0,     0,     0,     0,     0,
        0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,   330,     0,     0,     0,     0,     0,     0,     0,     0,
        0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     1,    19,    20,    21,    25,     0,    55,    40,
-      42,    37,    38,    39,    57,    56,   397,    17,     0,     4,
-       0,     5,    41,   432,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,    60,     0,     0,     0,     0,     0,     0,
-     249,   250,   251,     0,     0,     0,   255,     0,     0,     0,
-       0,     0,     0,   272,     0,     0,     0,   279,     0,     0,
-     281,     0,    44,     0,     0,     0,   283,     0,     0,     0,
-      30,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,   341,     0,     0,
-       0,     0,   348,     0,   350,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,   380,     0,     0,     0,     0,     0,
-       0,   400,     0,     0,     0,     0,     0,     0,   407,     0,
-       0,     0,     0,     0,     0,   414,     0,     0,     0,   418,
-       0,     0,     0,     0,     0,     0,   425,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,    48,    45,    46,
-      47,     0,   448,   446,   445,     0,    52,     0,     0,     0,
-       0,     0,     0,     0,   462,     0,     0,     0,   467,     0,
-     470,     0,     0,     0,   475,     0,   479,     0,     0,   484,
-       0,     0,     0,   488,     0,   493,     0,   495,     0,     0,
-       0,     0,     0,   507,     0,   508,     0,     0,     0,   514,
-       0,   517,     0,   519,     0,   521,     0,   525,     0,     0,
-       0,     0,   533,     0,   534,     0,     0,   538,     0,   540,
-       0,     0,     0,     0,     0,     0,     0,   554,     0,   556,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-      23,     0,    27,     8,     0,     0,   396,    16,     0,     0,
-     399,    25,   431,     0,   434,     0,     0,   220,    15,     0,
-     219,     0,     0,   230,     0,   229,     0,     0,   235,     0,
-     234,     0,     0,    34,     0,    61,   243,   240,   239,     0,
-       0,    35,     0,   246,     0,   248,     0,   252,   253,   254,
-     259,     0,     0,   263,     0,     0,   270,     0,     0,   271,
-       0,   274,   278,     0,   277,     0,   280,   282,    43,   286,
-     285,     0,   288,    29,   287,    28,     0,   289,    33,    31,
-      32,   291,   290,   295,     0,   296,     0,   298,     0,     0,
-       0,   302,     0,     0,   305,   307,     0,     0,   313,     0,
-       0,   310,     0,   317,     0,     0,   318,     0,   324,     0,
-     322,     0,   330,     0,     0,     0,   329,     0,   333,   332,
-     335,   334,   336,   338,     0,   339,   340,   345,     0,     0,
-     346,   347,   349,     0,   352,   353,   354,   355,   356,   357,
-     358,     0,   360,   361,   362,   363,   364,     0,   366,     0,
-       0,   369,   370,   371,   372,   373,   374,   375,   376,   377,
-     378,   379,     0,   381,     0,   384,     0,   386,   385,   387,
-      59,   395,     0,     0,     0,   401,   403,   402,   405,   404,
-     406,   408,   410,   409,   412,   411,   413,   415,   417,   416,
-     419,   421,   420,   423,   422,   424,   426,   428,   427,   429,
-       0,   435,   436,   437,   438,     0,   440,     0,     0,     0,
-     449,   447,    51,   452,   450,    54,   443,   454,   455,   456,
-       0,     0,   460,   461,   463,   464,     0,   466,   468,   469,
-     471,     0,   473,     0,   476,   477,     0,   480,     0,   482,
-       0,   485,   486,     0,   489,   494,   496,   497,     0,   499,
-       0,   501,     0,   503,     0,   505,     0,   509,   510,     0,
-     512,     0,   515,     0,   518,   520,   522,   523,     0,   526,
-     527,     0,   529,     0,   531,     0,   535,   536,     0,   539,
-     541,   542,     0,   544,     0,   546,     0,   550,     0,   548,
-       0,   552,     0,   555,   204,   205,   206,   207,   210,     0,
-     209,     0,     0,   215,     0,   214,     0,     0,   225,     0,
-     224,     0,     0,    24,     9,    44,     0,     6,    44,     0,
-     398,     0,     0,     0,   433,    60,     0,   221,   218,   222,
-     231,   228,   232,   236,   233,   237,   490,    25,     0,     0,
-      62,   238,   492,   244,    36,   245,   247,   256,   257,     0,
-     260,   261,     0,   264,     0,   268,     0,   273,   275,   276,
-     284,   292,     0,   293,     0,   301,   299,   300,   303,   304,
-     306,    97,   311,     0,     0,   308,   319,     0,   314,   315,
-       0,   323,   321,   331,   325,     0,   327,     0,   337,   342,
-     343,     0,   351,   359,   365,   367,     0,   382,   383,   392,
-       0,   394,    58,   391,     0,     0,   430,   439,   442,   441,
-     444,    53,   453,   451,   457,   458,     0,   465,   472,   474,
-     478,   481,   483,   487,   498,   500,   502,   504,   506,   511,
-     513,   516,   524,   528,   530,   532,   537,   543,   545,   547,
-     551,   549,   553,   211,   208,   212,   216,   213,   217,   226,
-     223,   227,    10,    14,    43,     7,    13,    43,     0,     0,
-       0,   491,   242,   241,   258,   262,   265,     0,   269,     0,
-       0,   294,     0,     0,   320,   316,   326,   328,   344,   368,
-     393,   388,     0,   390,   459,    12,    11,     0,   266,   267,
-     297,   312,   309,   389
+       0,     0,    63,    60,    61,    62,     0,   373,   371,   370,
+       0,    67,     0,     0,     0,     0,     0,     0,     0,     0,
+      46,     0,     0,     0,   393,     0,    47,    47,     0,   398,
+      47,    47,   401,    47,     0,    47,     0,     0,     0,    47,
+      47,    47,    47,   415,    47,     0,    47,    47,   419,    47,
+       0,     0,     0,   425,    47,     0,    47,    47,   430,    47,
+       0,    47,     0,     0,    47,    47,    47,    47,    47,    47,
+       0,   442,     0,     0,     0,     0,     0,     0,     0,    23,
+       0,    27,     8,     0,     0,   346,    16,     0,     0,   349,
+      25,   359,     0,   362,    38,    39,   225,   227,   228,     0,
+       0,    49,     0,    76,   234,   231,   230,     0,     0,    50,
+       0,   237,     0,   239,     0,   243,   244,   245,   247,   248,
+      38,    39,   249,   253,   257,     0,   256,     0,   259,   261,
+      58,   265,   264,     0,    29,    28,     0,    33,    31,    32,
+     266,   267,    38,   268,   270,   271,   272,    15,   274,     0,
+       0,   280,     0,     0,   277,     0,     0,   283,   284,   290,
+       0,     0,     0,   289,     0,   294,   295,   296,   297,   298,
+     299,   300,   301,   302,   303,   304,   305,   306,   307,   308,
+     309,   312,     0,   313,   314,   315,   316,   317,     0,   319,
+       0,     0,   322,   323,   324,   325,   326,   327,   328,   329,
+     331,     0,     0,   334,     0,   336,   337,    74,   345,     0,
+       0,     0,   350,   351,   352,   353,   354,   355,   356,   357,
+     358,   363,   364,   365,   366,   367,     0,   374,   372,    66,
+     377,   375,    69,   368,   379,   380,   381,     0,     0,   385,
+     386,   387,   388,     0,   390,   391,   392,    48,     0,     0,
+     396,     0,     0,     0,   402,     0,   404,   408,   409,     0,
+       0,     0,     0,     0,   416,     0,     0,     0,   421,   422,
+     423,     0,   426,     0,     0,     0,   431,     0,   433,   434,
+       0,     0,     0,     0,     0,     0,   441,   219,   220,   221,
+     222,   223,   224,   226,    24,     9,    59,     0,     6,    59,
+       0,   348,     0,     0,     0,   361,    40,    75,     0,   405,
+      25,     0,     0,    77,   229,   407,   235,    51,   236,   238,
+       0,    40,   254,   255,   263,     0,   273,   112,   278,   112,
+     282,   275,   291,   285,   293,     0,   287,     0,   310,   318,
+     320,     0,   335,   332,   333,   342,     0,   344,    73,   341,
+       0,     0,   369,    68,   378,   376,   382,   383,     0,   389,
+     394,   395,   397,   399,   400,   403,   410,   411,   412,   413,
+     414,   417,   418,   420,   424,   427,   428,   429,   432,   435,
+     436,   437,   439,   438,   440,    10,    14,    58,     7,    13,
+      58,     0,     0,     0,   406,   233,   232,   250,     0,     0,
+       0,     0,     0,   286,   288,   321,   343,   338,     0,   340,
+     384,    12,    11,     0,   251,   252,   269,   279,   276,   339
 };
 
   /* YYPGOTO[NTERM-NUM].  */
 static const yytype_int16 yypgoto[] =
 {
-    -429,  -429,  -423,  1143,  -429,   928,  1986,   602,   413,     0,
-     678,  -324,  -429,  1601,  -168,  -428,  -429,  -429,  -213,  -429,
-    -429,  -429,  -429,  1492,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,     5,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,  -429,
-    -429,  -429,  -429,  -429,  -429,  -429,  -160,  -429,  -209,  -359,
-    -429,  -429,  -429,  -429,  -429,  -429,  -429
+    -408,  -408,  -405,   768,  -408,  -157,  1194,   330,   534,     0,
+    -408,  2975,  1517,  1571,  1559,  2754,  -300,  -408,  1062,  -169,
+    -407,  -408,  -408,  -198,  -408,  -408,  -408,  -408,   254,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,   176,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,  -408,
+    -408,  -158,  -408,  -214,  -362,  -408,  -408,  -408,  -408,  -408,
+    -408,  -408
 };
 
   /* YYDEFGOTO[NTERM-NUM].  */
 static const yytype_int16 yydefgoto[] =
 {
-       0,     2,     3,   307,   564,   318,   308,   309,   293,   571,
-     359,   595,   602,   311,   353,   473,   474,   475,   312,   734,
-     324,   325,   326,     7,     8,     9,    10,    11,    12,    13,
-      14,    15,    16,    17,    18,    19,    20,    21,    22,    23,
-      24,    25,    26,    27,    28,    29,    30,    31,    32,    33,
-      34,    35,    36,    37,    38,    39,    40,    41,    42,    43,
-      44,    45,    46,    47,    48,    49,    50,    51,    52,    53,
-      54,    55,    56,    57,    58,    59,    60,    61,    62,    63,
-      64,    65,    66,    67,    68,    69,    70,    71,    72,    73,
-      74,    75,    76,    77,    78,    79,    80,    81,    82,    83,
-      84,    85,    86,    87,    88,    89,    90,    91,    92,    93,
-      94,    95,    96,    97,    98,    99,   100,   101,   102,   477,
-     103,   104,   105,   106,   107,   108,   109,   110,   111,   112,
-     113,   114,   115,   116,   117,   118,   119,   120,   121,   122,
-     123,   124,   125,   126,   127,   128,   129,   130,   131,   132,
-     133,   134,   135,   136,   137,   138,   139,   140,   141,   142,
-     143,   144,   145,   146,   147,   148,   149
+       0,     2,     3,   307,   513,   367,   364,   309,   293,   520,
+     356,   318,   319,   357,   449,   678,   533,   540,   311,   450,
+     438,   439,   440,   312,   641,   324,   325,   326,     7,     8,
+       9,    10,    11,    12,    13,    14,    15,    16,    17,    18,
+      19,    20,    21,    22,    23,    24,    25,    26,    27,    28,
+      29,    30,    31,    32,    33,    34,    35,    36,    37,    38,
+      39,    40,    41,    42,    43,    44,    45,    46,    47,    48,
+      49,    50,    51,    52,    53,    54,    55,    56,    57,    58,
+      59,    60,    61,    62,    63,    64,    65,    66,    67,    68,
+      69,    70,    71,    72,    73,    74,    75,    76,    77,    78,
+      79,    80,    81,    82,    83,    84,    85,    86,    87,    88,
+      89,    90,    91,    92,    93,    94,    95,    96,    97,    98,
+      99,   100,   101,   102,   442,   103,   104,   105,   106,   107,
+     108,   109,   110,   111,   112,   113,   114,   115,   116,   117,
+     118,   119,   120,   121,   122,   123,   124,   125,   126,   127,
+     128,   129,   130,   131,   132,   133,   134,   135,   136,   137,
+     138,   139,   140,   141,   142,   143,   144,   145,   146,   147,
+     148,   149
 };
 
   /* YYTABLE[YYPACT[STATE-NUM]] -- What to do in state STATE-NUM.  If
@@ -1322,378 +1406,208 @@ static const yytype_int16 yydefgoto[] =
      number is the opposite.  If YYTABLE_NINF, syntax error.  */
 static const yytype_int16 yytable[] =
 {
-       6,   291,   733,   601,   355,   294,   296,   732,   430,   426,
-     349,     1,     1,   659,   662,   297,   298,   299,   300,   301,
-     302,   303,     1,   476,   330,   292,   331,   297,   298,   299,
-     300,   301,   302,   303,   332,   336,   297,   298,   299,   300,
-     301,   302,   303,   356,   569,   933,   304,   774,   549,   569,
-     346,   298,   299,   300,   301,   302,   303,     1,   304,     1,
-     298,   299,   300,   301,   302,   303,     1,   304,   569,     1,
-       1,     1,     1,   596,   485,   569,   489,     1,   660,   597,
-     495,   304,   607,   608,   609,   504,   506,   508,   569,     1,
-     304,     1,     1,   516,     1,   569,   654,   522,   524,   526,
-     690,   569,   697,   722,   535,     1,   538,   540,   700,     1,
-       1,   730,   467,   548,   468,   469,   470,     1,   962,   467,
-     305,   468,   469,   470,   569,   703,   569,   704,   706,     1,
-     569,   569,   305,   569,   569,   712,   569,   569,   569,   569,
-     569,   305,   316,   298,   299,   300,   301,   302,   303,   569,
-     310,   315,   775,   713,   490,   305,   569,   569,   306,   569,
-     569,   569,   569,   715,   305,   562,   338,   340,   342,   345,
-     313,     6,     6,   304,   358,   362,   364,   366,   368,   343,
-     275,   569,   375,   569,   379,   381,   383,   570,   623,   569,
-     569,   390,   574,   347,   396,   569,   716,   569,   718,   569,
-     603,   719,   350,   298,   569,   569,   569,   569,   720,   605,
-     675,   621,   626,   629,   641,   642,   724,   569,   651,   428,
-     655,   661,   433,   436,   440,   443,   447,   451,   454,   458,
-       1,   670,   678,   304,   679,   680,     1,   681,   683,   481,
-     721,   569,   729,   487,   694,     6,   723,   305,   727,   569,
-     569,   501,   728,   731,   761,     1,   569,   569,   476,     1,
-     963,   772,   569,   569,   569,   569,     1,   779,   529,   787,
-     898,   900,   789,   797,   801,     1,   802,   807,   904,   809,
-     811,   813,   818,   820,   762,   387,   569,   763,   569,   776,
-     294,   296,   822,   294,   296,   294,   296,   291,   931,   829,
-     830,   934,   832,   837,   841,   843,   965,   305,   568,   569,
-     778,   964,   569,   569,   573,   782,     6,   579,   582,   584,
-     587,   589,   592,   594,   845,   783,   849,   600,     6,     6,
-     855,   873,   851,   880,   569,   569,   569,   611,   884,   614,
-     887,   617,   889,   918,   620,   569,     6,   890,   892,   893,
-     895,   294,   569,   569,   294,     6,   927,   294,   296,   929,
-     902,   294,   296,   644,   569,   649,   932,   652,   935,   954,
-     569,     6,   569,   905,   665,   955,   669,   671,   674,   906,
-     294,   296,   294,   296,   907,   684,   569,   274,   957,   688,
-     958,   569,   910,   917,   569,   693,   876,   879,   920,   926,
-     928,   961,   930,   967,   970,   938,   939,   941,   942,   943,
-    1012,  1015,  1021,     5,   290,  1022,  1032,   569,   944,   295,
-     569,   569,   275,     6,   569,   569,  1033,   294,   296,   946,
-       6,   948,   294,   296,   569,   294,   296,   569,   569,   294,
-     296,  1040,   294,   296,  1043,  1045,   294,   296,   971,   569,
-     294,   296,   949,   294,   296,   952,   966,   294,   296,  1046,
-     760,   569,   569,  1051,  1052,   768,   569,   569,   316,   298,
-     299,   300,   301,   302,   303,  1053,   769,   969,   974,   975,
-     780,     0,     0,   569,   569,   569,   786,   569,   977,     0,
-     569,   294,   791,   793,     0,   978,   979,   796,   798,   304,
-     800,   569,   803,     0,   569,   569,   569,   980,   569,   808,
-     810,   812,   814,   981,   816,   982,   569,   819,   821,   569,
-     823,     0,   569,   569,     0,   569,   569,   569,   828,   983,
-     831,   833,     0,   835,   984,   569,   838,   985,     0,     0,
-       0,   842,   844,   846,   848,   850,   852,   297,   298,   299,
-     300,   301,   302,   303,   859,   862,   864,   867,   869,   872,
-     986,     0,   601,   987,   988,   294,     0,   989,   990,   883,
-       0,     0,     0,   305,     0,     0,   569,   991,   304,   569,
-     992,   993,   569,   569,   351,   354,     0,   357,   361,   569,
-     569,     0,   994,   569,   897,   899,     0,     0,   380,   382,
-       0,     0,     4,     4,   294,   995,   294,     4,     4,   996,
-     997,   392,   909,     0,     0,   912,     0,     0,   916,   423,
-     298,   299,   300,   301,   302,   303,   998,   999,  1000,     0,
-    1001,   294,   427,  1002,     0,   432,   435,   439,   442,   446,
-     450,   453,   457,     0,  1003,     0,   924,  1005,  1006,  1008,
-     304,  1009,   305,     0,     0,     0,   294,     6,   491,  1011,
-       0,     0,   562,     0,   937,  1023,  1024,   940,  1025,  1031,
-    1034,     0,     0,   294,   296,   945,   -50,   947,  1035,     0,
-       1,   298,   299,   300,   301,   302,   303,     0,     0,   951,
-     394,   -49,     0,     0,     0,     0,   898,     1,   298,   299,
-     300,   301,   302,   303,   295,     0,   -50,   295,     0,   295,
-     565,   304,     1,   298,   299,   300,   301,   302,   303,  1036,
-       0,   -49,  1037,     0,   305,  1038,  1044,     0,   304,   565,
-       0,     0,  1048,  1050,     6,     0,   896,     0,     0,     0,
-       0,   604,   606,   304,     0,     0,     0,     1,   298,   299,
-     300,   301,   302,   303,     0,     0,     0,     0,     0,   565,
-       0,   466,   424,   467,     0,   468,   469,   470,   631,     0,
-       0,   295,     0,     4,     4,   295,     4,     4,   304,     0,
-     -50,   976,     0,     0,   656,   305,     0,     4,     4,     0,
-       0,   673,     0,     0,   295,   -49,   295,     0,     0,     0,
-       0,     0,   305,     1,   298,   299,   300,   301,   302,   303,
-       0,     0,     0,     0,     0,     0,     0,   305,   -50,     0,
-       0,     4,     0,   431,     4,     4,     4,     4,     4,     4,
-       4,     4,     0,   -49,   304,     0,   565,     0,   472,     0,
-     438,   295,     0,     5,     0,     0,   295,     4,     0,   295,
-       0,     0,   305,   295,     0,   445,   295,   466,   298,   467,
-     295,   468,   469,   470,   295,     0,     0,   295,     0,     0,
-       0,   295,     0,     0,     0,     0,     6,     0,     0,     6,
-       0,     0,     0,     0,     0,  1020,     0,     0,   304,     0,
-     449,     0,     4,     4,     0,     4,     4,     4,     4,     4,
-     434,   437,   441,   444,   448,   452,   455,   459,   305,     0,
-       0,     0,     0,     0,  1027,     0,     0,     0,     4,     0,
-       0,     0,  1030,   316,   298,   299,   300,   301,   302,   303,
-       4,     4,     0,     0,     0,   297,   298,   299,   300,   301,
-     302,   303,     0,     0,     0,     0,   456,     0,     4,     0,
-       0,     0,     0,     4,   304,     0,     4,     4,     0,     4,
-       4,   638,   305,     4,     4,     0,   304,   471,     0,     0,
-       0,     0,     0,     4,     0,     0,     0,     0,     0,     0,
-       4,     0,     4,     4,     4,     4,   316,   298,   299,   300,
-     301,   302,   303,     0,     0,     0,     0,     0,     0,     0,
-     316,   298,   299,   300,   301,   302,   303,     0,     0,     0,
-       0,     0,     0,   294,     0,     0,   294,   304,  1047,   600,
-       0,     0,     0,     0,     0,     4,     0,     0,   305,     4,
-       4,   304,     4,     0,     4,     4,   638,     4,     4,   638,
-     305,     4,     4,   638,     4,     4,   638,   897,     4,     4,
-     638,     0,     4,     4,   638,     4,     4,   638,     0,     4,
-       4,   638,     0,     0,     0,     0,   496,     0,     0,     0,
-     565,     0,     0,   472,     0,     0,     0,   773,   499,     0,
-       0,   320,   322,     0,     0,     0,     0,   295,     0,     0,
-       0,   305,     0,     4,   297,   298,   299,   300,   301,   302,
-     303,     0,     0,     0,     0,   305,     0,     0,   371,   373,
-       0,   377,     0,     0,     0,     0,   385,     0,   316,   298,
-     299,   300,   301,   302,   303,   304,     0,     0,     0,   513,
-       0,   405,   406,     0,     0,   409,   410,   411,   413,   414,
-     416,     0,   419,   519,     0,     0,     0,     5,   429,   304,
-       1,   298,   299,   300,   301,   302,   303,     0,     0,     0,
-     462,     0,   464,   465,     0,     0,     0,     4,     0,   297,
-     298,   299,   300,   301,   302,   303,     0,     0,     0,     0,
-       0,   304,     0,     0,     0,   510,     0,   512,     0,   297,
-     298,   299,   300,   301,   302,   303,     0,     0,     0,   305,
-     304,   536,     0,     0,     0,   542,     4,   545,     4,     0,
-       0,     0,   551,     0,     0,   555,   557,   559,     0,     0,
-     304,     0,     0,   305,     0,   297,   298,   299,   300,   301,
-     302,   303,     0,     4,     0,     0,     0,   527,   298,   299,
-     300,   301,   302,   303,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,   305,   304,     0,     4,     4,
-       0,   532,     0,     0,     0,     0,     0,     0,   304,     0,
-       0,     0,     0,     0,   305,     4,     4,     0,     0,     0,
-       0,     0,   297,   298,   299,   300,   301,   302,   303,  1013,
-       0,     0,  1016,   560,   305,   317,   319,   321,   323,   327,
-     328,   329,     0,     0,     0,   333,   334,   335,     0,     0,
-       0,     0,   566,   304,     0,     0,     0,     0,     0,     0,
-     365,   367,   369,   370,   372,   374,   376,   378,     0,     0,
-     305,   370,   572,     0,     0,   391,     4,   707,     0,   710,
-     399,     0,   305,   402,   403,     0,   370,   370,     0,   408,
-     370,   370,   370,   412,   370,   415,   417,   418,   420,   421,
-     422,   425,     0,   370,     0,     0,     0,     0,   577,     0,
-       0,     0,     0,     0,   461,   370,   463,   370,   370,     0,
-     484,   479,   480,   482,   483,     0,     0,   305,     0,     0,
-       0,     0,     0,   498,     0,   502,     0,     0,     0,   509,
-     370,   511,   370,     0,     0,   517,   518,   520,     0,     0,
-       0,     0,   530,   531,     0,     0,   370,     0,     0,   541,
-     370,   543,   544,   546,     0,   580,     0,   370,     0,     0,
-     554,   556,   558,     0,   297,   298,   299,   300,   301,   302,
-     303,   297,   298,   299,   300,   301,   302,   303,     0,     0,
-       0,   567,     0,     0,     0,     0,     0,   567,     0,     0,
-     578,     0,   578,     0,   578,   304,   593,     0,     0,     0,
-     593,     0,   304,     0,     0,     0,     0,     0,     4,     0,
-     567,     4,   567,     0,   567,     0,     0,   567,     0,     0,
-       0,   567,     0,     0,   297,   298,   299,   300,   301,   302,
-     303,     0,     0,     0,     0,     0,   567,     0,     0,   650,
-       0,   653,     0,   578,     0,   578,     0,     0,   667,   578,
-       0,     0,   677,     0,     0,   304,     0,   567,     0,   567,
-       0,   567,   567,     0,     0,     0,   567,     0,   567,   305,
-     567,   567,     0,   567,   567,     0,   305,   567,     0,     0,
-     567,     0,   370,   709,   370,   578,     0,     0,   578,     0,
-       0,   578,   297,   298,   299,   300,   301,   302,   303,   726,
-     316,   298,   299,   300,   301,   302,   303,   583,     0,     0,
-       0,     0,     0,     0,   585,   297,   298,   299,   300,   301,
-     302,   303,     0,   304,     0,     0,     0,     0,     0,   305,
-       0,   304,     0,   567,     0,     0,     0,   765,   298,   299,
-     300,   301,   302,   303,     0,     4,   304,     0,     4,   593,
-       0,   567,     0,     0,   781,     0,     0,     0,     0,   567,
-       0,     0,     0,     0,     0,   567,   567,   588,   304,     0,
-     567,     0,     0,   567,     0,     0,     0,   297,   298,   299,
-     300,   301,   302,   303,     0,     0,     0,   567,   297,   298,
-     299,   300,   301,   302,   303,     0,     0,   305,     0,     0,
-       0,   567,     0,     0,     0,   305,   567,     0,   304,   297,
-     298,   299,   300,   301,   302,   303,     0,   578,     0,   304,
-     305,     0,     0,   567,     0,   567,   567,   578,     0,   578,
-       0,   578,     0,     0,     0,   590,     0,     0,     0,     0,
-     304,     0,   305,   598,     0,     0,     0,     0,   885,   886,
-       0,     0,     0,     0,   567,     0,     0,     0,   610,   567,
-       0,     0,     0,     0,   567,     0,     0,   593,   593,     0,
-       0,     0,   567,     0,     0,   593,     0,     0,     0,     0,
-     488,     0,   305,     0,     0,   567,     0,     0,   567,     0,
-       0,   567,     0,   305,     0,   466,   298,   467,   567,   468,
-     469,   470,   352,   352,     0,   360,     0,     0,     0,     0,
-       0,     0,     0,     0,   305,     0,     0,     0,     0,   567,
-     613,   567,     0,     0,     0,     0,   304,     0,     0,     0,
-       0,   616,     0,     0,     0,     0,     0,   567,     0,     0,
-       0,   316,   298,   299,   300,   301,   302,   303,     0,     0,
-       0,     0,   619,   360,   360,   360,   360,   360,   360,   360,
-     360,     0,   567,   346,   298,   299,   300,   301,   302,   303,
-       0,     0,   304,   352,   567,   352,     0,     0,     0,   352,
-       0,   640,     0,     0,   352,   352,   352,     0,     0,     0,
-       0,     0,   352,     0,   304,     0,   352,   352,   352,     0,
-     305,     0,     0,   352,     0,   352,   352,     0,     0,     0,
-       0,     0,   352,     0,     0,     0,     0,     0,     0,     0,
-       0,   561,     0,     0,     0,     0,   316,   298,   299,   300,
-     301,   302,   303,     1,   298,   299,   300,   301,   302,   303,
-     567,     0,     0,   567,   567,   593,   305,     0,     1,   298,
-     299,   300,   301,   302,   303,     0,   640,   304,     0,   640,
-       0,     0,     0,   640,   304,     0,   640,     0,   305,     0,
-     640,     0,     0,     0,   640,     0,     0,   640,     0,   304,
-       0,   640,     0,     0,   628,     0,   628,     0,   633,   635,
-     639,     1,   298,   299,   300,   301,   302,   303,   636,   298,
-     299,   300,   301,   302,   303,     0,   622,     0,     0,   352,
-     298,   299,   300,   301,   302,   303,     0,     0,     0,     0,
-       0,     0,   304,     0,     0,     0,     0,     0,     0,   304,
-       0,   305,     0,     0,   567,     0,     0,     0,   305,   567,
-     304,     0,     0,     0,   567,     0,     0,     0,     0,     0,
-       0,     0,     0,   305,  1018,  1019,     0,     0,   593,   593,
-       0,     0,     0,   633,   635,   639,   633,   635,   639,   624,
-     633,   635,   639,   633,   635,   639,   630,   633,   635,   639,
-       0,   633,   635,   639,   633,   635,   639,   567,   633,   635,
-     639,   632,     0,     0,     0,   567,   305,     0,     0,     0,
-       0,     0,     0,   305,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,   305,     0,   628,     0,     0,     0,
-     628,     0,     0,     0,     0,     0,   628,     0,     0,   567,
-       0,     0,     0,     0,   634,   628,     0,   628,     0,   628,
-       0,   637,     0,     0,     0,   567,   567,   628,     0,     0,
-       0,     0,   494,   628,     0,   628,     0,   628,     0,   297,
-     298,   299,   300,   301,   302,   303,   628,   314,     0,   628,
-       0,   628,     0,     0,     0,     0,     0,     0,     0,   628,
-       0,     0,   337,   339,   341,   344,   348,     0,     0,     0,
-     304,     0,   363,   593,     0,   875,   878,     0,     0,     0,
-       0,     0,   567,   384,     0,   386,   388,   389,     0,   393,
-     395,   397,   398,     0,   400,   401,     0,     0,   404,     0,
-       0,   407,     0,   297,   298,   299,   300,   301,   302,   303,
-     297,   298,   299,   300,   301,   302,   303,     0,     0,   297,
-     298,   299,   300,   301,   302,   303,   460,     0,     0,     0,
-       0,     0,     0,   478,   304,     0,     0,     0,     0,   486,
-       0,   304,   492,   493,   305,   497,     0,   500,     0,     0,
-     304,     0,     0,     0,     0,     0,   514,     0,     0,     0,
-       0,     0,     0,     0,   528,     0,     0,   533,   657,   298,
-     299,   300,   301,   302,   303,     0,     0,     0,     0,   550,
-       0,   552,   553,     0,     0,     0,   628,     0,   297,   298,
-     299,   300,   301,   302,   303,     0,     0,     0,     0,   304,
-     297,   298,   299,   300,   301,   302,   303,     0,   305,     0,
-       0,     0,     0,     0,   581,   305,   586,     0,   591,   304,
-       0,     0,   599,     0,   305,   298,   299,   300,   301,   302,
-     303,   304,     0,     0,   612,     0,   615,     0,   618,     0,
-       0,     0,     0,   960,     0,   625,   643,     0,     0,     0,
-       0,     0,     0,   645,     0,   304,     0,     0,     0,     0,
-     646,   648,   647,     0,     0,     0,     0,     0,     0,     0,
-     664,     0,     0,   305,     0,   297,   298,   299,   300,   301,
-     302,   303,     0,     0,     0,     0,   689,     0,     0,     0,
-       0,     0,     0,   305,     0,     0,     0,     0,     0,   701,
-       0,     0,     0,     0,     0,   305,   304,     0,     0,     0,
-       0,   658,     0,     0,     1,   298,   299,   300,   301,   302,
-     303,   297,   298,   299,   300,   301,   302,   303,     0,   305,
-       0,   663,     0,   316,   298,   299,   300,   301,   302,   303,
-       0,     0,     0,   666,     0,   304,     0,     0,     0,     0,
-       0,     0,   304,   316,   298,   299,   300,   301,   302,   303,
-       0,   767,     0,     0,   304,     0,     0,   503,   770,   771,
-       0,     0,   316,   298,   299,   300,   301,   302,   303,     0,
-     305,     0,     0,     0,   304,     0,     0,  1014,     0,     0,
-    1017,     0,   297,   298,   299,   300,   301,   302,   303,     0,
-       0,     0,     0,   304,   316,   298,   299,   300,   301,   302,
-     303,   297,   298,   299,   300,   301,   302,   303,   668,   305,
-       0,     0,     0,   304,     0,     0,   305,     0,   316,   298,
-     299,   300,   301,   302,   303,   304,     0,     0,   305,     0,
-       0,     0,   304,   316,   298,   299,   300,   301,   302,   303,
-       0,   861,     0,   866,     0,   871,     0,   672,   305,   304,
-       0,     0,     0,     0,   676,     0,     0,   316,   298,   299,
-     300,   301,   302,   303,   304,  1042,   682,   305,     0,   316,
-     298,   299,   300,   301,   302,   303,   316,   298,   299,   300,
-     301,   302,   303,     0,     0,     0,   685,   305,   304,   316,
-     298,   299,   300,   301,   302,   303,     0,     0,     0,   305,
-     304,     0,     0,   914,     0,   686,   305,   304,   316,   298,
+       6,   291,   350,   352,   413,   294,   296,   582,   586,   640,
+     298,   639,   346,   297,   298,   299,   300,   301,   302,   303,
+       1,   292,   330,   416,   370,   331,   431,   539,   432,   332,
+     433,   434,   435,   661,   336,   353,   501,     1,   441,   526,
+     304,   527,   528,   534,   304,   535,     1,   545,   546,   518,
+     399,   400,   401,   297,   298,   299,   300,   301,   302,   303,
+     518,     1,   547,   415,     1,   343,   298,   299,   300,   301,
+     302,   303,     1,     1,     1,   298,   299,   300,   301,   302,
+     303,   548,   549,   552,   304,   553,   570,   571,   322,   298,
+     299,   300,   301,   302,   303,   573,   304,   574,   575,   576,
+     470,   587,   472,     1,   588,   304,   297,   298,   299,   300,
+     301,   302,   303,   595,   305,   596,   491,   518,   305,   304,
+     495,   597,   498,     1,   637,   432,   518,   433,   434,   435,
+     598,   599,   600,   601,     1,   778,   432,   304,   433,   434,
+     435,   662,   322,   298,   299,   300,   301,   302,   303,     1,
+     310,   315,   317,   317,   317,   518,   306,   518,   305,   410,
+     298,   299,   300,   301,   302,   303,   317,   317,   340,   317,
+     305,     6,     6,   304,   355,   355,   317,   317,   317,   305,
+     454,   518,   317,   317,   375,   355,   355,   555,   317,   511,
+     304,   317,   519,   305,   317,   518,   313,   518,   632,     1,
+     602,   603,   604,   523,   541,   592,     1,   543,   344,   605,
+       1,   305,   606,     1,   607,   558,   561,   347,   757,   355,
+       1,   759,   355,   355,   355,   355,   355,   355,   355,   355,
+     317,   368,   741,   743,   781,   317,   780,   608,   441,   446,
+     747,   659,   618,   452,   621,     6,   578,   305,     1,   373,
+     518,   464,   322,   298,   299,   300,   301,   302,   303,   609,
+     666,   610,   518,   518,   305,   518,   638,   613,   485,   674,
+     297,   298,   299,   300,   301,   302,   303,   779,   614,   615,
+     616,   518,   518,   304,   518,   392,   617,   317,   317,   317,
+     294,   296,   676,   294,   296,   294,   296,   291,   684,   518,
+     702,   304,   411,   518,   518,   622,   518,   518,   517,   623,
+     624,   -65,   625,   626,   522,   627,   524,   628,   629,   635,
+     636,   642,     6,   532,   731,   643,   644,   538,     6,     6,
+       4,     4,   645,   646,   647,     4,     4,   648,   735,   550,
+     745,   -65,   748,     6,   727,   730,   649,   650,   294,   749,
+     651,   294,     6,   754,   294,   296,   756,   305,   652,   783,
+     572,   653,   654,   762,   655,   663,   665,     6,   669,   670,
+     671,   675,   680,   518,   591,   305,   322,   298,   299,   300,
+     301,   302,   303,   322,   298,   299,   300,   301,   302,   303,
+     686,   763,   687,   766,   688,   459,   -64,   694,   297,   298,
+     299,   300,   301,   302,   303,   786,   787,   304,   789,   698,
+       6,   699,   700,   462,   304,   -65,     6,   322,   298,   299,
+     300,   301,   302,   303,   511,   826,   -64,   833,   706,   304,
+     708,     1,   298,   299,   300,   301,   302,   303,   539,   709,
+     716,   717,   834,   718,   719,   667,   840,   844,   304,   846,
+     739,   673,   720,   -65,   721,   294,   677,   677,   722,   723,
+     677,   677,   304,   677,   724,   677,   752,   758,   761,   677,
+     677,   677,   677,   769,   677,   770,   677,   677,   773,   677,
+     774,   305,   777,   782,   677,   790,   677,   677,   305,   677,
+     791,   677,   792,   793,   677,   677,   677,   677,   677,   677,
+     -64,     4,     4,   305,     4,     4,   297,   298,   299,   300,
+     301,   302,   303,   794,   294,     4,     4,   795,   734,   473,
+     796,   797,   305,   741,   798,   736,   478,   799,   800,   801,
+     802,   803,   740,   742,     5,   290,   305,   304,   -64,   804,
+     295,   483,   294,   805,   294,   806,   807,   808,   809,     4,
+     810,   751,     4,     4,     4,     4,     4,     4,     4,     4,
+     488,   811,   812,   294,   813,   814,   437,   297,   298,   299,
+     300,   301,   302,   303,   509,     4,   815,   818,   824,   294,
+       6,   825,   831,     6,   298,   299,   300,   301,   302,   303,
+     294,   296,   765,   832,   767,   836,   839,   841,   304,   842,
+     847,   848,   322,   298,   299,   300,   301,   302,   303,   849,
+     569,   305,   656,     0,   304,     0,     0,     0,     0,     0,
+       4,     4,     0,     4,     4,     4,     4,     4,     0,     0,
+       0,     0,     0,   304,   343,   298,   299,   300,   301,   302,
+     303,     6,     0,     0,     0,     0,     0,     0,     0,   515,
+       0,     0,     4,     0,     0,     0,     0,     0,     4,     4,
+       0,     0,     0,     0,     0,   304,     0,     0,   788,     0,
+       0,     0,   305,     4,     0,     0,     0,     0,     4,     0,
+       0,     4,     4,     0,     4,     4,   567,     0,   305,     0,
+     322,   298,   299,   300,   301,   302,   303,     4,     0,     0,
+       0,     0,     0,     0,     4,   348,   351,   305,   354,   354,
+     521,     0,     1,   298,   299,   300,   301,   302,   303,   354,
+     354,   304,     0,     0,     0,     0,   559,     6,     0,     0,
+       6,     0,     0,     0,     0,     0,     0,   823,     0,   305,
+       4,     0,     0,   304,     0,   536,     4,     0,     0,     0,
+     828,     0,     0,   354,     0,   830,   354,   354,   354,   354,
+     354,   354,   354,   354,     0,     0,   437,     0,     0,     0,
+     660,     0,     0,     0,     0,     0,     0,   554,     0,   455,
+       0,     0,   431,   298,   432,     4,   433,   434,   435,     0,
+       0,     0,     0,     0,     0,   305,     0,     0,   580,   298,
      299,   300,   301,   302,   303,     0,     0,     0,     0,     0,
-     304,     0,     0,   305,     0,   687,     0,     0,     0,     0,
-     922,     0,     0,     0,     0,     0,     0,   691,   305,   304,
-       0,     0,     0,     0,   692,     0,     0,   316,   298,   299,
-     300,   301,   302,   303,   298,   299,   300,   301,   302,   303,
-       0,   695,   305,     0,   316,   298,   299,   300,   301,   302,
-     303,     0,     0,     0,   305,     0,   696,     0,   304,     0,
-       0,   305,     0,     0,   304,     0,     1,   298,   299,   300,
-     301,   302,   303,     0,   305,   304,   956,     0,     0,     0,
-     698,     0,     0,   569,   298,   299,   300,   301,   302,   303,
-       0,     0,   699,   305,     0,     0,     0,   304,     0,   702,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,   705,     0,   304,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,   708,   305,     0,     0,     0,     0,     0,   305,   972,
-     973,     0,     0,     0,     0,     0,     0,     0,     0,   305,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-     711,   305,     0,     0,     0,     0,   505,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,   714,   305,     0,
-       0,     0,     1,   150,   151,     0,     0,     0,     0,     0,
-       0,   152,     0,   153,   154,   155,   156,   157,   158,   159,
-     160,   161,   162,   163,   164,   165,   166,   167,   168,   169,
-     170,   171,   172,   173,   174,   175,   176,   177,   178,   179,
-     180,   181,   182,   183,   184,   185,   186,   187,   188,   189,
-     190,   191,   192,   193,   194,   195,   196,   197,   198,   199,
-     200,   201,   202,   203,   204,   205,   206,   207,   208,   209,
-     210,   211,   212,   213,   214,   215,   216,   217,   218,   219,
-     220,     0,   221,   222,   223,   224,   225,   226,   227,   228,
-     229,   230,  1029,   231,   232,   233,   234,   235,   236,   237,
-     238,   239,   240,   241,   242,   243,   244,   245,   246,   247,
-     248,   249,   250,   251,   252,   253,   254,   255,   256,   257,
-     258,   259,   260,   261,   262,   263,   264,   265,   266,   267,
-     268,   269,   270,   271,   272,   273,   274,   275,   276,   277,
-     278,   279,   280,   281,   282,   563,   283,   284,   285,   286,
-     287,   288,   289,     1,   150,   151,     0,     0,     0,     0,
-       0,     0,   152,     0,   153,   154,   155,   156,   157,   158,
-     159,   160,   161,   162,   163,   164,   165,   166,   167,   168,
-     169,   170,   171,   172,   173,   174,   175,   176,   177,   178,
-     179,   180,   181,   182,   183,   184,   185,   186,   187,   188,
-     189,   190,   191,   192,   193,   194,   195,   196,   197,   198,
-     199,   200,   201,   202,   203,   204,   205,   206,   207,   208,
-     209,   210,   211,   212,   213,   214,   215,   216,   217,   218,
-     219,   220,     0,   221,   222,   223,   224,   225,   226,   227,
-     228,   229,   230,     0,   231,   232,   233,   234,   235,   236,
-     237,   238,   239,   240,   241,   242,   243,   244,   245,   246,
-     247,   248,   249,   250,   251,   252,   253,   254,   255,   256,
-     257,   258,   259,   260,   261,   262,   263,   264,   265,   266,
-     267,   268,   269,   270,   271,   272,   273,   274,   275,   276,
-     277,   278,   279,   280,   281,   282,     0,   283,   284,   285,
-     286,   287,   288,   289,     1,   150,   151,     0,     0,     0,
-       0,     0,     0,   152,     0,   153,   154,   575,   576,   157,
-     158,   159,   160,   161,   162,   163,   164,   165,   166,   167,
-     168,   169,   170,   171,   172,   173,   174,   175,   176,   177,
-     178,   179,   180,   181,   182,   183,   184,   185,   186,   187,
-     188,   189,   190,   191,   192,   193,   194,   195,   196,   197,
-     198,   199,   200,   201,   202,   203,   204,   205,   206,   207,
-     208,   209,   210,   211,   212,   213,   214,   215,   216,   217,
-     218,   219,   220,     0,   221,   222,   223,   224,   225,   226,
-     227,   228,   229,   230,     0,   231,   232,   233,   234,   235,
-     236,   237,   238,   239,   240,   241,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,   316,
-     298,   299,   300,   301,   302,   303,   272,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,   563,   283,   284,
-     285,   286,   287,   288,   289,     1,   150,   151,     0,     0,
-     304,     0,     0,     0,   152,     0,   153,   154,   575,   576,
-     157,   158,   159,   160,   161,   162,   163,   164,   165,   166,
-     167,   168,   169,   170,   171,   172,   173,   174,   175,   176,
-     177,   178,   179,   180,   181,   182,   183,   184,   185,   186,
-     187,   188,   189,   190,   191,   192,   193,   194,   195,   196,
-     197,   198,   199,   200,   201,   202,   203,   204,   205,   206,
-     207,   208,   209,   210,   211,   212,   213,   214,   215,   216,
-     217,   218,   219,   220,   305,   221,   222,   223,   224,   225,
-     226,   227,   228,   229,   230,     0,   231,   232,   233,   234,
-     235,   236,   237,   238,   239,   240,   241,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,   717,     0,     0,     0,     0,     0,     0,     0,
-     316,   298,   299,   300,   301,   302,   303,     0,     0,   274,
-       0,     0,     0,     0,     0,     0,     0,     0,   563,   283,
-     284,   285,   286,   287,   288,   289,     1,   150,   151,     0,
-       0,   304,     0,     0,     0,   152,     0,   153,   154,   575,
-     576,   157,   158,   159,   160,   161,   162,   163,   164,   165,
+       0,     0,     0,   304,     0,     0,   294,   305,     0,   294,
+       0,   843,   538,     0,     0,   295,     0,     0,   295,   304,
+     295,   514,     0,   556,     0,   583,   298,   299,   300,   301,
+     302,   303,     0,   740,     4,     0,     0,     0,     1,   298,
+     299,   300,   301,   302,   303,   562,   514,     0,     0,     0,
+       0,     0,   542,   544,     0,     0,   304,     0,     0,     0,
+       0,     0,     4,     0,     4,     0,     0,   514,     0,   304,
+       0,     0,     0,     0,     0,     0,   563,   305,     0,   295,
+       0,     0,   436,     4,     0,     0,     0,     0,     0,     0,
+       0,   579,     0,   305,     0,     0,     0,     0,   590,     4,
+       4,     0,     0,     4,     0,     0,     0,     0,     0,     0,
+       4,     4,     0,   323,   327,   328,   329,     0,     0,     0,
+     333,   334,   335,     0,     0,     0,     0,     0,     0,     0,
+     305,   581,     0,     0,   514,     0,     0,     0,   366,   369,
+       5,     0,   374,   305,   297,   298,   299,   300,   301,   302,
+     303,   322,   298,   299,   300,   301,   302,   303,     0,   393,
+       0,     4,     0,     0,   398,   366,   366,   366,   584,     0,
+       0,     0,     0,     0,     0,   304,   412,     0,   366,     0,
+       0,   589,   304,     0,     0,     0,     0,   322,   298,   299,
+     300,   301,   302,   303,     0,     0,     0,   445,   447,   448,
+       0,   410,   298,   299,   300,   301,   302,   303,   461,     0,
+     465,     0,     0,     0,   469,   366,   471,   366,   304,     0,
+     476,   477,   479,     0,     0,     0,     0,   486,   487,     0,
+       0,   366,   304,     0,   494,   366,   496,   497,   499,     0,
+     322,   298,   299,   300,   301,   302,   303,     4,     0,   305,
+       4,     0,     0,     0,     0,     0,   305,   322,   298,   299,
+     300,   301,   302,   303,     0,     0,   516,     0,     0,     0,
+       0,   304,   516,     0,   516,   298,   299,   300,   301,   302,
+     303,   531,     0,     0,     0,   531,     0,   593,   304,     0,
+       0,     0,   305,     0,   611,     0,     0,   516,     0,     0,
+       0,     0,     0,   516,   514,   304,   305,   514,   298,   299,
+     300,   301,   302,   303,     0,   295,     0,     0,   516,     0,
+       0,     0,   516,     0,   577,     0,     0,   577,     0,     0,
+     619,     0,     0,   594,     0,     0,     4,     0,   304,     4,
+       0,     0,     0,     0,   630,   305,     0,   297,   298,   299,
+     300,   301,   302,   303,     0,     0,     0,   366,   620,   366,
+       0,     0,   305,     0,     0,     5,     0,     0,     0,     0,
+       0,   634,     0,     0,     0,     0,     0,     0,   304,   305,
+     431,   298,   432,   633,   433,   434,   435,     0,   297,   298,
+     299,   300,   301,   302,   303,     0,     0,     0,     0,   531,
+     664,   516,     0,     0,   668,     0,     0,     0,     0,   516,
+       0,   304,   305,     0,   516,   516,     0,   725,   516,   304,
+       0,   516,     0,   349,   349,     0,   358,   358,     0,     0,
+       0,     0,   516,     0,     0,     0,     0,   358,   358,     0,
+       0,     0,   516,     0,     0,     0,     0,   516,     0,     0,
+     775,   816,   305,     0,   819,   577,     0,     0,     1,   298,
+     299,   300,   301,   302,   303,     0,     0,     0,     0,     0,
+       0,   358,     0,     0,   358,   358,   358,   358,   358,   358,
+     358,   358,     0,   516,     0,   305,     0,   737,   738,   304,
+     531,   531,     0,   305,   349,   516,   349,     0,   531,     0,
+     349,     0,     0,     0,     0,   349,   349,   349,     0,   516,
+       0,     0,     0,   349,     0,   516,     0,   349,   349,   349,
+       0,     0,     0,     0,   349,     0,   349,   349,     0,     0,
+       0,   672,     0,   349,   308,   314,   316,   316,   316,     0,
+       0,     0,   510,   516,     0,     0,     0,     0,     0,     0,
+     316,   316,   339,   316,   345,     0,     0,     0,     0,     0,
+     360,   316,   316,   305,     0,     0,   316,   316,     0,     0,
+     516,     0,   316,     0,     0,   316,     0,     0,   316,   297,
+     298,   299,   300,   301,   302,   303,     0,     0,     0,   516,
+       0,     0,   322,   298,   299,   300,   301,   302,   303,     0,
+       0,   728,   560,     0,   560,     0,   564,   565,   568,     0,
+     304,     0,     0,     0,   316,   516,   516,   531,     0,   316,
+       0,   443,     0,   304,     0,     0,   349,   451,     0,     0,
+     456,   457,     0,   460,     0,   463,   322,   298,   299,   300,
+     301,   302,   303,     0,   474,   322,   298,   299,   300,   301,
+     302,   303,   484,     0,     0,   489,   322,   298,   299,   300,
+     301,   302,   303,     0,     0,     0,     0,   304,     0,     0,
+       0,   316,   316,   316,     0,     0,   304,     0,     0,     0,
+       0,     0,     0,     0,   305,     0,     0,   304,     0,     0,
+     821,   822,     0,     0,     0,   531,   531,   305,     0,     0,
+       0,   525,   560,     0,     0,     0,     0,     0,   516,     0,
+     537,     0,     0,   516,   518,   298,   299,   300,   301,   302,
+     303,     0,   739,     0,   551,     0,     0,     0,     0,   516,
+     557,     0,     0,     0,     0,   744,     0,     0,     0,     0,
+       0,   305,   516,   516,     0,   304,     0,     0,     0,     0,
+     305,     0,     0,     0,   585,   298,   299,   300,   301,   302,
+     303,   305,     0,     0,     0,   726,   729,   322,   298,   299,
+     300,   301,   302,   303,     0,     0,     0,   612,     0,   746,
+       0,   531,     0,     0,     0,   304,     0,   516,   753,   322,
+     298,   299,   300,   301,   302,   303,   631,     0,   304,   760,
+     297,   298,   299,   300,   301,   302,   303,   322,   298,   299,
+     300,   301,   302,   303,     0,     0,     0,     0,     0,   305,
+     304,   657,   658,   322,   298,   299,   300,   301,   302,   303,
+       0,   304,     0,     0,     0,     0,     0,     0,   304,     0,
+       0,     0,     0,     0,   560,     0,   322,   298,   299,   300,
+     301,   302,   303,     0,   304,     0,     0,   764,     0,   305,
+     320,   321,     1,   298,   299,   300,   301,   302,   303,     0,
+       0,     0,   305,   337,   338,   341,   342,   304,     0,     0,
+       0,     0,     0,   361,   362,   363,     0,     0,     0,   371,
+     372,   776,     0,   304,   305,   379,     0,   837,   382,     0,
+       0,   385,     0,     0,     0,   305,     0,     0,     0,     0,
+     768,     0,   305,   566,   298,   299,   300,   301,   302,   303,
+       0,     0,   298,   299,   300,   301,   302,   303,   305,     0,
+       0,     0,   772,     0,   750,     0,   359,   425,     0,     0,
+       0,     0,   430,   827,   304,     0,   376,   377,     0,     0,
+     835,   305,   304,     0,     0,     0,   755,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,   845,   305,     0,     0,
+       0,     0,     0,     0,     0,     0,     0,     0,     0,   817,
+     414,     0,   820,   417,   418,   419,   420,   421,   422,   423,
+     424,     0,     0,   453,   506,   507,   508,   458,     0,     0,
+       0,     0,   466,   467,   468,   771,     0,     0,     0,     0,
+     475,     0,     0,     0,   480,   481,   482,     0,   305,     0,
+       0,   490,     0,   492,   493,     0,   305,     0,     0,     0,
+     500,     0,   838,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,   784,   785,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,     1,   150,   151,     0,
+       0,     0,     0,     0,     0,   152,     0,   153,   154,   155,
+     156,   157,   158,   159,   160,   161,   162,   163,   164,   165,
      166,   167,   168,   169,   170,   171,   172,   173,   174,   175,
      176,   177,   178,   179,   180,   181,   182,   183,   184,   185,
      186,   187,   188,   189,   190,   191,   192,   193,   194,   195,
      196,   197,   198,   199,   200,   201,   202,   203,   204,   205,
      206,   207,   208,   209,   210,   211,   212,   213,   214,   215,
-     216,   217,   218,   219,   220,   305,   221,   222,   223,   224,
+     216,   217,   218,   219,   220,   829,   221,   222,   223,   224,
      225,   226,   227,   228,   229,   230,     0,   231,   232,   233,
-     234,   235,   236,   237,   238,   239,   240,   241,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,   725,     0,     0,     0,     0,     0,     0,
-       0,     1,   298,   299,   300,   301,   302,   303,     0,     0,
-       0,   275,     0,     0,     0,     0,     0,     0,     0,   563,
+     234,   235,   236,   237,   238,   239,   240,   241,   242,   243,
+     244,   245,   246,   247,   248,   249,   250,   251,   252,   253,
+     254,   255,   256,   257,   258,   259,   260,   261,   262,   263,
+     264,   265,   266,   267,   268,   269,   270,   271,   272,   273,
+     274,   275,   276,   277,   278,   279,   280,   281,   282,   512,
      283,   284,   285,   286,   287,   288,   289,     1,   150,   151,
-       0,     0,   304,     0,     0,     0,   152,     0,   153,   154,
-     575,   576,   157,   158,   159,   160,   161,   162,   163,   164,
-     165,   166,   167,   168,   169,   170,   171,   172,   173,   174,
-     175,   176,   177,   178,   179,   180,   181,   182,   183,   184,
-     185,   186,   187,   188,   189,   190,   191,   192,   193,   194,
-     195,   196,   197,   198,   199,   200,   201,   202,   203,   204,
-     205,   206,   207,   208,   209,   210,   211,   212,   213,   214,
-     215,   216,   217,   218,   219,   220,   305,   221,   222,   223,
-     224,   225,   226,   227,   228,   229,   230,     0,   231,   232,
-     233,   234,   235,   236,   237,   238,   239,   240,   241,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,   735,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-     563,   283,   284,   285,   286,   287,   288,   289,   150,   151,
        0,     0,     0,     0,     0,     0,   152,     0,   153,   154,
      155,   156,   157,   158,   159,   160,   161,   162,   163,   164,
      165,   166,   167,   168,   169,   170,   171,   172,   173,   174,
@@ -1708,575 +1622,323 @@ static const yytype_int16 yytable[] =
      253,   254,   255,   256,   257,   258,   259,   260,   261,   262,
      263,   264,   265,   266,   267,   268,   269,   270,   271,   272,
      273,   274,   275,   276,   277,   278,   279,   280,   281,   282,
-       0,   283,   284,   285,   286,   287,   288,   289,   150,   151,
-       0,     0,     0,     0,     0,     0,   152,     0,   153,   154,
-     575,   576,   157,   158,   159,   160,   161,   162,   163,   164,
-     165,   166,   167,   168,   169,   170,   171,   172,   173,   174,
-     175,   176,   177,   178,   179,   180,   181,   182,   183,   184,
-     185,   186,   187,   188,   189,   190,   191,   192,   193,   194,
-     195,   196,   197,   198,   199,   200,   201,   202,   203,   204,
-     205,   206,   207,   208,   209,   210,   211,   212,   213,   214,
-     215,   216,   217,   218,   219,   220,     0,   221,   222,   223,
-     224,   225,   226,   227,   228,   229,   230,     0,   231,   232,
-     233,   234,   235,   236,   237,   238,   239,   240,   241,     1,
-     298,   299,   300,   301,   302,   303,   636,   298,   299,   300,
-     301,   302,   303,     0,     0,     0,     0,     1,   298,   299,
-     300,   301,   302,   303,     0,     0,     0,     0,     0,     0,
-     304,     0,     0,     0,     0,     0,     0,   304,     0,     0,
-       0,   283,   284,   285,   286,   287,   288,   289,   304,     1,
-     298,   299,   300,   301,   302,   303,   636,   298,   299,   300,
-     301,   302,   303,     1,   298,   299,   300,   301,   302,   303,
-       1,   298,   299,   300,   301,   302,   303,     0,     0,     0,
-     304,     0,     0,     0,     0,     0,     0,   304,     0,     0,
-       0,     0,     0,     0,   304,     0,     0,     0,     0,     0,
-       0,   304,     0,     0,   305,     0,     0,     0,     0,     0,
-       0,   305,   636,   298,   299,   300,   301,   302,   303,     0,
-       0,     0,   305,     0,     1,   298,   299,   300,   301,   302,
-     303,     1,   298,   299,   300,   301,   302,   303,     0,     0,
-       0,     0,   736,   304,     0,     0,     0,     0,     0,   737,
-       0,     0,     0,     0,   305,   304,     0,     0,     0,     0,
-     738,   305,   304,     0,     0,     0,     0,     0,   305,     0,
-       0,     0,     0,     0,     0,   305,   636,   298,   299,   300,
-     301,   302,   303,     1,   298,   299,   300,   301,   302,   303,
-       0,     0,   739,     0,     0,     0,     0,     0,     0,   740,
-       0,     0,     0,     0,     0,     0,   741,   304,     0,     0,
-       0,     0,     0,   742,   304,     0,     0,   305,     1,   298,
-     299,   300,   301,   302,   303,     0,     0,     0,     0,   305,
-       0,     0,     0,     0,     0,     0,   305,   636,   298,   299,
-     300,   301,   302,   303,     0,     0,     0,     0,     0,   304,
-       0,     0,     0,     0,     0,   743,     0,     0,     1,   298,
-     299,   300,   301,   302,   303,     0,     0,   744,   304,     0,
-       0,     0,     0,     0,   745,     0,     0,     0,     0,     0,
-       0,   305,     0,     0,     0,     0,     0,     0,   305,   304,
-       1,   298,   299,   300,   301,   302,   303,   636,   298,   299,
-     300,   301,   302,   303,     1,   298,   299,   300,   301,   302,
-     303,     0,     1,   298,   299,   300,   301,   302,   303,   746,
-       0,   304,     0,   305,     0,     0,   747,     0,   304,     0,
-       0,     0,     0,     0,     0,   304,     0,     0,     0,     0,
-       0,     0,   305,   304,   636,   298,   299,   300,   301,   302,
-     303,     1,   298,   299,   300,   301,   302,   303,     0,     0,
-       0,   748,     0,   305,     0,     1,   298,   299,   300,   301,
-     302,   303,     0,     0,     0,   304,     0,     0,     0,     0,
-     749,     0,   304,   636,   298,   299,   300,   301,   302,   303,
-       0,     0,     0,     0,     0,   305,   304,     0,     0,     0,
-       0,   750,   305,     0,     0,     0,     0,     0,     0,   305,
-       0,     0,     0,     0,   304,     0,     0,   305,     0,   297,
-     298,   299,   300,   301,   302,   303,   316,   298,   299,   300,
-     301,   302,   303,   751,     0,     0,     0,     0,     0,     0,
-     752,     0,     0,     0,     0,     0,     0,   753,     0,   305,
-     304,     0,     0,     0,     0,   754,   305,   304,   297,   298,
-     299,   300,   301,   302,   303,     0,     0,     0,     0,     0,
-     305,   316,   298,   299,   300,   301,   302,   303,   297,   298,
-     299,   300,   301,   302,   303,     0,     0,   755,   305,   304,
-       0,     0,     0,     0,   756,   298,   299,   300,   301,   302,
-     303,     0,   304,     0,     0,     0,     0,     0,   757,   304,
-     297,   298,   299,   300,   301,   302,   303,   297,   298,   299,
-     300,   301,   302,   303,   305,   304,   758,     0,     0,     0,
-       0,   305,     0,   297,   298,   299,   300,   301,   302,   303,
-       0,   304,     0,     0,     0,     0,     0,     0,   304,   297,
-     298,   299,   300,   301,   302,   303,     0,     0,     0,     0,
-       0,     0,   759,   305,   304,     0,     0,     0,     0,   764,
-       0,     0,     0,     0,     0,     0,   305,     0,     0,     0,
-     304,     0,     0,   305,     0,   297,   298,   299,   300,   301,
-     302,   303,   297,   298,   299,   300,   301,   302,   303,   305,
-       0,   766,   297,   298,   299,   300,   301,   302,   303,     0,
-       0,     0,     0,     0,   777,   305,   304,     0,     0,     0,
-       0,   785,   305,   304,   297,   298,   299,   300,   301,   302,
-     303,     0,     0,   304,     0,     0,     0,   507,   305,   316,
-     298,   299,   300,   301,   302,   303,   316,   298,   299,   300,
-     301,   302,   303,   790,   305,   304,     0,     0,     0,     0,
-     792,     0,     0,   316,   298,   299,   300,   301,   302,   303,
-     304,     0,     0,     0,     0,     0,   795,   304,   297,   298,
-     299,   300,   301,   302,   303,     0,     0,     0,     0,     0,
-     305,     0,   799,     0,   304,     0,     0,   305,     0,   297,
-     298,   299,   300,   301,   302,   303,     0,   305,     0,   304,
-     297,   298,   299,   300,   301,   302,   303,   297,   298,   299,
-     300,   301,   302,   303,     0,     0,     0,     0,   815,   305,
-     304,     0,     0,     0,     0,   827,     0,     0,     0,     0,
-       0,   304,     0,     0,   305,   834,     0,     0,   304,     0,
-       0,   305,     0,   297,   298,   299,   300,   301,   302,   303,
-     297,   298,   299,   300,   301,   302,   303,   847,   305,     1,
-     298,   299,   300,   301,   302,   303,     0,     0,     0,     0,
-       0,     0,   854,   305,   304,     0,     0,     0,     0,   856,
-       0,   304,   316,   298,   299,   300,   301,   302,   303,     0,
-     304,     0,     0,     0,   305,     0,   857,     0,   316,   298,
-     299,   300,   301,   302,   303,   305,     0,     0,     0,     0,
-       0,   858,   305,   304,   316,   298,   299,   300,   301,   302,
-     303,   297,   298,   299,   300,   301,   302,   303,     0,   304,
-       0,     0,   860,     0,   316,   298,   299,   300,   301,   302,
-     303,     0,     0,   863,     0,   304,     0,     0,   305,     0,
-     865,     0,   304,     0,     0,   305,     0,   316,   298,   299,
-     300,   301,   302,   303,   305,   304,   297,   298,   299,   300,
-     301,   302,   303,   297,   298,   299,   300,   301,   302,   303,
-       0,     0,     0,     0,     0,     0,   868,   305,   304,     0,
-       0,     0,     0,   870,     0,     0,     0,   304,     0,     0,
-       0,     0,   877,   305,   304,   297,   298,   299,   300,   301,
-     302,   303,   297,   298,   299,   300,   301,   302,   303,   305,
-       0,     0,     0,     0,     0,   888,   305,   316,   298,   299,
-     300,   301,   302,   303,     0,     0,   304,     0,     0,   305,
-       0,   891,     0,   304,   297,   298,   299,   300,   301,   302,
-     303,     0,     0,     0,     0,     0,     0,   894,   304,     0,
-       0,     0,   305,     0,   896,     0,     0,     0,     0,     0,
-       0,   305,     0,     0,     0,   304,     0,   901,   305,     0,
-     297,   298,   299,   300,   301,   302,   303,   316,   298,   299,
-     300,   301,   302,   303,     0,     0,     0,     0,     0,     0,
-     903,     0,   297,   298,   299,   300,   301,   302,   303,   908,
-     305,   304,     0,     0,     0,     0,   911,   305,   304,   297,
-     298,   299,   300,   301,   302,   303,     0,     0,     0,     0,
-       0,     0,   305,   304,   316,   298,   299,   300,   301,   302,
-     303,   316,   298,   299,   300,   301,   302,   303,   913,   305,
-     304,     0,     0,     0,     0,   915,     0,     0,   316,   298,
-     299,   300,   301,   302,   303,   304,     0,     0,     0,     0,
-     919,     0,   304,   316,   298,   299,   300,   301,   302,   303,
-       0,     0,     0,     0,     0,   305,     0,   921,     0,   304,
-       0,     0,   305,     0,   316,   298,   299,   300,   301,   302,
-     303,     0,     0,     0,   304,     0,     0,   305,     0,   297,
-     298,   299,   300,   301,   302,   303,   297,   298,   299,   300,
-     301,   302,   303,   923,   305,   304,     0,     0,     0,     0,
-     925,     0,     0,     0,     0,     0,     0,     0,     0,   305,
-     304,     0,     0,     0,     0,   936,   305,   304,   316,   298,
-     299,   300,   301,   302,   303,   316,   298,   299,   300,   301,
-     302,   303,   950,   305,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,   953,   305,   304,
-       0,     0,     0,     0,   968,     0,   304,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,   569,     0,   305,
-       0,  1004,     0,     0,     0,     0,     0,     0,     0,     0,
-     881,   882,     0,     0,   305,     0,  1007,     0,     0,     0,
-       0,   305,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,  1010,   298,   299,
-     300,   301,   302,   303,   298,   299,   300,   301,   302,   303,
-       0,     0,  1026,   305,     0,     0,     0,     0,     0,  1028,
-     305,     0,   298,   299,   300,   301,   302,   303,   304,     0,
-       0,     0,     0,     0,   304,     0,     0,     0,     0,     0,
+       0,   283,   284,   285,   286,   287,   288,   289,     1,   150,
+     151,     0,     0,     0,     0,     0,     0,   152,     0,   153,
+     154,   529,   530,   157,   158,   159,   160,   161,   162,   163,
+     164,   165,   166,   167,   168,   169,   170,   171,   172,   173,
+     174,   175,   176,   177,   178,   179,   180,   181,   182,   183,
+     184,   185,   186,   187,   188,   189,   190,   191,   192,   193,
+     194,   195,   196,   197,   198,   199,   200,   201,   202,   203,
+     204,   205,   206,   207,   208,   209,   210,   211,   212,   213,
+     214,   215,   216,   217,   218,   219,   220,     0,   221,   222,
+     223,   224,   225,   226,   227,   228,   229,   230,     0,   231,
+     232,   233,   234,   235,   236,   237,   238,   239,   240,   241,
        0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,  1039,   304,     0,     0,     0,     0,     0,  1049,   242,
-     243,   244,   245,   246,   247,   248,   249,   250,   251,   252,
-     253,   254,   255,   256,   257,   258,   259,   260,   261,   262,
-     263,   264,   265,   266,   267,   268,   269,   270,   271,   272,
-     273,   274,   275,   276,   277,   278,   279,   280,   281,   282,
-       0,     0,   305,     0,     0,     0,     0,     0,   305,   298,
-     299,   300,   301,   302,   303,   298,   299,   300,   301,   302,
-     303,     0,     0,     0,     0,     0,   305,   298,   299,   300,
-     301,   302,   303,   298,   299,   300,   301,   302,   303,   304,
-     515,     0,     0,     0,     0,   304,   521,     0,   298,   299,
-     300,   301,   302,   303,     0,     0,     0,   304,     0,     0,
-       0,     0,     0,   304,   523,     0,   298,   299,   300,   301,
-     302,   303,   298,   299,   300,   301,   302,   303,   304,   298,
-     299,   300,   301,   302,   303,   298,   299,   300,   301,   302,
-     303,     0,     0,     0,     0,     0,   304,     0,     0,     0,
-       0,     0,   304,   298,   299,   300,   301,   302,   303,   304,
-       0,     0,     0,   305,     0,   304,     0,     0,     0,   305,
-     298,   299,   300,   301,   302,   303,     0,     0,     0,     0,
-       0,   305,     0,   304,     0,     0,     0,   305,   298,   299,
-     300,   301,   302,   303,   298,   299,   300,   301,   302,   303,
-     304,   525,   305,     0,     0,     0,     0,   534,     0,     0,
-       0,   298,   299,   300,   301,   302,   303,     0,   304,   537,
-     305,     0,     0,     0,   304,   539,   305,     0,     0,     0,
-       0,     0,     0,   305,     0,     0,     0,     0,     0,   305,
-     547,   304,   298,   299,   300,   301,   302,   303,   298,   299,
-     300,   301,   302,   303,     0,     0,     0,   305,   627,     0,
-       0,     0,     0,     0,   784,     0,     0,     0,     0,     0,
-       0,   788,   304,     0,   305,     0,     0,   794,   304,   298,
-     299,   300,   301,   302,   303,     0,     0,     0,     0,     0,
-       0,     0,   305,     0,     0,   804,     0,     0,   305,   298,
-     299,   300,   301,   302,   303,     0,     0,     0,     0,   304,
-       0,     0,   805,     0,     0,   305,     0,     0,   298,   299,
-     300,   301,   302,   303,     0,     0,     0,     0,     0,   304,
-     806,     0,     0,     0,     0,     0,   817,     0,   298,   299,
-     300,   301,   302,   303,     0,     0,   305,     0,   304,     0,
-       0,     0,   305,   824,     0,   298,   299,   300,   301,   302,
-     303,   298,   299,   300,   301,   302,   303,     0,   304,   298,
-     299,   300,   301,   302,   303,     0,     0,     0,     0,     0,
-       0,     0,     0,   305,   825,   304,     0,     0,     0,     0,
-     826,   304,     0,     0,     0,     0,     0,     0,     0,   304,
-       0,     0,     0,   305,     0,     0,     0,     0,     0,     0,
        0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,   836,   305,     0,     0,     0,     0,     0,     0,     0,
        0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,   839,   305,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,     0,     0,   305,
-     840,     0,     0,     0,     0,   305,     0,     0,     0,     0,
-       0,     0,     0,   305,     0,     0,     0,     0,     0,     0,
-     853,     0,     0,     0,     0,     0,     0,     0,     0,     0,
-       0,     0,     0,     0,     0,     0,     0,   874,     0,     0,
-       0,     0,     0,   959,     0,     0,     0,     0,     0,     0,
-       0,  1041
+     272,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,   512,   283,   284,   285,   286,   287,   288,   289,     1,
+     150,   151,     0,     0,     0,     0,     0,     0,   152,     0,
+     153,   154,   529,   530,   157,   158,   159,   160,   161,   162,
+     163,   164,   165,   166,   167,   168,   169,   170,   171,   172,
+     173,   174,   175,   176,   177,   178,   179,   180,   181,   182,
+     183,   184,   185,   186,   187,   188,   189,   190,   191,   192,
+     193,   194,   195,   196,   197,   198,   199,   200,   201,   202,
+     203,   204,   205,   206,   207,   208,   209,   210,   211,   212,
+     213,   214,   215,   216,   217,   218,   219,   220,     0,   221,
+     222,   223,   224,   225,   226,   227,   228,   229,   230,     0,
+     231,   232,   233,   234,   235,   236,   237,   238,   239,   240,
+     241,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,   274,     0,     0,     0,     0,     0,     0,
+       0,     0,   512,   283,   284,   285,   286,   287,   288,   289,
+       1,   150,   151,     0,     0,     0,     0,     0,     0,   152,
+       0,   153,   154,   529,   530,   157,   158,   159,   160,   161,
+     162,   163,   164,   165,   166,   167,   168,   169,   170,   171,
+     172,   173,   174,   175,   176,   177,   178,   179,   180,   181,
+     182,   183,   184,   185,   186,   187,   188,   189,   190,   191,
+     192,   193,   194,   195,   196,   197,   198,   199,   200,   201,
+     202,   203,   204,   205,   206,   207,   208,   209,   210,   211,
+     212,   213,   214,   215,   216,   217,   218,   219,   220,     0,
+     221,   222,   223,   224,   225,   226,   227,   228,   229,   230,
+       0,   231,   232,   233,   234,   235,   236,   237,   238,   239,
+     240,   241,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,   275,     0,     0,     0,     0,
+       0,     0,     0,   512,   283,   284,   285,   286,   287,   288,
+     289,     1,   150,   151,     0,     0,     0,     0,     0,     0,
+     152,     0,   153,   154,   529,   530,   157,   158,   159,   160,
+     161,   162,   163,   164,   165,   166,   167,   168,   169,   170,
+     171,   172,   173,   174,   175,   176,   177,   178,   179,   180,
+     181,   182,   183,   184,   185,   186,   187,   188,   189,   190,
+     191,   192,   193,   194,   195,   196,   197,   198,   199,   200,
+     201,   202,   203,   204,   205,   206,   207,   208,   209,   210,
+     211,   212,   213,   214,   215,   216,   217,   218,   219,   220,
+       0,   221,   222,   223,   224,   225,   226,   227,   228,   229,
+     230,     0,   231,   232,   233,   234,   235,   236,   237,   238,
+     239,   240,   241,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,   512,   283,   284,   285,   286,   287,
+     288,   289,   150,   151,     0,     0,     0,     0,     0,     0,
+     152,     0,   153,   154,   155,   156,   157,   158,   159,   160,
+     161,   162,   163,   164,   165,   166,   167,   168,   169,   170,
+     171,   172,   173,   174,   175,   176,   177,   178,   179,   180,
+     181,   182,   183,   184,   185,   186,   187,   188,   189,   190,
+     191,   192,   193,   194,   195,   196,   197,   198,   199,   200,
+     201,   202,   203,   204,   205,   206,   207,   208,   209,   210,
+     211,   212,   213,   214,   215,   216,   217,   218,   219,   220,
+       0,   221,   222,   223,   224,   225,   226,   227,   228,   229,
+     230,     0,   231,   232,   233,   234,   235,   236,   237,   238,
+     239,   240,   241,   242,   243,   244,   245,   246,   247,   248,
+     249,   250,   251,   252,   253,   254,   255,   256,   257,   258,
+     259,   260,   261,   262,   263,   264,   265,   266,   267,   268,
+     269,   270,   271,   272,   273,   274,   275,   276,   277,   278,
+     279,   280,   281,   282,     0,   283,   284,   285,   286,   287,
+     288,   289,   150,   151,     0,     0,     0,     0,     0,     0,
+     152,     0,   153,   154,   529,   530,   157,   158,   159,   160,
+     161,   162,   163,   164,   165,   166,   167,   168,   169,   170,
+     171,   172,   173,   174,   175,   176,   177,   178,   179,   180,
+     181,   182,   183,   184,   185,   186,   187,   188,   189,   190,
+     191,   192,   193,   194,   195,   196,   197,   198,   199,   200,
+     201,   202,   203,   204,   205,   206,   207,   208,   209,   210,
+     211,   212,   213,   214,   215,   216,   217,   218,   219,   220,
+       0,   221,   222,   223,   224,   225,   226,   227,   228,   229,
+     230,   518,   231,   232,   233,   234,   235,   236,   237,   238,
+     239,   240,   241,     0,   732,   733,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,   283,   284,   285,   286,   287,
+     288,   289,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,   242,   243,   244,   245,   246,   247,   248,
+     249,   250,   251,   252,   253,   254,   255,   256,   257,   258,
+     259,   260,   261,   262,   263,   264,   265,   266,   267,   268,
+     269,   270,   271,   272,   273,   274,   275,   276,   277,   278,
+     279,   280,   281,   282,   365,     0,     0,     0,     0,     0,
+       0,     0,   378,     0,   380,   381,     0,   383,   384,     0,
+     386,   387,   388,   389,   390,   391,     0,   394,   395,   396,
+     397,     0,     0,     0,     0,   402,   403,   404,   405,   406,
+     407,   408,   409,     0,     0,     0,     0,     0,     0,     0,
+       0,     0,     0,     0,     0,     0,   426,   427,   428,   429,
+       0,   679,     0,   444,   681,   682,     0,   683,     0,   685,
+       0,     0,     0,   689,   690,   691,   692,     0,   693,     0,
+     695,   696,     0,   697,     0,     0,     0,     0,   701,     0,
+     703,   704,     0,   705,     0,   707,     0,     0,   710,   711,
+     712,   713,   714,   715,     0,     0,     0,     0,   502,   503,
+     504,   505
 };
 
 static const yytype_int16 yycheck[] =
 {
-       0,     1,   430,   327,   172,     5,     6,   430,   221,   218,
-     170,     3,     3,   372,   373,     3,     4,     5,     6,     7,
-       8,     9,     3,   236,   146,     0,   146,     3,     4,     5,
-       6,     7,     8,     9,   146,   146,     3,     4,     5,     6,
-       7,     8,     9,   146,     3,     3,    34,   475,   146,     3,
-       3,     4,     5,     6,     7,     8,     9,     3,    34,     3,
-       4,     5,     6,     7,     8,     9,     3,    34,     3,     3,
-       3,     3,     3,   146,   242,     3,   244,     3,     3,   146,
-     248,    34,   146,   146,   146,   253,   254,   255,     3,     3,
-      34,     3,     3,   261,     3,     3,   146,   265,   266,   267,
-     146,     3,   146,     3,   272,     3,   274,   275,   146,     3,
-       3,     4,     5,   281,     7,     8,     9,     3,     4,     5,
-     108,     7,     8,     9,     3,   146,     3,   146,   146,     3,
-       3,     3,   108,     3,     3,   146,     3,     3,     3,     3,
-       3,   108,     3,     4,     5,     6,     7,     8,     9,     3,
-     150,   151,   476,   146,   146,   108,     3,     3,   146,     3,
-       3,     3,     3,   146,   108,   146,   166,   167,   168,   169,
-     146,   171,   172,    34,   174,   175,   176,   177,   178,   146,
-     138,     3,   182,     3,   184,   185,   186,   146,   348,     3,
-       3,   191,   146,   146,   194,     3,   146,     3,   146,     3,
-     146,   146,   146,     4,     3,     3,     3,     3,   146,   146,
-     378,   146,   146,   146,   146,   146,   425,     3,   146,   219,
-     146,   146,   222,   223,   224,   225,   226,   227,   228,   229,
-       3,   146,   146,    34,   146,   146,     3,   146,   146,   239,
-     146,     3,   146,   243,   146,   245,   146,   108,   146,     3,
-       3,   251,   146,   146,   146,     3,     3,     3,   471,     3,
-     146,   474,     3,     3,     3,     3,     3,   146,   268,   146,
-     594,   595,   146,   146,   146,     3,   146,   146,   602,   146,
-     146,   146,   146,   146,   146,   146,     3,   146,     3,   146,
-     290,   291,   146,   293,   294,   295,   296,   297,   657,   146,
-     146,   660,   146,   146,   146,   146,   734,   108,   308,     3,
-     146,   734,     3,     3,   314,   146,   316,   317,   318,   319,
-     320,   321,   322,   323,   146,   146,   146,   327,   328,   329,
-     146,   146,   146,   146,     3,     3,     3,   337,   146,   339,
-     146,   341,   146,   146,   344,     3,   346,   146,   146,   146,
-     146,   351,     3,     3,   354,   355,   146,   357,   358,   146,
-     146,   361,   362,   363,     3,   365,   146,   367,   146,   146,
-       3,   371,     3,   146,   374,   146,   376,   377,   378,   146,
-     380,   381,   382,   383,   146,   385,     3,   137,   146,   389,
-     146,     3,   146,   146,     3,   395,   564,   565,   146,   146,
-     146,   146,   146,   146,   146,   146,   146,   146,   146,   146,
-     146,   146,   146,     0,     1,   146,   146,     3,   146,     6,
-       3,     3,   138,   423,     3,     3,   146,   427,   428,   146,
-     430,   146,   432,   433,     3,   435,   436,     3,     3,   439,
-     440,   146,   442,   443,   146,   146,   446,   447,   772,     3,
-     450,   451,   146,   453,   454,   146,   146,   457,   458,   146,
-     460,     3,     3,   146,   146,   465,     3,     3,     3,     4,
-       5,     6,     7,     8,     9,   146,   471,   146,   146,   146,
-     480,    -1,    -1,     3,     3,     3,   486,     3,   146,    -1,
-       3,   491,   492,   493,    -1,   146,   146,   497,   498,    34,
-     500,     3,   502,    -1,     3,     3,     3,   146,     3,   509,
-     510,   511,   512,   146,   514,   146,     3,   517,   518,     3,
-     520,    -1,     3,     3,    -1,     3,     3,     3,   528,   146,
-     530,   531,    -1,   533,   146,     3,   536,   146,    -1,    -1,
-      -1,   541,   542,   543,   544,   545,   546,     3,     4,     5,
-       6,     7,     8,     9,   554,   555,   556,   557,   558,   559,
-     146,    -1,   886,   146,   146,   565,    -1,   146,   146,   569,
-      -1,    -1,    -1,   108,    -1,    -1,     3,   146,    34,     3,
-     146,   146,     3,     3,   171,   172,    -1,   174,   175,     3,
-       3,    -1,   146,     3,   594,   595,    -1,    -1,   185,   186,
-      -1,    -1,     0,     1,   604,   146,   606,     5,     6,   146,
-     146,   146,   612,    -1,    -1,   615,    -1,    -1,   618,     3,
-       4,     5,     6,     7,     8,     9,   146,   146,   146,    -1,
-     146,   631,   219,   146,    -1,   222,   223,   224,   225,   226,
-     227,   228,   229,    -1,   146,    -1,   646,   146,   146,   146,
-      34,   146,   108,    -1,    -1,    -1,   656,   657,   245,   146,
-      -1,    -1,   146,    -1,   664,   146,   146,   667,   146,   146,
-     146,    -1,    -1,   673,   674,   675,     4,   677,   146,    -1,
-       3,     4,     5,     6,     7,     8,     9,    -1,    -1,   689,
-     146,     4,    -1,    -1,    -1,    -1,  1020,     3,     4,     5,
-       6,     7,     8,     9,   291,    -1,    34,   294,    -1,   296,
-     297,    34,     3,     4,     5,     6,     7,     8,     9,   146,
-      -1,    34,   146,    -1,   108,   146,   146,    -1,    34,   316,
-      -1,    -1,   146,   146,   734,    -1,   146,    -1,    -1,    -1,
-      -1,   328,   329,    34,    -1,    -1,    -1,     3,     4,     5,
-       6,     7,     8,     9,    -1,    -1,    -1,    -1,    -1,   346,
-      -1,     3,   146,     5,    -1,     7,     8,     9,   355,    -1,
-      -1,   358,    -1,   171,   172,   362,   174,   175,    34,    -1,
-     108,   781,    -1,    -1,   371,   108,    -1,   185,   186,    -1,
-      -1,   378,    -1,    -1,   381,   108,   383,    -1,    -1,    -1,
-      -1,    -1,   108,     3,     4,     5,     6,     7,     8,     9,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,   108,   146,    -1,
-      -1,   219,    -1,   146,   222,   223,   224,   225,   226,   227,
-     228,   229,    -1,   146,    34,    -1,   423,    -1,   236,    -1,
-     146,   428,    -1,   430,    -1,    -1,   433,   245,    -1,   436,
-      -1,    -1,   108,   440,    -1,   146,   443,     3,     4,     5,
-     447,     7,     8,     9,   451,    -1,    -1,   454,    -1,    -1,
-      -1,   458,    -1,    -1,    -1,    -1,   876,    -1,    -1,   879,
-      -1,    -1,    -1,    -1,    -1,   885,    -1,    -1,    34,    -1,
-     146,    -1,   290,   291,    -1,   293,   294,   295,   296,   297,
-     222,   223,   224,   225,   226,   227,   228,   229,   108,    -1,
-      -1,    -1,    -1,    -1,   914,    -1,    -1,    -1,   316,    -1,
-      -1,    -1,   922,     3,     4,     5,     6,     7,     8,     9,
-     328,   329,    -1,    -1,    -1,     3,     4,     5,     6,     7,
-       8,     9,    -1,    -1,    -1,    -1,   146,    -1,   346,    -1,
-      -1,    -1,    -1,   351,    34,    -1,   354,   355,    -1,   357,
-     358,   359,   108,   361,   362,    -1,    34,   113,    -1,    -1,
-      -1,    -1,    -1,   371,    -1,    -1,    -1,    -1,    -1,    -1,
-     378,    -1,   380,   381,   382,   383,     3,     4,     5,     6,
-       7,     8,     9,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-       3,     4,     5,     6,     7,     8,     9,    -1,    -1,    -1,
-      -1,    -1,    -1,  1013,    -1,    -1,  1016,    34,  1018,  1019,
-      -1,    -1,    -1,    -1,    -1,   423,    -1,    -1,   108,   427,
-     428,    34,   430,    -1,   432,   433,   434,   435,   436,   437,
-     108,   439,   440,   441,   442,   443,   444,  1047,   446,   447,
-     448,    -1,   450,   451,   452,   453,   454,   455,    -1,   457,
-     458,   459,    -1,    -1,    -1,    -1,   146,    -1,    -1,    -1,
-     657,    -1,    -1,   471,    -1,    -1,    -1,   475,   146,    -1,
-      -1,   153,   154,    -1,    -1,    -1,    -1,   674,    -1,    -1,
-      -1,   108,    -1,   491,     3,     4,     5,     6,     7,     8,
-       9,    -1,    -1,    -1,    -1,   108,    -1,    -1,   180,   181,
-      -1,   183,    -1,    -1,    -1,    -1,   188,    -1,     3,     4,
-       5,     6,     7,     8,     9,    34,    -1,    -1,    -1,   146,
-      -1,   203,   204,    -1,    -1,   207,   208,   209,   210,   211,
-     212,    -1,   214,   146,    -1,    -1,    -1,   734,   220,    34,
-       3,     4,     5,     6,     7,     8,     9,    -1,    -1,    -1,
-     232,    -1,   234,   235,    -1,    -1,    -1,   565,    -1,     3,
-       4,     5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,
-      -1,    34,    -1,    -1,    -1,   257,    -1,   259,    -1,     3,
-       4,     5,     6,     7,     8,     9,    -1,    -1,    -1,   108,
-      34,   273,    -1,    -1,    -1,   277,   604,   279,   606,    -1,
-      -1,    -1,   284,    -1,    -1,   287,   288,   289,    -1,    -1,
-      34,    -1,    -1,   108,    -1,     3,     4,     5,     6,     7,
-       8,     9,    -1,   631,    -1,    -1,    -1,   146,     4,     5,
-       6,     7,     8,     9,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,   108,    34,    -1,   656,   657,
-      -1,   146,    -1,    -1,    -1,    -1,    -1,    -1,    34,    -1,
-      -1,    -1,    -1,    -1,   108,   673,   674,    -1,    -1,    -1,
-      -1,    -1,     3,     4,     5,     6,     7,     8,     9,   876,
-      -1,    -1,   879,   146,   108,   152,   153,   154,   155,   156,
-     157,   158,    -1,    -1,    -1,   162,   163,   164,    -1,    -1,
-      -1,    -1,   146,    34,    -1,    -1,    -1,    -1,    -1,    -1,
-     177,   178,   179,   180,   181,   182,   183,   184,    -1,    -1,
-     108,   188,   146,    -1,    -1,   192,   734,   409,    -1,   411,
-     197,    -1,   108,   200,   201,    -1,   203,   204,    -1,   206,
-     207,   208,   209,   210,   211,   212,   213,   214,   215,   216,
-     217,   218,    -1,   220,    -1,    -1,    -1,    -1,   146,    -1,
-      -1,    -1,    -1,    -1,   231,   232,   233,   234,   235,    -1,
-     146,   238,   239,   240,   241,    -1,    -1,   108,    -1,    -1,
-      -1,    -1,    -1,   250,    -1,   252,    -1,    -1,    -1,   256,
-     257,   258,   259,    -1,    -1,   262,   263,   264,    -1,    -1,
-      -1,    -1,   269,   270,    -1,    -1,   273,    -1,    -1,   276,
-     277,   278,   279,   280,    -1,   146,    -1,   284,    -1,    -1,
-     287,   288,   289,    -1,     3,     4,     5,     6,     7,     8,
-       9,     3,     4,     5,     6,     7,     8,     9,    -1,    -1,
-      -1,   308,    -1,    -1,    -1,    -1,    -1,   314,    -1,    -1,
-     317,    -1,   319,    -1,   321,    34,   323,    -1,    -1,    -1,
-     327,    -1,    34,    -1,    -1,    -1,    -1,    -1,   876,    -1,
-     337,   879,   339,    -1,   341,    -1,    -1,   344,    -1,    -1,
-      -1,   348,    -1,    -1,     3,     4,     5,     6,     7,     8,
-       9,    -1,    -1,    -1,    -1,    -1,   363,    -1,    -1,   366,
-      -1,   368,    -1,   370,    -1,   372,    -1,    -1,   375,   376,
-      -1,    -1,   379,    -1,    -1,    34,    -1,   384,    -1,   386,
-      -1,   388,   389,    -1,    -1,    -1,   393,    -1,   395,   108,
-     397,   398,    -1,   400,   401,    -1,   108,   404,    -1,    -1,
-     407,    -1,   409,   410,   411,   412,    -1,    -1,   415,    -1,
-      -1,   418,     3,     4,     5,     6,     7,     8,     9,   426,
-       3,     4,     5,     6,     7,     8,     9,   146,    -1,    -1,
-      -1,    -1,    -1,    -1,   146,     3,     4,     5,     6,     7,
-       8,     9,    -1,    34,    -1,    -1,    -1,    -1,    -1,   108,
-      -1,    34,    -1,   460,    -1,    -1,    -1,   464,     4,     5,
-       6,     7,     8,     9,    -1,  1013,    34,    -1,  1016,   476,
-      -1,   478,    -1,    -1,   481,    -1,    -1,    -1,    -1,   486,
-      -1,    -1,    -1,    -1,    -1,   492,   493,   146,    34,    -1,
-     497,    -1,    -1,   500,    -1,    -1,    -1,     3,     4,     5,
-       6,     7,     8,     9,    -1,    -1,    -1,   514,     3,     4,
-       5,     6,     7,     8,     9,    -1,    -1,   108,    -1,    -1,
-      -1,   528,    -1,    -1,    -1,   108,   533,    -1,    34,     3,
-       4,     5,     6,     7,     8,     9,    -1,   544,    -1,    34,
-     108,    -1,    -1,   550,    -1,   552,   553,   554,    -1,   556,
-      -1,   558,    -1,    -1,    -1,   146,    -1,    -1,    -1,    -1,
-      34,    -1,   108,   146,    -1,    -1,    -1,    -1,   575,   576,
-      -1,    -1,    -1,    -1,   581,    -1,    -1,    -1,   146,   586,
-      -1,    -1,    -1,    -1,   591,    -1,    -1,   594,   595,    -1,
-      -1,    -1,   599,    -1,    -1,   602,    -1,    -1,    -1,    -1,
-     146,    -1,   108,    -1,    -1,   612,    -1,    -1,   615,    -1,
-      -1,   618,    -1,   108,    -1,     3,     4,     5,   625,     7,
-       8,     9,   171,   172,    -1,   174,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,   108,    -1,    -1,    -1,    -1,   646,
-     146,   648,    -1,    -1,    -1,    -1,    34,    -1,    -1,    -1,
-      -1,   146,    -1,    -1,    -1,    -1,    -1,   664,    -1,    -1,
-      -1,     3,     4,     5,     6,     7,     8,     9,    -1,    -1,
-      -1,    -1,   146,   222,   223,   224,   225,   226,   227,   228,
-     229,    -1,   689,     3,     4,     5,     6,     7,     8,     9,
-      -1,    -1,    34,   242,   701,   244,    -1,    -1,    -1,   248,
-      -1,   359,    -1,    -1,   253,   254,   255,    -1,    -1,    -1,
-      -1,    -1,   261,    -1,    34,    -1,   265,   266,   267,    -1,
-     108,    -1,    -1,   272,    -1,   274,   275,    -1,    -1,    -1,
-      -1,    -1,   281,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,   290,    -1,    -1,    -1,    -1,     3,     4,     5,     6,
+       0,     1,   171,   172,   218,     5,     6,   369,   370,   416,
+       4,   416,   170,     3,     4,     5,     6,     7,     8,     9,
+       3,     0,   146,   221,   181,   146,     3,   327,     5,   146,
+       7,     8,     9,   440,   146,   146,   146,     3,   236,   146,
+      34,   146,   146,   146,    34,   146,     3,   146,   146,     3,
+     207,   208,   209,     3,     4,     5,     6,     7,     8,     9,
+       3,     3,   146,   220,     3,     3,     4,     5,     6,     7,
+       8,     9,     3,     3,     3,     4,     5,     6,     7,     8,
+       9,   146,   146,   146,    34,   146,   146,   146,     3,     4,
+       5,     6,     7,     8,     9,   146,    34,   146,   146,   146,
+     257,   146,   259,     3,   146,    34,     3,     4,     5,     6,
+       7,     8,     9,   146,   108,   146,   273,     3,   108,    34,
+     277,   146,   279,     3,     4,     5,     3,     7,     8,     9,
+     146,   146,   146,   146,     3,     4,     5,    34,     7,     8,
+       9,   441,     3,     4,     5,     6,     7,     8,     9,     3,
+     150,   151,   152,   153,   154,     3,   146,     3,   108,     3,
+       4,     5,     6,     7,     8,     9,   166,   167,   168,   169,
+     108,   171,   172,    34,   174,   175,   176,   177,   178,   108,
+     146,     3,   182,   183,   184,   185,   186,   345,   188,   146,
+      34,   191,   146,   108,   194,     3,   146,     3,   412,     3,
+     146,   146,   146,   146,   146,   374,     3,   146,   146,   146,
+       3,   108,   146,     3,   146,   146,   146,   146,   580,   219,
+       3,   583,   222,   223,   224,   225,   226,   227,   228,   229,
+     230,   146,   532,   533,   641,   235,   641,   146,   436,   239,
+     540,   439,   399,   243,   401,   245,   146,   108,     3,   146,
+       3,   251,     3,     4,     5,     6,     7,     8,     9,   146,
+     146,   146,     3,     3,   108,     3,   146,   146,   268,   146,
+       3,     4,     5,     6,     7,     8,     9,   146,   146,   146,
+     146,     3,     3,    34,     3,   146,   146,   287,   288,   289,
+     290,   291,   146,   293,   294,   295,   296,   297,   146,     3,
+     146,    34,   146,     3,     3,   146,     3,     3,   308,   146,
+     146,     4,   146,   146,   314,   146,   316,   146,   146,   146,
+     146,   146,   322,   323,   146,   146,   146,   327,   328,   329,
+       0,     1,   146,   146,   146,     5,     6,   146,   146,   339,
+     146,    34,   146,   343,   513,   514,   146,   146,   348,   146,
+     146,   351,   352,   146,   354,   355,   146,   108,   146,   659,
+     360,   146,   146,   146,   146,   146,   146,   367,   146,   146,
+     146,   146,   146,     3,   374,   108,     3,     4,     5,     6,
        7,     8,     9,     3,     4,     5,     6,     7,     8,     9,
-     767,    -1,    -1,   770,   771,   772,   108,    -1,     3,     4,
-       5,     6,     7,     8,     9,    -1,   434,    34,    -1,   437,
-      -1,    -1,    -1,   441,    34,    -1,   444,    -1,   108,    -1,
-     448,    -1,    -1,    -1,   452,    -1,    -1,   455,    -1,    34,
-      -1,   459,    -1,    -1,   353,    -1,   355,    -1,   357,   358,
-     359,     3,     4,     5,     6,     7,     8,     9,     3,     4,
-       5,     6,     7,     8,     9,    -1,   146,    -1,    -1,   378,
-       4,     5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,
-      -1,    -1,    34,    -1,    -1,    -1,    -1,    -1,    -1,    34,
-      -1,   108,    -1,    -1,   861,    -1,    -1,    -1,   108,   866,
-      34,    -1,    -1,    -1,   871,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,   108,   881,   882,    -1,    -1,   885,   886,
-      -1,    -1,    -1,   432,   433,   434,   435,   436,   437,   146,
-     439,   440,   441,   442,   443,   444,   146,   446,   447,   448,
-      -1,   450,   451,   452,   453,   454,   455,   914,   457,   458,
-     459,   146,    -1,    -1,    -1,   922,   108,    -1,    -1,    -1,
-      -1,    -1,    -1,   108,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,   108,    -1,   485,    -1,    -1,    -1,
-     489,    -1,    -1,    -1,    -1,    -1,   495,    -1,    -1,   956,
-      -1,    -1,    -1,    -1,   146,   504,    -1,   506,    -1,   508,
-      -1,   146,    -1,    -1,    -1,   972,   973,   516,    -1,    -1,
-      -1,    -1,   146,   522,    -1,   524,    -1,   526,    -1,     3,
-       4,     5,     6,     7,     8,     9,   535,   151,    -1,   538,
-      -1,   540,    -1,    -1,    -1,    -1,    -1,    -1,    -1,   548,
-      -1,    -1,   166,   167,   168,   169,   170,    -1,    -1,    -1,
-      34,    -1,   176,  1020,    -1,   564,   565,    -1,    -1,    -1,
-      -1,    -1,  1029,   187,    -1,   189,   190,   191,    -1,   193,
-     194,   195,   196,    -1,   198,   199,    -1,    -1,   202,    -1,
-      -1,   205,    -1,     3,     4,     5,     6,     7,     8,     9,
-       3,     4,     5,     6,     7,     8,     9,    -1,    -1,     3,
-       4,     5,     6,     7,     8,     9,   230,    -1,    -1,    -1,
-      -1,    -1,    -1,   237,    34,    -1,    -1,    -1,    -1,   243,
-      -1,    34,   246,   247,   108,   249,    -1,   251,    -1,    -1,
-      34,    -1,    -1,    -1,    -1,    -1,   260,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,   268,    -1,    -1,   271,     3,     4,
-       5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,   283,
-      -1,   285,   286,    -1,    -1,    -1,   675,    -1,     3,     4,
-       5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,    34,
-       3,     4,     5,     6,     7,     8,     9,    -1,   108,    -1,
-      -1,    -1,    -1,    -1,   318,   108,   320,    -1,   322,    34,
-      -1,    -1,   326,    -1,   108,     4,     5,     6,     7,     8,
-       9,    34,    -1,    -1,   338,    -1,   340,    -1,   342,    -1,
-      -1,    -1,    -1,   732,    -1,   349,   146,    -1,    -1,    -1,
-      -1,    -1,    -1,   146,    -1,    34,    -1,    -1,    -1,    -1,
-     364,   365,   146,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-     374,    -1,    -1,   108,    -1,     3,     4,     5,     6,     7,
-       8,     9,    -1,    -1,    -1,    -1,   390,    -1,    -1,    -1,
-      -1,    -1,    -1,   108,    -1,    -1,    -1,    -1,    -1,   403,
-      -1,    -1,    -1,    -1,    -1,   108,    34,    -1,    -1,    -1,
-      -1,   146,    -1,    -1,     3,     4,     5,     6,     7,     8,
-       9,     3,     4,     5,     6,     7,     8,     9,    -1,   108,
-      -1,   146,    -1,     3,     4,     5,     6,     7,     8,     9,
-      -1,    -1,    -1,   146,    -1,    34,    -1,    -1,    -1,    -1,
-      -1,    -1,    34,     3,     4,     5,     6,     7,     8,     9,
-      -1,   465,    -1,    -1,    34,    -1,    -1,   146,   472,   473,
-      -1,    -1,     3,     4,     5,     6,     7,     8,     9,    -1,
-     108,    -1,    -1,    -1,    34,    -1,    -1,   876,    -1,    -1,
-     879,    -1,     3,     4,     5,     6,     7,     8,     9,    -1,
+     146,   146,   146,   146,   146,   146,     4,   146,     3,     4,
+       5,     6,     7,     8,     9,   146,   146,    34,   146,   146,
+     410,   146,   146,   146,    34,   108,   416,     3,     4,     5,
+       6,     7,     8,     9,   146,   146,    34,   146,   146,    34,
+     146,     3,     4,     5,     6,     7,     8,     9,   738,   146,
+     146,   146,   146,   146,   146,   445,   146,   146,    34,   146,
+     146,   451,   146,   146,   146,   455,   456,   457,   146,   146,
+     460,   461,    34,   463,   146,   465,   146,   146,   146,   469,
+     470,   471,   472,   146,   474,   146,   476,   477,   146,   479,
+     146,   108,   146,   146,   484,   146,   486,   487,   108,   489,
+     146,   491,   146,   146,   494,   495,   496,   497,   498,   499,
+     108,   171,   172,   108,   174,   175,     3,     4,     5,     6,
+       7,     8,     9,   146,   514,   185,   186,   146,   518,   146,
+     146,   146,   108,   823,   146,   525,   146,   146,   146,   146,
+     146,   146,   532,   533,     0,     1,   108,    34,   146,   146,
+       6,   146,   542,   146,   544,   146,   146,   146,   146,   219,
+     146,   551,   222,   223,   224,   225,   226,   227,   228,   229,
+     146,   146,   146,   563,   146,   146,   236,     3,     4,     5,
+       6,     7,     8,     9,   146,   245,   146,   146,   146,   579,
+     580,   146,   146,   583,     4,     5,     6,     7,     8,     9,
+     590,   591,   592,   146,   594,   146,   146,   146,    34,   146,
+     146,   146,     3,     4,     5,     6,     7,     8,     9,   146,
+     356,   108,   436,    -1,    34,    -1,    -1,    -1,    -1,    -1,
+     290,   291,    -1,   293,   294,   295,   296,   297,    -1,    -1,
       -1,    -1,    -1,    34,     3,     4,     5,     6,     7,     8,
-       9,     3,     4,     5,     6,     7,     8,     9,   146,   108,
-      -1,    -1,    -1,    34,    -1,    -1,   108,    -1,     3,     4,
-       5,     6,     7,     8,     9,    34,    -1,    -1,   108,    -1,
-      -1,    -1,    34,     3,     4,     5,     6,     7,     8,     9,
-      -1,   555,    -1,   557,    -1,   559,    -1,   146,   108,    34,
-      -1,    -1,    -1,    -1,   146,    -1,    -1,     3,     4,     5,
-       6,     7,     8,     9,    34,   964,   146,   108,    -1,     3,
-       4,     5,     6,     7,     8,     9,     3,     4,     5,     6,
-       7,     8,     9,    -1,    -1,    -1,   146,   108,    34,     3,
-       4,     5,     6,     7,     8,     9,    -1,    -1,    -1,   108,
-      34,    -1,    -1,   617,    -1,   146,   108,    34,     3,     4,
+       9,   641,    -1,    -1,    -1,    -1,    -1,    -1,    -1,   146,
+      -1,    -1,   322,    -1,    -1,    -1,    -1,    -1,   328,   329,
+      -1,    -1,    -1,    -1,    -1,    34,    -1,    -1,   668,    -1,
+      -1,    -1,   108,   343,    -1,    -1,    -1,    -1,   348,    -1,
+      -1,   351,   352,    -1,   354,   355,   356,    -1,   108,    -1,
+       3,     4,     5,     6,     7,     8,     9,   367,    -1,    -1,
+      -1,    -1,    -1,    -1,   374,   171,   172,   108,   174,   175,
+     146,    -1,     3,     4,     5,     6,     7,     8,     9,   185,
+     186,    34,    -1,    -1,    -1,    -1,   146,   727,    -1,    -1,
+     730,    -1,    -1,    -1,    -1,    -1,    -1,   737,    -1,   108,
+     410,    -1,    -1,    34,    -1,   146,   416,    -1,    -1,    -1,
+     750,    -1,    -1,   219,    -1,   755,   222,   223,   224,   225,
+     226,   227,   228,   229,    -1,    -1,   436,    -1,    -1,    -1,
+     440,    -1,    -1,    -1,    -1,    -1,    -1,   146,    -1,   245,
+      -1,    -1,     3,     4,     5,   455,     7,     8,     9,    -1,
+      -1,    -1,    -1,    -1,    -1,   108,    -1,    -1,     3,     4,
        5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,    -1,
-      34,    -1,    -1,   108,    -1,   146,    -1,    -1,    -1,    -1,
-     644,    -1,    -1,    -1,    -1,    -1,    -1,   146,   108,    34,
-      -1,    -1,    -1,    -1,   146,    -1,    -1,     3,     4,     5,
-       6,     7,     8,     9,     4,     5,     6,     7,     8,     9,
-      -1,   146,   108,    -1,     3,     4,     5,     6,     7,     8,
-       9,    -1,    -1,    -1,   108,    -1,   146,    -1,    34,    -1,
-      -1,   108,    -1,    -1,    34,    -1,     3,     4,     5,     6,
-       7,     8,     9,    -1,   108,    34,   710,    -1,    -1,    -1,
-     146,    -1,    -1,     3,     4,     5,     6,     7,     8,     9,
-      -1,    -1,   146,   108,    -1,    -1,    -1,    34,    -1,   146,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,   146,    -1,    34,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,   146,   108,    -1,    -1,    -1,    -1,    -1,   108,   773,
-     774,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,   108,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-     146,   108,    -1,    -1,    -1,    -1,   146,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,   146,   108,    -1,
-      -1,    -1,     3,     4,     5,    -1,    -1,    -1,    -1,    -1,
-      -1,    12,    -1,    14,    15,    16,    17,    18,    19,    20,
-      21,    22,    23,    24,    25,    26,    27,    28,    29,    30,
-      31,    32,    33,    34,    35,    36,    37,    38,    39,    40,
-      41,    42,    43,    44,    45,    46,    47,    48,    49,    50,
-      51,    52,    53,    54,    55,    56,    57,    58,    59,    60,
-      61,    62,    63,    64,    65,    66,    67,    68,    69,    70,
-      71,    72,    73,    74,    75,    76,    77,    78,    79,    80,
-      81,    -1,    83,    84,    85,    86,    87,    88,    89,    90,
-      91,    92,   916,    94,    95,    96,    97,    98,    99,   100,
-     101,   102,   103,   104,   105,   106,   107,   108,   109,   110,
-     111,   112,   113,   114,   115,   116,   117,   118,   119,   120,
-     121,   122,   123,   124,   125,   126,   127,   128,   129,   130,
-     131,   132,   133,   134,   135,   136,   137,   138,   139,   140,
-     141,   142,   143,   144,   145,   146,   147,   148,   149,   150,
-     151,   152,   153,     3,     4,     5,    -1,    -1,    -1,    -1,
-      -1,    -1,    12,    -1,    14,    15,    16,    17,    18,    19,
-      20,    21,    22,    23,    24,    25,    26,    27,    28,    29,
-      30,    31,    32,    33,    34,    35,    36,    37,    38,    39,
-      40,    41,    42,    43,    44,    45,    46,    47,    48,    49,
-      50,    51,    52,    53,    54,    55,    56,    57,    58,    59,
-      60,    61,    62,    63,    64,    65,    66,    67,    68,    69,
-      70,    71,    72,    73,    74,    75,    76,    77,    78,    79,
-      80,    81,    -1,    83,    84,    85,    86,    87,    88,    89,
-      90,    91,    92,    -1,    94,    95,    96,    97,    98,    99,
-     100,   101,   102,   103,   104,   105,   106,   107,   108,   109,
-     110,   111,   112,   113,   114,   115,   116,   117,   118,   119,
-     120,   121,   122,   123,   124,   125,   126,   127,   128,   129,
-     130,   131,   132,   133,   134,   135,   136,   137,   138,   139,
-     140,   141,   142,   143,   144,   145,    -1,   147,   148,   149,
-     150,   151,   152,   153,     3,     4,     5,    -1,    -1,    -1,
-      -1,    -1,    -1,    12,    -1,    14,    15,    16,    17,    18,
-      19,    20,    21,    22,    23,    24,    25,    26,    27,    28,
-      29,    30,    31,    32,    33,    34,    35,    36,    37,    38,
-      39,    40,    41,    42,    43,    44,    45,    46,    47,    48,
-      49,    50,    51,    52,    53,    54,    55,    56,    57,    58,
-      59,    60,    61,    62,    63,    64,    65,    66,    67,    68,
-      69,    70,    71,    72,    73,    74,    75,    76,    77,    78,
-      79,    80,    81,    -1,    83,    84,    85,    86,    87,    88,
-      89,    90,    91,    92,    -1,    94,    95,    96,    97,    98,
-      99,   100,   101,   102,   103,   104,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,     3,
-       4,     5,     6,     7,     8,     9,   135,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,   146,   147,   148,
-     149,   150,   151,   152,   153,     3,     4,     5,    -1,    -1,
-      34,    -1,    -1,    -1,    12,    -1,    14,    15,    16,    17,
-      18,    19,    20,    21,    22,    23,    24,    25,    26,    27,
-      28,    29,    30,    31,    32,    33,    34,    35,    36,    37,
-      38,    39,    40,    41,    42,    43,    44,    45,    46,    47,
-      48,    49,    50,    51,    52,    53,    54,    55,    56,    57,
-      58,    59,    60,    61,    62,    63,    64,    65,    66,    67,
-      68,    69,    70,    71,    72,    73,    74,    75,    76,    77,
-      78,    79,    80,    81,   108,    83,    84,    85,    86,    87,
-      88,    89,    90,    91,    92,    -1,    94,    95,    96,    97,
-      98,    99,   100,   101,   102,   103,   104,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,   146,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-       3,     4,     5,     6,     7,     8,     9,    -1,    -1,   137,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,   146,   147,
-     148,   149,   150,   151,   152,   153,     3,     4,     5,    -1,
-      -1,    34,    -1,    -1,    -1,    12,    -1,    14,    15,    16,
+      -1,    -1,    -1,    34,    -1,    -1,   816,   108,    -1,   819,
+      -1,   821,   822,    -1,    -1,   291,    -1,    -1,   294,    34,
+     296,   297,    -1,   146,    -1,     3,     4,     5,     6,     7,
+       8,     9,    -1,   843,   514,    -1,    -1,    -1,     3,     4,
+       5,     6,     7,     8,     9,   146,   322,    -1,    -1,    -1,
+      -1,    -1,   328,   329,    -1,    -1,    34,    -1,    -1,    -1,
+      -1,    -1,   542,    -1,   544,    -1,    -1,   343,    -1,    34,
+      -1,    -1,    -1,    -1,    -1,    -1,   352,   108,    -1,   355,
+      -1,    -1,   113,   563,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,   367,    -1,   108,    -1,    -1,    -1,    -1,   374,   579,
+     580,    -1,    -1,   583,    -1,    -1,    -1,    -1,    -1,    -1,
+     590,   591,    -1,   155,   156,   157,   158,    -1,    -1,    -1,
+     162,   163,   164,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+     108,   146,    -1,    -1,   410,    -1,    -1,    -1,   180,   181,
+     416,    -1,   184,   108,     3,     4,     5,     6,     7,     8,
+       9,     3,     4,     5,     6,     7,     8,     9,    -1,   201,
+      -1,   641,    -1,    -1,   206,   207,   208,   209,   146,    -1,
+      -1,    -1,    -1,    -1,    -1,    34,   218,    -1,   220,    -1,
+      -1,   146,    34,    -1,    -1,    -1,    -1,     3,     4,     5,
+       6,     7,     8,     9,    -1,    -1,    -1,   239,   240,   241,
+      -1,     3,     4,     5,     6,     7,     8,     9,   250,    -1,
+     252,    -1,    -1,    -1,   256,   257,   258,   259,    34,    -1,
+     262,   263,   264,    -1,    -1,    -1,    -1,   269,   270,    -1,
+      -1,   273,    34,    -1,   276,   277,   278,   279,   280,    -1,
+       3,     4,     5,     6,     7,     8,     9,   727,    -1,   108,
+     730,    -1,    -1,    -1,    -1,    -1,   108,     3,     4,     5,
+       6,     7,     8,     9,    -1,    -1,   308,    -1,    -1,    -1,
+      -1,    34,   314,    -1,   316,     4,     5,     6,     7,     8,
+       9,   323,    -1,    -1,    -1,   327,    -1,   146,    34,    -1,
+      -1,    -1,   108,    -1,   146,    -1,    -1,   339,    -1,    -1,
+      -1,    -1,    -1,   345,   580,    34,   108,   583,     4,     5,
+       6,     7,     8,     9,    -1,   591,    -1,    -1,   360,    -1,
+      -1,    -1,   364,    -1,   366,    -1,    -1,   369,    -1,    -1,
+     146,    -1,    -1,   375,    -1,    -1,   816,    -1,    34,   819,
+      -1,    -1,    -1,    -1,   146,   108,    -1,     3,     4,     5,
+       6,     7,     8,     9,    -1,    -1,    -1,   399,   400,   401,
+      -1,    -1,   108,    -1,    -1,   641,    -1,    -1,    -1,    -1,
+      -1,   413,    -1,    -1,    -1,    -1,    -1,    -1,    34,   108,
+       3,     4,     5,   146,     7,     8,     9,    -1,     3,     4,
+       5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,   441,
+     146,   443,    -1,    -1,   446,    -1,    -1,    -1,    -1,   451,
+      -1,    34,   108,    -1,   456,   457,    -1,   146,   460,    34,
+      -1,   463,    -1,   171,   172,    -1,   174,   175,    -1,    -1,
+      -1,    -1,   474,    -1,    -1,    -1,    -1,   185,   186,    -1,
+      -1,    -1,   484,    -1,    -1,    -1,    -1,   489,    -1,    -1,
+     146,   727,   108,    -1,   730,   497,    -1,    -1,     3,     4,
+       5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,    -1,
+      -1,   219,    -1,    -1,   222,   223,   224,   225,   226,   227,
+     228,   229,    -1,   525,    -1,   108,    -1,   529,   530,    34,
+     532,   533,    -1,   108,   242,   537,   244,    -1,   540,    -1,
+     248,    -1,    -1,    -1,    -1,   253,   254,   255,    -1,   551,
+      -1,    -1,    -1,   261,    -1,   557,    -1,   265,   266,   267,
+      -1,    -1,    -1,    -1,   272,    -1,   274,   275,    -1,    -1,
+      -1,   146,    -1,   281,   150,   151,   152,   153,   154,    -1,
+      -1,    -1,   290,   585,    -1,    -1,    -1,    -1,    -1,    -1,
+     166,   167,   168,   169,   170,    -1,    -1,    -1,    -1,    -1,
+     176,   177,   178,   108,    -1,    -1,   182,   183,    -1,    -1,
+     612,    -1,   188,    -1,    -1,   191,    -1,    -1,   194,     3,
+       4,     5,     6,     7,     8,     9,    -1,    -1,    -1,   631,
+      -1,    -1,     3,     4,     5,     6,     7,     8,     9,    -1,
+      -1,   146,   350,    -1,   352,    -1,   354,   355,   356,    -1,
+      34,    -1,    -1,    -1,   230,   657,   658,   659,    -1,   235,
+      -1,   237,    -1,    34,    -1,    -1,   374,   243,    -1,    -1,
+     246,   247,    -1,   249,    -1,   251,     3,     4,     5,     6,
+       7,     8,     9,    -1,   260,     3,     4,     5,     6,     7,
+       8,     9,   268,    -1,    -1,   271,     3,     4,     5,     6,
+       7,     8,     9,    -1,    -1,    -1,    -1,    34,    -1,    -1,
+      -1,   287,   288,   289,    -1,    -1,    34,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,   108,    -1,    -1,    34,    -1,    -1,
+     732,   733,    -1,    -1,    -1,   737,   738,   108,    -1,    -1,
+      -1,   317,   450,    -1,    -1,    -1,    -1,    -1,   750,    -1,
+     326,    -1,    -1,   755,     3,     4,     5,     6,     7,     8,
+       9,    -1,   146,    -1,   340,    -1,    -1,    -1,    -1,   771,
+     346,    -1,    -1,    -1,    -1,   146,    -1,    -1,    -1,    -1,
+      -1,   108,   784,   785,    -1,    34,    -1,    -1,    -1,    -1,
+     108,    -1,    -1,    -1,   370,     4,     5,     6,     7,     8,
+       9,   108,    -1,    -1,    -1,   513,   514,     3,     4,     5,
+       6,     7,     8,     9,    -1,    -1,    -1,   393,    -1,   146,
+      -1,   823,    -1,    -1,    -1,    34,    -1,   829,   146,     3,
+       4,     5,     6,     7,     8,     9,   412,    -1,    34,   146,
+       3,     4,     5,     6,     7,     8,     9,     3,     4,     5,
+       6,     7,     8,     9,    -1,    -1,    -1,    -1,    -1,   108,
+      34,   437,   438,     3,     4,     5,     6,     7,     8,     9,
+      -1,    34,    -1,    -1,    -1,    -1,    -1,    -1,    34,    -1,
+      -1,    -1,    -1,    -1,   592,    -1,     3,     4,     5,     6,
+       7,     8,     9,    -1,    34,    -1,    -1,   146,    -1,   108,
+     153,   154,     3,     4,     5,     6,     7,     8,     9,    -1,
+      -1,    -1,   108,   166,   167,   168,   169,    34,    -1,    -1,
+      -1,    -1,    -1,   176,   177,   178,    -1,    -1,    -1,   182,
+     183,   639,    -1,    34,   108,   188,    -1,   146,   191,    -1,
+      -1,   194,    -1,    -1,    -1,   108,    -1,    -1,    -1,    -1,
+     146,    -1,   108,     3,     4,     5,     6,     7,     8,     9,
+      -1,    -1,     4,     5,     6,     7,     8,     9,   108,    -1,
+      -1,    -1,   146,    -1,   550,    -1,   175,   230,    -1,    -1,
+      -1,    -1,   235,   146,    34,    -1,   185,   186,    -1,    -1,
+     146,   108,    34,    -1,    -1,    -1,   572,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,   146,   108,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,   727,
+     219,    -1,   730,   222,   223,   224,   225,   226,   227,   228,
+     229,    -1,    -1,   244,   287,   288,   289,   248,    -1,    -1,
+      -1,    -1,   253,   254,   255,   621,    -1,    -1,    -1,    -1,
+     261,    -1,    -1,    -1,   265,   266,   267,    -1,   108,    -1,
+      -1,   272,    -1,   274,   275,    -1,   108,    -1,    -1,    -1,
+     281,    -1,   780,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,   660,   661,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,     3,     4,     5,    -1,
+      -1,    -1,    -1,    -1,    -1,    12,    -1,    14,    15,    16,
       17,    18,    19,    20,    21,    22,    23,    24,    25,    26,
       27,    28,    29,    30,    31,    32,    33,    34,    35,    36,
       37,    38,    39,    40,    41,    42,    43,    44,    45,    46,
       47,    48,    49,    50,    51,    52,    53,    54,    55,    56,
       57,    58,    59,    60,    61,    62,    63,    64,    65,    66,
       67,    68,    69,    70,    71,    72,    73,    74,    75,    76,
-      77,    78,    79,    80,    81,   108,    83,    84,    85,    86,
+      77,    78,    79,    80,    81,   751,    83,    84,    85,    86,
       87,    88,    89,    90,    91,    92,    -1,    94,    95,    96,
-      97,    98,    99,   100,   101,   102,   103,   104,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,   146,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,     3,     4,     5,     6,     7,     8,     9,    -1,    -1,
-      -1,   138,    -1,    -1,    -1,    -1,    -1,    -1,    -1,   146,
+      97,    98,    99,   100,   101,   102,   103,   104,   105,   106,
+     107,   108,   109,   110,   111,   112,   113,   114,   115,   116,
+     117,   118,   119,   120,   121,   122,   123,   124,   125,   126,
+     127,   128,   129,   130,   131,   132,   133,   134,   135,   136,
+     137,   138,   139,   140,   141,   142,   143,   144,   145,   146,
      147,   148,   149,   150,   151,   152,   153,     3,     4,     5,
-      -1,    -1,    34,    -1,    -1,    -1,    12,    -1,    14,    15,
-      16,    17,    18,    19,    20,    21,    22,    23,    24,    25,
-      26,    27,    28,    29,    30,    31,    32,    33,    34,    35,
-      36,    37,    38,    39,    40,    41,    42,    43,    44,    45,
-      46,    47,    48,    49,    50,    51,    52,    53,    54,    55,
-      56,    57,    58,    59,    60,    61,    62,    63,    64,    65,
-      66,    67,    68,    69,    70,    71,    72,    73,    74,    75,
-      76,    77,    78,    79,    80,    81,   108,    83,    84,    85,
-      86,    87,    88,    89,    90,    91,    92,    -1,    94,    95,
-      96,    97,    98,    99,   100,   101,   102,   103,   104,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,   146,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-     146,   147,   148,   149,   150,   151,   152,   153,     4,     5,
       -1,    -1,    -1,    -1,    -1,    -1,    12,    -1,    14,    15,
       16,    17,    18,    19,    20,    21,    22,    23,    24,    25,
       26,    27,    28,    29,    30,    31,    32,    33,    34,    35,
@@ -2291,220 +1953,138 @@ static const yytype_int16 yycheck[] =
      116,   117,   118,   119,   120,   121,   122,   123,   124,   125,
      126,   127,   128,   129,   130,   131,   132,   133,   134,   135,
      136,   137,   138,   139,   140,   141,   142,   143,   144,   145,
-      -1,   147,   148,   149,   150,   151,   152,   153,     4,     5,
-      -1,    -1,    -1,    -1,    -1,    -1,    12,    -1,    14,    15,
-      16,    17,    18,    19,    20,    21,    22,    23,    24,    25,
-      26,    27,    28,    29,    30,    31,    32,    33,    34,    35,
-      36,    37,    38,    39,    40,    41,    42,    43,    44,    45,
-      46,    47,    48,    49,    50,    51,    52,    53,    54,    55,
-      56,    57,    58,    59,    60,    61,    62,    63,    64,    65,
-      66,    67,    68,    69,    70,    71,    72,    73,    74,    75,
-      76,    77,    78,    79,    80,    81,    -1,    83,    84,    85,
-      86,    87,    88,    89,    90,    91,    92,    -1,    94,    95,
-      96,    97,    98,    99,   100,   101,   102,   103,   104,     3,
-       4,     5,     6,     7,     8,     9,     3,     4,     5,     6,
-       7,     8,     9,    -1,    -1,    -1,    -1,     3,     4,     5,
-       6,     7,     8,     9,    -1,    -1,    -1,    -1,    -1,    -1,
-      34,    -1,    -1,    -1,    -1,    -1,    -1,    34,    -1,    -1,
-      -1,   147,   148,   149,   150,   151,   152,   153,    34,     3,
-       4,     5,     6,     7,     8,     9,     3,     4,     5,     6,
-       7,     8,     9,     3,     4,     5,     6,     7,     8,     9,
-       3,     4,     5,     6,     7,     8,     9,    -1,    -1,    -1,
-      34,    -1,    -1,    -1,    -1,    -1,    -1,    34,    -1,    -1,
-      -1,    -1,    -1,    -1,    34,    -1,    -1,    -1,    -1,    -1,
-      -1,    34,    -1,    -1,   108,    -1,    -1,    -1,    -1,    -1,
-      -1,   108,     3,     4,     5,     6,     7,     8,     9,    -1,
-      -1,    -1,   108,    -1,     3,     4,     5,     6,     7,     8,
-       9,     3,     4,     5,     6,     7,     8,     9,    -1,    -1,
-      -1,    -1,   146,    34,    -1,    -1,    -1,    -1,    -1,   146,
-      -1,    -1,    -1,    -1,   108,    34,    -1,    -1,    -1,    -1,
-     146,   108,    34,    -1,    -1,    -1,    -1,    -1,   108,    -1,
-      -1,    -1,    -1,    -1,    -1,   108,     3,     4,     5,     6,
-       7,     8,     9,     3,     4,     5,     6,     7,     8,     9,
-      -1,    -1,   146,    -1,    -1,    -1,    -1,    -1,    -1,   146,
-      -1,    -1,    -1,    -1,    -1,    -1,   146,    34,    -1,    -1,
-      -1,    -1,    -1,   146,    34,    -1,    -1,   108,     3,     4,
-       5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,   108,
-      -1,    -1,    -1,    -1,    -1,    -1,   108,     3,     4,     5,
-       6,     7,     8,     9,    -1,    -1,    -1,    -1,    -1,    34,
-      -1,    -1,    -1,    -1,    -1,   146,    -1,    -1,     3,     4,
-       5,     6,     7,     8,     9,    -1,    -1,   146,    34,    -1,
-      -1,    -1,    -1,    -1,   146,    -1,    -1,    -1,    -1,    -1,
-      -1,   108,    -1,    -1,    -1,    -1,    -1,    -1,   108,    34,
-       3,     4,     5,     6,     7,     8,     9,     3,     4,     5,
-       6,     7,     8,     9,     3,     4,     5,     6,     7,     8,
-       9,    -1,     3,     4,     5,     6,     7,     8,     9,   146,
-      -1,    34,    -1,   108,    -1,    -1,   146,    -1,    34,    -1,
-      -1,    -1,    -1,    -1,    -1,    34,    -1,    -1,    -1,    -1,
-      -1,    -1,   108,    34,     3,     4,     5,     6,     7,     8,
-       9,     3,     4,     5,     6,     7,     8,     9,    -1,    -1,
-      -1,   146,    -1,   108,    -1,     3,     4,     5,     6,     7,
-       8,     9,    -1,    -1,    -1,    34,    -1,    -1,    -1,    -1,
-     146,    -1,    34,     3,     4,     5,     6,     7,     8,     9,
-      -1,    -1,    -1,    -1,    -1,   108,    34,    -1,    -1,    -1,
-      -1,   146,   108,    -1,    -1,    -1,    -1,    -1,    -1,   108,
-      -1,    -1,    -1,    -1,    34,    -1,    -1,   108,    -1,     3,
-       4,     5,     6,     7,     8,     9,     3,     4,     5,     6,
-       7,     8,     9,   146,    -1,    -1,    -1,    -1,    -1,    -1,
-     146,    -1,    -1,    -1,    -1,    -1,    -1,   146,    -1,   108,
-      34,    -1,    -1,    -1,    -1,   146,   108,    34,     3,     4,
-       5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,    -1,
-     108,     3,     4,     5,     6,     7,     8,     9,     3,     4,
-       5,     6,     7,     8,     9,    -1,    -1,   146,   108,    34,
-      -1,    -1,    -1,    -1,   146,     4,     5,     6,     7,     8,
-       9,    -1,    34,    -1,    -1,    -1,    -1,    -1,   146,    34,
-       3,     4,     5,     6,     7,     8,     9,     3,     4,     5,
-       6,     7,     8,     9,   108,    34,   146,    -1,    -1,    -1,
-      -1,   108,    -1,     3,     4,     5,     6,     7,     8,     9,
-      -1,    34,    -1,    -1,    -1,    -1,    -1,    -1,    34,     3,
-       4,     5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,
-      -1,    -1,   146,   108,    34,    -1,    -1,    -1,    -1,   146,
-      -1,    -1,    -1,    -1,    -1,    -1,   108,    -1,    -1,    -1,
-      34,    -1,    -1,   108,    -1,     3,     4,     5,     6,     7,
-       8,     9,     3,     4,     5,     6,     7,     8,     9,   108,
-      -1,   146,     3,     4,     5,     6,     7,     8,     9,    -1,
-      -1,    -1,    -1,    -1,   146,   108,    34,    -1,    -1,    -1,
-      -1,   146,   108,    34,     3,     4,     5,     6,     7,     8,
-       9,    -1,    -1,    34,    -1,    -1,    -1,   146,   108,     3,
-       4,     5,     6,     7,     8,     9,     3,     4,     5,     6,
-       7,     8,     9,   146,   108,    34,    -1,    -1,    -1,    -1,
-     146,    -1,    -1,     3,     4,     5,     6,     7,     8,     9,
-      34,    -1,    -1,    -1,    -1,    -1,   146,    34,     3,     4,
-       5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,    -1,
-     108,    -1,   146,    -1,    34,    -1,    -1,   108,    -1,     3,
-       4,     5,     6,     7,     8,     9,    -1,   108,    -1,    34,
-       3,     4,     5,     6,     7,     8,     9,     3,     4,     5,
-       6,     7,     8,     9,    -1,    -1,    -1,    -1,   146,   108,
-      34,    -1,    -1,    -1,    -1,   146,    -1,    -1,    -1,    -1,
-      -1,    34,    -1,    -1,   108,   146,    -1,    -1,    34,    -1,
-      -1,   108,    -1,     3,     4,     5,     6,     7,     8,     9,
-       3,     4,     5,     6,     7,     8,     9,   146,   108,     3,
-       4,     5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,
-      -1,    -1,   146,   108,    34,    -1,    -1,    -1,    -1,   146,
-      -1,    34,     3,     4,     5,     6,     7,     8,     9,    -1,
-      34,    -1,    -1,    -1,   108,    -1,   146,    -1,     3,     4,
-       5,     6,     7,     8,     9,   108,    -1,    -1,    -1,    -1,
-      -1,   146,   108,    34,     3,     4,     5,     6,     7,     8,
-       9,     3,     4,     5,     6,     7,     8,     9,    -1,    34,
-      -1,    -1,   146,    -1,     3,     4,     5,     6,     7,     8,
-       9,    -1,    -1,   146,    -1,    34,    -1,    -1,   108,    -1,
-     146,    -1,    34,    -1,    -1,   108,    -1,     3,     4,     5,
-       6,     7,     8,     9,   108,    34,     3,     4,     5,     6,
-       7,     8,     9,     3,     4,     5,     6,     7,     8,     9,
-      -1,    -1,    -1,    -1,    -1,    -1,   146,   108,    34,    -1,
-      -1,    -1,    -1,   146,    -1,    -1,    -1,    34,    -1,    -1,
-      -1,    -1,   146,   108,    34,     3,     4,     5,     6,     7,
-       8,     9,     3,     4,     5,     6,     7,     8,     9,   108,
-      -1,    -1,    -1,    -1,    -1,   146,   108,     3,     4,     5,
-       6,     7,     8,     9,    -1,    -1,    34,    -1,    -1,   108,
-      -1,   146,    -1,    34,     3,     4,     5,     6,     7,     8,
-       9,    -1,    -1,    -1,    -1,    -1,    -1,   146,    34,    -1,
-      -1,    -1,   108,    -1,   146,    -1,    -1,    -1,    -1,    -1,
-      -1,   108,    -1,    -1,    -1,    34,    -1,   146,   108,    -1,
-       3,     4,     5,     6,     7,     8,     9,     3,     4,     5,
-       6,     7,     8,     9,    -1,    -1,    -1,    -1,    -1,    -1,
-     146,    -1,     3,     4,     5,     6,     7,     8,     9,   146,
-     108,    34,    -1,    -1,    -1,    -1,   146,   108,    34,     3,
-       4,     5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,
-      -1,    -1,   108,    34,     3,     4,     5,     6,     7,     8,
-       9,     3,     4,     5,     6,     7,     8,     9,   146,   108,
-      34,    -1,    -1,    -1,    -1,   146,    -1,    -1,     3,     4,
-       5,     6,     7,     8,     9,    34,    -1,    -1,    -1,    -1,
-     146,    -1,    34,     3,     4,     5,     6,     7,     8,     9,
-      -1,    -1,    -1,    -1,    -1,   108,    -1,   146,    -1,    34,
-      -1,    -1,   108,    -1,     3,     4,     5,     6,     7,     8,
-       9,    -1,    -1,    -1,    34,    -1,    -1,   108,    -1,     3,
-       4,     5,     6,     7,     8,     9,     3,     4,     5,     6,
-       7,     8,     9,   146,   108,    34,    -1,    -1,    -1,    -1,
-     146,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,   108,
-      34,    -1,    -1,    -1,    -1,   146,   108,    34,     3,     4,
-       5,     6,     7,     8,     9,     3,     4,     5,     6,     7,
-       8,     9,   146,   108,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,   146,   108,    34,
-      -1,    -1,    -1,    -1,   146,    -1,    34,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,     3,    -1,   108,
-      -1,   146,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      16,    17,    -1,    -1,   108,    -1,   146,    -1,    -1,    -1,
-      -1,   108,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,   146,     4,     5,
-       6,     7,     8,     9,     4,     5,     6,     7,     8,     9,
-      -1,    -1,   146,   108,    -1,    -1,    -1,    -1,    -1,   146,
-     108,    -1,     4,     5,     6,     7,     8,     9,    34,    -1,
-      -1,    -1,    -1,    -1,    34,    -1,    -1,    -1,    -1,    -1,
+      -1,   147,   148,   149,   150,   151,   152,   153,     3,     4,
+       5,    -1,    -1,    -1,    -1,    -1,    -1,    12,    -1,    14,
+      15,    16,    17,    18,    19,    20,    21,    22,    23,    24,
+      25,    26,    27,    28,    29,    30,    31,    32,    33,    34,
+      35,    36,    37,    38,    39,    40,    41,    42,    43,    44,
+      45,    46,    47,    48,    49,    50,    51,    52,    53,    54,
+      55,    56,    57,    58,    59,    60,    61,    62,    63,    64,
+      65,    66,    67,    68,    69,    70,    71,    72,    73,    74,
+      75,    76,    77,    78,    79,    80,    81,    -1,    83,    84,
+      85,    86,    87,    88,    89,    90,    91,    92,    -1,    94,
+      95,    96,    97,    98,    99,   100,   101,   102,   103,   104,
       -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,   146,    34,    -1,    -1,    -1,    -1,    -1,   146,   105,
-     106,   107,   108,   109,   110,   111,   112,   113,   114,   115,
-     116,   117,   118,   119,   120,   121,   122,   123,   124,   125,
-     126,   127,   128,   129,   130,   131,   132,   133,   134,   135,
-     136,   137,   138,   139,   140,   141,   142,   143,   144,   145,
-      -1,    -1,   108,    -1,    -1,    -1,    -1,    -1,   108,     4,
-       5,     6,     7,     8,     9,     4,     5,     6,     7,     8,
-       9,    -1,    -1,    -1,    -1,    -1,   108,     4,     5,     6,
-       7,     8,     9,     4,     5,     6,     7,     8,     9,    34,
-     146,    -1,    -1,    -1,    -1,    34,   146,    -1,     4,     5,
-       6,     7,     8,     9,    -1,    -1,    -1,    34,    -1,    -1,
-      -1,    -1,    -1,    34,   146,    -1,     4,     5,     6,     7,
-       8,     9,     4,     5,     6,     7,     8,     9,    34,     4,
-       5,     6,     7,     8,     9,     4,     5,     6,     7,     8,
-       9,    -1,    -1,    -1,    -1,    -1,    34,    -1,    -1,    -1,
-      -1,    -1,    34,     4,     5,     6,     7,     8,     9,    34,
-      -1,    -1,    -1,   108,    -1,    34,    -1,    -1,    -1,   108,
-       4,     5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,
-      -1,   108,    -1,    34,    -1,    -1,    -1,   108,     4,     5,
-       6,     7,     8,     9,     4,     5,     6,     7,     8,     9,
-      34,   146,   108,    -1,    -1,    -1,    -1,   146,    -1,    -1,
-      -1,     4,     5,     6,     7,     8,     9,    -1,    34,   146,
-     108,    -1,    -1,    -1,    34,   146,   108,    -1,    -1,    -1,
-      -1,    -1,    -1,   108,    -1,    -1,    -1,    -1,    -1,   108,
-     146,    34,     4,     5,     6,     7,     8,     9,     4,     5,
-       6,     7,     8,     9,    -1,    -1,    -1,   108,   146,    -1,
-      -1,    -1,    -1,    -1,   146,    -1,    -1,    -1,    -1,    -1,
-      -1,   146,    34,    -1,   108,    -1,    -1,   146,    34,     4,
-       5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,   108,    -1,    -1,   146,    -1,    -1,   108,     4,
-       5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,    34,
-      -1,    -1,   146,    -1,    -1,   108,    -1,    -1,     4,     5,
-       6,     7,     8,     9,    -1,    -1,    -1,    -1,    -1,    34,
-     146,    -1,    -1,    -1,    -1,    -1,   146,    -1,     4,     5,
-       6,     7,     8,     9,    -1,    -1,   108,    -1,    34,    -1,
-      -1,    -1,   108,   146,    -1,     4,     5,     6,     7,     8,
-       9,     4,     5,     6,     7,     8,     9,    -1,    34,     4,
-       5,     6,     7,     8,     9,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,   108,   146,    34,    -1,    -1,    -1,    -1,
-     146,    34,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    34,
-      -1,    -1,    -1,   108,    -1,    -1,    -1,    -1,    -1,    -1,
       -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,   146,   108,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
       -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,   146,   108,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,   108,
-     146,    -1,    -1,    -1,    -1,   108,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,   108,    -1,    -1,    -1,    -1,    -1,    -1,
-     146,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,    -1,    -1,    -1,    -1,    -1,    -1,   146,    -1,    -1,
-      -1,    -1,    -1,   146,    -1,    -1,    -1,    -1,    -1,    -1,
-      -1,   146
+     135,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,   146,   147,   148,   149,   150,   151,   152,   153,     3,
+       4,     5,    -1,    -1,    -1,    -1,    -1,    -1,    12,    -1,
+      14,    15,    16,    17,    18,    19,    20,    21,    22,    23,
+      24,    25,    26,    27,    28,    29,    30,    31,    32,    33,
+      34,    35,    36,    37,    38,    39,    40,    41,    42,    43,
+      44,    45,    46,    47,    48,    49,    50,    51,    52,    53,
+      54,    55,    56,    57,    58,    59,    60,    61,    62,    63,
+      64,    65,    66,    67,    68,    69,    70,    71,    72,    73,
+      74,    75,    76,    77,    78,    79,    80,    81,    -1,    83,
+      84,    85,    86,    87,    88,    89,    90,    91,    92,    -1,
+      94,    95,    96,    97,    98,    99,   100,   101,   102,   103,
+     104,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,   137,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,   146,   147,   148,   149,   150,   151,   152,   153,
+       3,     4,     5,    -1,    -1,    -1,    -1,    -1,    -1,    12,
+      -1,    14,    15,    16,    17,    18,    19,    20,    21,    22,
+      23,    24,    25,    26,    27,    28,    29,    30,    31,    32,
+      33,    34,    35,    36,    37,    38,    39,    40,    41,    42,
+      43,    44,    45,    46,    47,    48,    49,    50,    51,    52,
+      53,    54,    55,    56,    57,    58,    59,    60,    61,    62,
+      63,    64,    65,    66,    67,    68,    69,    70,    71,    72,
+      73,    74,    75,    76,    77,    78,    79,    80,    81,    -1,
+      83,    84,    85,    86,    87,    88,    89,    90,    91,    92,
+      -1,    94,    95,    96,    97,    98,    99,   100,   101,   102,
+     103,   104,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,   138,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,   146,   147,   148,   149,   150,   151,   152,
+     153,     3,     4,     5,    -1,    -1,    -1,    -1,    -1,    -1,
+      12,    -1,    14,    15,    16,    17,    18,    19,    20,    21,
+      22,    23,    24,    25,    26,    27,    28,    29,    30,    31,
+      32,    33,    34,    35,    36,    37,    38,    39,    40,    41,
+      42,    43,    44,    45,    46,    47,    48,    49,    50,    51,
+      52,    53,    54,    55,    56,    57,    58,    59,    60,    61,
+      62,    63,    64,    65,    66,    67,    68,    69,    70,    71,
+      72,    73,    74,    75,    76,    77,    78,    79,    80,    81,
+      -1,    83,    84,    85,    86,    87,    88,    89,    90,    91,
+      92,    -1,    94,    95,    96,    97,    98,    99,   100,   101,
+     102,   103,   104,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,   146,   147,   148,   149,   150,   151,
+     152,   153,     4,     5,    -1,    -1,    -1,    -1,    -1,    -1,
+      12,    -1,    14,    15,    16,    17,    18,    19,    20,    21,
+      22,    23,    24,    25,    26,    27,    28,    29,    30,    31,
+      32,    33,    34,    35,    36,    37,    38,    39,    40,    41,
+      42,    43,    44,    45,    46,    47,    48,    49,    50,    51,
+      52,    53,    54,    55,    56,    57,    58,    59,    60,    61,
+      62,    63,    64,    65,    66,    67,    68,    69,    70,    71,
+      72,    73,    74,    75,    76,    77,    78,    79,    80,    81,
+      -1,    83,    84,    85,    86,    87,    88,    89,    90,    91,
+      92,    -1,    94,    95,    96,    97,    98,    99,   100,   101,
+     102,   103,   104,   105,   106,   107,   108,   109,   110,   111,
+     112,   113,   114,   115,   116,   117,   118,   119,   120,   121,
+     122,   123,   124,   125,   126,   127,   128,   129,   130,   131,
+     132,   133,   134,   135,   136,   137,   138,   139,   140,   141,
+     142,   143,   144,   145,    -1,   147,   148,   149,   150,   151,
+     152,   153,     4,     5,    -1,    -1,    -1,    -1,    -1,    -1,
+      12,    -1,    14,    15,    16,    17,    18,    19,    20,    21,
+      22,    23,    24,    25,    26,    27,    28,    29,    30,    31,
+      32,    33,    34,    35,    36,    37,    38,    39,    40,    41,
+      42,    43,    44,    45,    46,    47,    48,    49,    50,    51,
+      52,    53,    54,    55,    56,    57,    58,    59,    60,    61,
+      62,    63,    64,    65,    66,    67,    68,    69,    70,    71,
+      72,    73,    74,    75,    76,    77,    78,    79,    80,    81,
+      -1,    83,    84,    85,    86,    87,    88,    89,    90,    91,
+      92,     3,    94,    95,    96,    97,    98,    99,   100,   101,
+     102,   103,   104,    -1,    16,    17,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,   147,   148,   149,   150,   151,
+     152,   153,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,   105,   106,   107,   108,   109,   110,   111,
+     112,   113,   114,   115,   116,   117,   118,   119,   120,   121,
+     122,   123,   124,   125,   126,   127,   128,   129,   130,   131,
+     132,   133,   134,   135,   136,   137,   138,   139,   140,   141,
+     142,   143,   144,   145,   179,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,   187,    -1,   189,   190,    -1,   192,   193,    -1,
+     195,   196,   197,   198,   199,   200,    -1,   202,   203,   204,
+     205,    -1,    -1,    -1,    -1,   210,   211,   212,   213,   214,
+     215,   216,   217,    -1,    -1,    -1,    -1,    -1,    -1,    -1,
+      -1,    -1,    -1,    -1,    -1,    -1,   231,   232,   233,   234,
+      -1,   457,    -1,   238,   460,   461,    -1,   463,    -1,   465,
+      -1,    -1,    -1,   469,   470,   471,   472,    -1,   474,    -1,
+     476,   477,    -1,   479,    -1,    -1,    -1,    -1,   484,    -1,
+     486,   487,    -1,   489,    -1,   491,    -1,    -1,   494,   495,
+     496,   497,   498,   499,    -1,    -1,    -1,    -1,   283,   284,
+     285,   286
 };
 
   /* YYSTOS[STATE-NUM] -- The (internal number of the) accessing
      symbol of state STATE-NUM.  */
 static const yytype_int16 yystos[] =
 {
-       0,     3,   155,   156,   161,   162,   163,   177,   178,   179,
-     180,   181,   182,   183,   184,   185,   186,   187,   188,   189,
-     190,   191,   192,   193,   194,   195,   196,   197,   198,   199,
-     200,   201,   202,   203,   204,   205,   206,   207,   208,   209,
-     210,   211,   212,   213,   214,   215,   216,   217,   218,   219,
-     220,   221,   222,   223,   224,   225,   226,   227,   228,   229,
-     230,   231,   232,   233,   234,   235,   236,   237,   238,   239,
-     240,   241,   242,   243,   244,   245,   246,   247,   248,   249,
-     250,   251,   252,   253,   254,   255,   256,   257,   258,   259,
-     260,   261,   262,   263,   264,   265,   266,   267,   268,   269,
-     270,   271,   272,   274,   275,   276,   277,   278,   279,   280,
-     281,   282,   283,   284,   285,   286,   287,   288,   289,   290,
-     291,   292,   293,   294,   295,   296,   297,   298,   299,   300,
-     301,   302,   303,   304,   305,   306,   307,   308,   309,   310,
-     311,   312,   313,   314,   315,   316,   317,   318,   319,   320,
+       0,     3,   155,   156,   161,   162,   163,   182,   183,   184,
+     185,   186,   187,   188,   189,   190,   191,   192,   193,   194,
+     195,   196,   197,   198,   199,   200,   201,   202,   203,   204,
+     205,   206,   207,   208,   209,   210,   211,   212,   213,   214,
+     215,   216,   217,   218,   219,   220,   221,   222,   223,   224,
+     225,   226,   227,   228,   229,   230,   231,   232,   233,   234,
+     235,   236,   237,   238,   239,   240,   241,   242,   243,   244,
+     245,   246,   247,   248,   249,   250,   251,   252,   253,   254,
+     255,   256,   257,   258,   259,   260,   261,   262,   263,   264,
+     265,   266,   267,   268,   269,   270,   271,   272,   273,   274,
+     275,   276,   277,   279,   280,   281,   282,   283,   284,   285,
+     286,   287,   288,   289,   290,   291,   292,   293,   294,   295,
+     296,   297,   298,   299,   300,   301,   302,   303,   304,   305,
+     306,   307,   308,   309,   310,   311,   312,   313,   314,   315,
+     316,   317,   318,   319,   320,   321,   322,   323,   324,   325,
        4,     5,    12,    14,    15,    16,    17,    18,    19,    20,
       21,    22,    23,    24,    25,    26,    27,    28,    29,    30,
       31,    32,    33,    34,    35,    36,    37,    38,    39,    40,
@@ -2521,81 +2101,60 @@ static const yytype_int16 yystos[] =
      143,   144,   145,   147,   148,   149,   150,   151,   152,   153,
      162,   163,     0,   162,   163,   162,   163,     3,     4,     5,
        6,     7,     8,     9,    34,   108,   146,   157,   160,   161,
-     163,   167,   172,   146,   160,   163,     3,   157,   159,   157,
-     159,   157,   159,   157,   174,   175,   176,   157,   157,   157,
-     146,   146,   146,   157,   157,   157,   146,   160,   163,   160,
-     163,   160,   163,   146,   160,   163,     3,   146,   160,   310,
-     146,   162,   167,   168,   162,   168,   146,   162,   163,   164,
-     167,   162,   163,   160,   163,   157,   163,   157,   163,   157,
-     157,   159,   157,   159,   157,   163,   157,   159,   157,   163,
-     162,   163,   162,   163,   160,   159,   160,   146,   160,   160,
-     163,   157,   146,   160,   146,   160,   163,   160,   160,   157,
-     160,   160,   157,   157,   160,   159,   159,   160,   157,   159,
-     159,   159,   157,   159,   159,   157,   159,   157,   157,   159,
-     157,   157,   157,     3,   146,   157,   312,   162,   163,   159,
-     172,   146,   162,   163,   164,   162,   163,   164,   146,   162,
-     163,   164,   162,   163,   164,   146,   162,   163,   164,   146,
-     162,   163,   164,   162,   163,   164,   146,   162,   163,   164,
-     160,   157,   159,   157,   159,   159,     3,     5,     7,     8,
-       9,   113,   161,   169,   170,   171,   172,   273,   160,   157,
-     157,   163,   157,   157,   146,   168,   160,   163,   146,   168,
-     146,   162,   160,   160,   146,   168,   146,   160,   157,   146,
-     160,   163,   157,   146,   168,   146,   168,   146,   168,   157,
-     159,   157,   159,   146,   160,   146,   168,   157,   157,   146,
-     157,   146,   168,   146,   168,   146,   168,   146,   160,   163,
-     157,   157,   146,   160,   146,   168,   159,   146,   168,   146,
-     168,   157,   159,   157,   157,   159,   157,   146,   168,   146,
-     160,   159,   160,   160,   157,   159,   157,   159,   157,   159,
-     146,   167,   146,   146,   158,   162,   146,   157,   163,     3,
-     146,   163,   146,   163,   146,    16,    17,   146,   157,   163,
-     146,   160,   163,   146,   163,   146,   160,   163,   146,   163,
-     146,   160,   163,   157,   163,   165,   146,   146,   146,   160,
-     163,   165,   166,   146,   162,   146,   162,   146,   146,   146,
-     146,   163,   160,   146,   163,   160,   146,   163,   160,   146,
-     163,   146,   146,   310,   146,   160,   146,   146,   167,   146,
-     146,   162,   146,   167,   146,   167,     3,   146,   161,   167,
-     177,   146,   146,   146,   163,   146,   160,   146,   160,   163,
-     157,   146,   163,   157,   146,   146,   162,     3,   146,   313,
-       3,   146,   313,   146,   160,   163,   146,   157,   146,   163,
-     146,   163,   146,   162,   163,   168,   146,   157,   146,   146,
-     146,   146,   146,   146,   163,   146,   146,   146,   163,   160,
-     146,   146,   146,   163,   146,   146,   146,   146,   146,   146,
-     146,   160,   146,   146,   146,   146,   146,   159,   146,   157,
-     159,   146,   146,   146,   146,   146,   146,   146,   146,   146,
-     146,   146,     3,   146,   312,   146,   157,   146,   146,   146,
-       4,   146,   156,   169,   173,   146,   146,   146,   146,   146,
+     163,   172,   177,   146,   160,   163,   160,   163,   165,   166,
+     166,   166,     3,   157,   179,   180,   181,   157,   157,   157,
+     146,   146,   146,   157,   157,   157,   146,   166,   166,   160,
+     163,   166,   166,     3,   146,   160,   315,   146,   162,   172,
+     173,   162,   173,   146,   162,   163,   164,   167,   172,   167,
+     160,   166,   166,   166,   160,   165,   157,   159,   146,   157,
+     159,   166,   166,   146,   157,   163,   167,   167,   165,   166,
+     165,   165,   166,   165,   165,   166,   165,   165,   165,   165,
+     165,   165,   146,   157,   165,   165,   165,   165,   157,   159,
+     159,   159,   165,   165,   165,   165,   165,   165,   165,   165,
+       3,   146,   157,   317,   167,   159,   177,   167,   167,   167,
+     167,   167,   167,   167,   167,   166,   165,   165,   165,   165,
+     166,     3,     5,     7,     8,     9,   113,   161,   174,   175,
+     176,   177,   278,   160,   165,   157,   163,   157,   157,   168,
+     173,   160,   163,   168,   146,   162,   160,   160,   168,   146,
+     160,   157,   146,   160,   163,   157,   168,   168,   168,   157,
+     159,   157,   159,   146,   160,   168,   157,   157,   146,   157,
+     168,   168,   168,   146,   160,   163,   157,   157,   146,   160,
+     168,   159,   168,   168,   157,   159,   157,   157,   159,   157,
+     168,   146,   165,   165,   165,   165,   166,   166,   166,   146,
+     172,   146,   146,   158,   162,   146,   157,   163,     3,   146,
+     163,   146,   163,   146,   163,   160,   146,   146,   146,    16,
+      17,   157,   163,   170,   146,   146,   146,   160,   163,   170,
+     171,   146,   162,   146,   162,   146,   146,   146,   146,   146,
+     163,   160,   146,   146,   146,   315,   146,   160,   146,   146,
+     172,   146,   146,   162,   172,   172,     3,   161,   172,   182,
+     146,   146,   163,   146,   146,   146,   146,   157,   146,   162,
+       3,   146,   318,     3,   146,   160,   318,   146,   146,   146,
+     162,   163,   173,   146,   157,   146,   146,   146,   146,   146,
+     146,   146,   146,   146,   146,   146,   146,   146,   146,   146,
+     146,   146,   160,   146,   146,   146,   146,   146,   159,   146,
+     157,   159,   146,   146,   146,   146,   146,   146,   146,   146,
+     146,   160,   317,   146,   157,   146,   146,     4,   146,   156,
+     174,   178,   146,   146,   146,   146,   146,   146,   146,   146,
+     146,   146,   146,   146,   146,   146,   278,   160,   160,   177,
+     161,   174,   170,   146,   146,   146,   146,   163,   157,   146,
+     146,   146,   146,   163,   146,   146,   146,   163,   169,   169,
+     146,   169,   169,   169,   146,   169,   146,   146,   146,   169,
+     169,   169,   169,   169,   146,   169,   169,   169,   146,   146,
+     146,   169,   146,   169,   169,   169,   146,   169,   146,   146,
+     169,   169,   169,   169,   169,   169,   146,   146,   146,   146,
+     146,   146,   146,   146,   146,   146,   172,   173,   146,   172,
+     173,   146,    16,    17,   163,   146,   163,   157,   157,   146,
+     163,   170,   163,   170,   146,   146,   146,   170,   146,   146,
+     160,   163,   146,   146,   146,   160,   146,   318,   146,   318,
+     146,   146,   146,   146,   146,   163,   146,   163,   146,   146,
+     146,   160,   146,   146,   146,   146,   172,   146,     4,   146,
+     156,   174,   146,   170,   160,   160,   146,   146,   163,   146,
      146,   146,   146,   146,   146,   146,   146,   146,   146,   146,
      146,   146,   146,   146,   146,   146,   146,   146,   146,   146,
-     163,   146,   146,   146,   146,   157,   146,   160,   163,   273,
-     160,   160,   172,   161,   169,   165,   146,   146,   146,   146,
-     163,   157,   146,   146,   146,   146,   163,   146,   146,   146,
-     146,   163,   146,   163,   146,   146,   163,   146,   163,   146,
-     163,   146,   146,   163,   146,   146,   146,   146,   163,   146,
-     163,   146,   163,   146,   163,   146,   163,   146,   146,   163,
-     146,   163,   146,   163,   146,   146,   146,   146,   163,   146,
-     146,   163,   146,   163,   146,   163,   146,   146,   163,   146,
-     146,   146,   163,   146,   163,   146,   163,   146,   163,   146,
-     163,   146,   163,   146,   146,   146,   146,   146,   146,   163,
-     146,   160,   163,   146,   163,   146,   160,   163,   146,   163,
-     146,   160,   163,   146,   146,   167,   168,   146,   167,   168,
-     146,    16,    17,   163,   146,   157,   157,   146,   146,   146,
-     146,   146,   146,   146,   146,   146,   146,   163,   165,   163,
-     165,   146,   146,   146,   165,   146,   146,   146,   146,   163,
-     146,   146,   163,   146,   160,   146,   163,   146,   146,   146,
-     146,   146,   160,   146,   163,   146,   146,   146,   146,   146,
-     146,   313,   146,     3,   313,   146,   146,   163,   146,   146,
-     163,   146,   146,   146,   146,   163,   146,   163,   146,   146,
-     146,   163,   146,   146,   146,   146,   160,   146,   146,   146,
-     167,   146,     4,   146,   156,   169,   146,   146,   146,   146,
-     146,   165,   160,   160,   146,   146,   163,   146,   146,   146,
-     146,   146,   146,   146,   146,   146,   146,   146,   146,   146,
-     146,   146,   146,   146,   146,   146,   146,   146,   146,   146,
-     146,   146,   146,   146,   146,   146,   146,   146,   146,   146,
-     146,   146,   146,   162,   167,   146,   162,   167,   157,   157,
-     163,   146,   146,   146,   146,   146,   146,   163,   146,   160,
-     163,   146,   146,   146,   146,   146,   146,   146,   146,   146,
-     146,   146,   167,   146,   146,   146,   146,   163,   146,   146,
-     146,   146,   146,   146
+     146,   146,   146,   146,   146,   146,   162,   172,   146,   162,
+     172,   157,   157,   163,   146,   146,   146,   146,   163,   160,
+     163,   146,   146,   146,   146,   146,   146,   146,   172,   146,
+     146,   146,   146,   163,   146,   146,   146,   146,   146,   146
 };
 
   /* YYR1[YYN] -- Symbol number of symbol that rule YYN derives.  */
@@ -2604,59 +2163,48 @@ static const yytype_int16 yyr1[] =
        0,   154,   155,   156,   157,   157,   157,   157,   157,   157,
      157,   157,   157,   158,   158,   159,   160,   160,   161,   162,
      162,   162,   162,   162,   162,   163,   163,   163,   164,   164,
-     164,   164,   164,   164,   165,   166,   166,   167,   167,   167,
-     167,   167,   167,   168,   168,   169,   169,   169,   169,   170,
-     170,   170,   170,   171,   171,   172,   172,   172,   173,   173,
-     174,   175,   176,   177,   177,   177,   177,   177,   177,   177,
-     177,   177,   177,   177,   177,   177,   177,   177,   177,   177,
-     177,   177,   177,   177,   177,   177,   177,   177,   177,   177,
-     177,   177,   177,   177,   177,   177,   177,   177,   177,   177,
-     177,   177,   177,   177,   177,   178,   178,   178,   178,   178,
-     178,   178,   178,   178,   178,   178,   178,   178,   178,   178,
-     178,   178,   178,   178,   178,   178,   178,   178,   178,   178,
-     178,   178,   178,   178,   178,   178,   178,   178,   178,   178,
-     178,   178,   178,   178,   178,   178,   178,   178,   178,   178,
-     178,   178,   178,   178,   178,   178,   178,   178,   178,   178,
-     178,   178,   178,   178,   178,   178,   178,   178,   178,   178,
-     178,   178,   178,   178,   178,   178,   178,   178,   178,   178,
-     178,   178,   178,   178,   178,   178,   178,   178,   178,   178,
-     178,   178,   178,   178,   178,   178,   178,   178,   178,   178,
-     178,   178,   178,   178,   179,   180,   181,   182,   183,   183,
-     183,   183,   183,   184,   184,   184,   184,   184,   185,   185,
-     185,   185,   185,   186,   186,   186,   186,   186,   187,   187,
-     187,   187,   187,   188,   188,   188,   188,   188,   189,   189,
-     189,   189,   189,   189,   190,   191,   191,   192,   192,   193,
-     194,   195,   196,   197,   198,   199,   200,   200,   200,   200,
-     201,   201,   201,   201,   202,   202,   202,   202,   202,   202,
-     202,   203,   203,   203,   203,   204,   204,   204,   204,   204,
-     205,   205,   205,   206,   207,   207,   207,   208,   208,   208,
-     209,   209,   210,   210,   210,   210,   210,   210,   211,   211,
-     211,   211,   212,   212,   212,   213,   214,   214,   215,   215,
-     215,   215,   215,   215,   216,   216,   216,   216,   216,   216,
-     216,   217,   217,   217,   217,   218,   218,   218,   218,   218,
-     218,   218,   219,   219,   220,   220,   221,   222,   222,   223,
-     224,   224,   225,   225,   225,   225,   226,   227,   227,   228,
-     228,   228,   228,   229,   230,   231,   232,   233,   234,   235,
-     236,   237,   238,   239,   240,   241,   242,   242,   243,   244,
-     244,   245,   246,   246,   247,   248,   248,   249,   250,   251,
-     252,   252,   252,   252,   252,   253,   253,   254,   255,   255,
-     255,   255,   255,   255,   255,   255,   256,   256,   256,   256,
-     257,   257,   257,   257,   258,   258,   258,   259,   259,   259,
-     259,   260,   260,   260,   261,   261,   261,   261,   262,   262,
-     262,   262,   263,   263,   263,   264,   264,   264,   264,   265,
-     265,   266,   266,   266,   266,   267,   268,   269,   270,   270,
-     271,   271,   271,   272,   272,   273,   273,   273,   273,   273,
-     273,   273,   273,   273,   274,   275,   276,   276,   276,   276,
-     277,   278,   279,   279,   280,   280,   280,   281,   281,   282,
-     282,   283,   283,   284,   284,   285,   285,   286,   286,   286,
-     287,   287,   288,   288,   288,   288,   289,   289,   290,   290,
-     291,   291,   291,   292,   292,   293,   293,   294,   294,   295,
-     295,   296,   296,   297,   297,   298,   298,   298,   299,   299,
-     300,   300,   301,   301,   302,   302,   302,   303,   303,   304,
-     304,   305,   305,   306,   306,   306,   306,   307,   307,   308,
-     308,   309,   309,   309,   310,   310,   311,   311,   312,   312,
-     313,   313,   314,   314,   315,   315,   316,   316,   317,   317,
-     317,   317,   318,   318,   319,   319,   320
+     164,   164,   164,   164,   165,   165,   166,   166,   166,   166,
+     166,   167,   167,   167,   167,   168,   168,   169,   169,   170,
+     171,   171,   172,   172,   172,   172,   172,   172,   173,   173,
+     174,   174,   174,   174,   175,   175,   175,   175,   176,   176,
+     177,   177,   177,   178,   178,   179,   180,   181,   182,   182,
+     182,   182,   182,   182,   182,   182,   182,   182,   182,   182,
+     182,   182,   182,   182,   182,   182,   182,   182,   182,   182,
+     182,   182,   182,   182,   182,   182,   182,   182,   182,   182,
+     182,   182,   182,   182,   182,   182,   182,   182,   182,   182,
+     183,   183,   183,   183,   183,   183,   183,   183,   183,   183,
+     183,   183,   183,   183,   183,   183,   183,   183,   183,   183,
+     183,   183,   183,   183,   183,   183,   183,   183,   183,   183,
+     183,   183,   183,   183,   183,   183,   183,   183,   183,   183,
+     183,   183,   183,   183,   183,   183,   183,   183,   183,   183,
+     183,   183,   183,   183,   183,   183,   183,   183,   183,   183,
+     183,   183,   183,   183,   183,   183,   183,   183,   183,   183,
+     183,   183,   183,   183,   183,   183,   183,   183,   183,   183,
+     183,   183,   183,   183,   183,   183,   183,   183,   183,   183,
+     183,   183,   183,   183,   183,   183,   183,   183,   183,   184,
+     185,   186,   187,   188,   189,   190,   191,   192,   193,   194,
+     194,   194,   194,   194,   194,   195,   196,   196,   197,   197,
+     198,   199,   200,   201,   202,   203,   204,   205,   206,   207,
+     207,   207,   207,   208,   209,   209,   209,   209,   209,   210,
+     210,   210,   211,   212,   212,   212,   213,   214,   215,   215,
+     216,   217,   218,   219,   219,   220,   220,   220,   220,   220,
+     220,   220,   220,   221,   222,   223,   223,   223,   223,   223,
+     223,   223,   223,   223,   224,   225,   226,   227,   228,   229,
+     230,   231,   232,   233,   234,   235,   236,   237,   238,   239,
+     240,   240,   240,   241,   242,   243,   244,   245,   246,   247,
+     247,   248,   249,   250,   251,   252,   253,   254,   255,   256,
+     257,   257,   257,   257,   257,   257,   258,   259,   260,   260,
+     260,   260,   260,   260,   260,   260,   261,   261,   261,   261,
+     262,   263,   264,   265,   266,   267,   268,   269,   270,   271,
+     271,   271,   271,   272,   273,   274,   275,   276,   277,   277,
+     278,   278,   278,   278,   278,   278,   278,   278,   278,   279,
+     280,   281,   281,   281,   281,   282,   283,   284,   285,   285,
+     285,   286,   287,   287,   288,   289,   290,   291,   291,   292,
+     293,   293,   293,   294,   295,   296,   296,   296,   297,   298,
+     299,   300,   301,   302,   303,   303,   304,   305,   306,   307,
+     307,   308,   309,   310,   311,   311,   311,   312,   313,   314,
+     314,   315,   316,   317,   318,   319,   320,   321,   322,   322,
+     323,   324,   325
 };
 
   /* YYR2[YYN] -- Number of symbols on the right hand side of rule YYN.  */
@@ -2665,10 +2213,11 @@ static const yytype_int8 yyr2[] =
        0,     2,     1,     1,     1,     1,     3,     4,     2,     3,
        4,     5,     5,     3,     3,     2,     2,     1,     1,     2,
        2,     2,     1,     3,     4,     2,     1,     3,     2,     2,
-       1,     2,     2,     2,     1,     1,     2,     1,     1,     1,
-       1,     1,     1,     2,     1,     1,     1,     1,     1,     3,
-       2,     2,     1,     3,     2,     1,     1,     1,     2,     1,
-       1,     2,     3,     1,     1,     1,     1,     1,     1,     1,
+       1,     2,     2,     2,     0,     1,     1,     1,     2,     2,
+       3,     0,     1,     1,     1,     0,     1,     0,     1,     1,
+       1,     2,     1,     1,     1,     1,     1,     1,     2,     1,
+       1,     1,     1,     1,     3,     2,     2,     1,     3,     2,
+       1,     1,     1,     2,     1,     1,     2,     3,     1,     1,
        1,     1,     1,     1,     1,     1,     1,     1,     1,     1,
        1,     1,     1,     1,     1,     1,     1,     1,     1,     1,
        1,     1,     1,     1,     1,     1,     1,     1,     1,     1,
@@ -2682,42 +2231,30 @@ static const yytype_int8 yyr2[] =
        1,     1,     1,     1,     1,     1,     1,     1,     1,     1,
        1,     1,     1,     1,     1,     1,     1,     1,     1,     1,
        1,     1,     1,     1,     1,     1,     1,     1,     1,     1,
-       1,     1,     1,     1,     4,     4,     4,     4,     5,     4,
-       4,     5,     5,     5,     4,     4,     5,     5,     5,     4,
-       4,     5,     5,     5,     4,     4,     5,     5,     5,     4,
-       4,     5,     5,     5,     4,     4,     5,     5,     5,     4,
-       4,     6,     6,     4,     5,     5,     4,     5,     4,     3,
-       3,     3,     4,     4,     4,     3,     5,     5,     6,     4,
-       5,     5,     6,     4,     5,     6,     7,     7,     5,     6,
-       4,     4,     3,     5,     4,     5,     5,     4,     4,     3,
-       4,     3,     4,     3,     5,     4,     4,     4,     4,     4,
-       4,     4,     5,     5,     6,     4,     4,     7,     4,     5,
-       5,     5,     4,     5,     5,     4,     5,     4,     5,     7,
-       4,     5,     7,     4,     5,     5,     6,     4,     4,     5,
-       6,     5,     4,     5,     4,     5,     6,     5,     6,     4,
-       4,     5,     4,     4,     4,     4,     4,     5,     4,     4,
-       4,     3,     5,     5,     6,     4,     4,     4,     3,     4,
-       3,     5,     4,     4,     4,     4,     4,     4,     4,     5,
-       4,     4,     4,     4,     4,     5,     4,     5,     6,     4,
+       1,     1,     1,     1,     1,     1,     1,     1,     1,     4,
+       4,     4,     4,     4,     4,     4,     4,     4,     4,     5,
+       4,     4,     6,     6,     4,     5,     5,     4,     5,     4,
+       3,     3,     3,     4,     4,     4,     3,     4,     4,     4,
+       6,     7,     7,     4,     5,     5,     4,     4,     3,     4,
+       3,     4,     3,     5,     4,     4,     4,     4,     4,     7,
+       4,     4,     4,     5,     4,     5,     7,     4,     5,     7,
+       4,     3,     5,     4,     4,     5,     6,     5,     6,     4,
+       4,     5,     3,     5,     4,     4,     4,     4,     4,     4,
        4,     4,     4,     4,     4,     4,     4,     4,     4,     4,
-       3,     4,     5,     5,     4,     4,     4,     4,     6,     7,
+       5,     3,     4,     4,     4,     4,     4,     4,     5,     4,
+       5,     6,     4,     4,     4,     4,     4,     4,     4,     4,
+       3,     4,     5,     5,     4,     5,     4,     4,     6,     7,
        6,     5,     5,     6,     5,     4,     4,     3,     5,     4,
-       3,     4,     4,     4,     4,     4,     4,     3,     4,     4,
-       4,     4,     4,     4,     3,     4,     4,     4,     3,     4,
-       4,     4,     4,     4,     4,     3,     4,     4,     4,     4,
-       5,     4,     3,     5,     4,     4,     4,     4,     4,     5,
-       4,     5,     5,     4,     5,     1,     1,     2,     1,     2,
-       2,     3,     2,     3,     4,     4,     4,     5,     5,     6,
-       4,     4,     3,     4,     4,     5,     4,     3,     4,     4,
-       3,     4,     5,     4,     5,     3,     4,     4,     5,     3,
-       4,     5,     4,     5,     3,     4,     4,     5,     3,     4,
-       5,     6,     5,     3,     4,     3,     4,     4,     5,     4,
-       5,     4,     5,     4,     5,     4,     5,     3,     3,     4,
-       4,     5,     4,     5,     3,     4,     5,     3,     4,     3,
-       4,     3,     4,     4,     5,     3,     4,     4,     5,     4,
-       5,     4,     5,     3,     3,     4,     4,     5,     3,     4,
-       3,     4,     4,     5,     4,     5,     4,     5,     4,     5,
-       4,     5,     4,     5,     3,     4,     3
+       4,     4,     4,     4,     4,     4,     4,     4,     4,     4,
+       3,     5,     4,     4,     4,     4,     4,     4,     4,     5,
+       1,     1,     2,     1,     2,     2,     3,     2,     3,     4,
+       4,     4,     5,     5,     6,     4,     4,     4,     4,     5,
+       4,     4,     4,     3,     5,     5,     4,     5,     3,     5,
+       5,     3,     4,     5,     4,     5,     6,     5,     4,     4,
+       5,     5,     5,     5,     5,     3,     4,     5,     5,     3,
+       5,     4,     4,     4,     5,     3,     4,     5,     5,     5,
+       3,     4,     5,     4,     4,     5,     5,     5,     5,     5,
+       5,     4,     3
 };
 
 
@@ -3196,1011 +2733,1041 @@ yydestruct (const char *yymsg,
   switch (yykind)
     {
     case YYSYMBOL_SYM: /* SYM  */
-#line 141 "../src/parser.y"
+#line 270 "../src/parser.y"
             { free(((*yyvaluep).s)); }
-#line 3202 "parser.c"
+#line 2739 "parser.c"
         break;
 
     case YYSYMBOL_STR: /* STR  */
-#line 141 "../src/parser.y"
+#line 270 "../src/parser.y"
             { free(((*yyvaluep).s)); }
-#line 3208 "parser.c"
+#line 2745 "parser.c"
         break;
 
     case YYSYMBOL_start: /* start  */
-#line 139 "../src/parser.y"
+#line 268 "../src/parser.y"
             { run(((*yyvaluep).e));  }
-#line 3214 "parser.c"
+#line 2751 "parser.c"
         break;
 
     case YYSYMBOL_s: /* s  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3220 "parser.c"
+#line 2757 "parser.c"
         break;
 
     case YYSYMBOL_p: /* p  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3226 "parser.c"
+#line 2763 "parser.c"
         break;
 
     case YYSYMBOL_sqv: /* sqv  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3232 "parser.c"
+#line 2769 "parser.c"
         break;
 
     case YYSYMBOL_pp: /* pp  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3238 "parser.c"
+#line 2775 "parser.c"
         break;
 
     case YYSYMBOL_ps: /* ps  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3244 "parser.c"
+#line 2781 "parser.c"
         break;
 
     case YYSYMBOL_vp: /* vp  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3250 "parser.c"
+#line 2787 "parser.c"
         break;
 
     case YYSYMBOL_vps: /* vps  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3256 "parser.c"
+#line 2793 "parser.c"
         break;
 
     case YYSYMBOL_opts: /* opts  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3262 "parser.c"
+#line 2799 "parser.c"
         break;
 
     case YYSYMBOL_ovs: /* ovs  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3268 "parser.c"
+#line 2805 "parser.c"
+        break;
+
+    case YYSYMBOL_vs: /* vs  */
+#line 272 "../src/parser.y"
+            { del(((*yyvaluep).e)); }
+#line 2811 "parser.c"
+        break;
+
+    case YYSYMBOL_vos: /* vos  */
+#line 272 "../src/parser.y"
+            { del(((*yyvaluep).e)); }
+#line 2817 "parser.c"
+        break;
+
+    case YYSYMBOL_oos: /* oos  */
+#line 272 "../src/parser.y"
+            { del(((*yyvaluep).e)); }
+#line 2823 "parser.c"
+        break;
+
+    case YYSYMBOL_nvs: /* nvs  */
+#line 272 "../src/parser.y"
+            { del(((*yyvaluep).e)); }
+#line 2829 "parser.c"
+        break;
+
+    case YYSYMBOL_xo: /* xo  */
+#line 272 "../src/parser.y"
+            { del(((*yyvaluep).e)); }
+#line 2835 "parser.c"
         break;
 
     case YYSYMBOL_xpb: /* xpb  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3274 "parser.c"
+#line 2841 "parser.c"
         break;
 
     case YYSYMBOL_xpbs: /* xpbs  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3280 "parser.c"
+#line 2847 "parser.c"
         break;
 
     case YYSYMBOL_np: /* np  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3286 "parser.c"
+#line 2853 "parser.c"
         break;
 
     case YYSYMBOL_nps: /* nps  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3292 "parser.c"
+#line 2859 "parser.c"
         break;
 
     case YYSYMBOL_cp: /* cp  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3298 "parser.c"
+#line 2865 "parser.c"
         break;
 
     case YYSYMBOL_sps: /* sps  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3304 "parser.c"
+#line 2871 "parser.c"
         break;
 
     case YYSYMBOL_spsx: /* spsx  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3310 "parser.c"
+#line 2877 "parser.c"
         break;
 
     case YYSYMBOL_sym: /* sym  */
-#line 141 "../src/parser.y"
+#line 270 "../src/parser.y"
             { free(((*yyvaluep).s)); }
-#line 3316 "parser.c"
+#line 2883 "parser.c"
         break;
 
     case YYSYMBOL_par: /* par  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3322 "parser.c"
+#line 2889 "parser.c"
         break;
 
     case YYSYMBOL_c: /* c  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3328 "parser.c"
+#line 2895 "parser.c"
         break;
 
     case YYSYMBOL_cv: /* cv  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3334 "parser.c"
+#line 2901 "parser.c"
         break;
 
     case YYSYMBOL_cvv: /* cvv  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3340 "parser.c"
+#line 2907 "parser.c"
         break;
 
     case YYSYMBOL_opt: /* opt  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3346 "parser.c"
+#line 2913 "parser.c"
         break;
 
     case YYSYMBOL_ivp: /* ivp  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3352 "parser.c"
+#line 2919 "parser.c"
         break;
 
     case YYSYMBOL_add: /* add  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3358 "parser.c"
+#line 2925 "parser.c"
         break;
 
     case YYSYMBOL_div: /* div  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3364 "parser.c"
+#line 2931 "parser.c"
         break;
 
     case YYSYMBOL_mul: /* mul  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3370 "parser.c"
+#line 2937 "parser.c"
         break;
 
     case YYSYMBOL_sub: /* sub  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3376 "parser.c"
+#line 2943 "parser.c"
         break;
 
     case YYSYMBOL_eq: /* eq  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3382 "parser.c"
+#line 2949 "parser.c"
         break;
 
     case YYSYMBOL_gt: /* gt  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3388 "parser.c"
+#line 2955 "parser.c"
         break;
 
     case YYSYMBOL_gte: /* gte  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3394 "parser.c"
+#line 2961 "parser.c"
         break;
 
     case YYSYMBOL_lt: /* lt  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3400 "parser.c"
+#line 2967 "parser.c"
         break;
 
     case YYSYMBOL_lte: /* lte  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3406 "parser.c"
+#line 2973 "parser.c"
         break;
 
     case YYSYMBOL_neq: /* neq  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3412 "parser.c"
+#line 2979 "parser.c"
         break;
 
     case YYSYMBOL_if: /* if  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3418 "parser.c"
+#line 2985 "parser.c"
         break;
 
     case YYSYMBOL_select: /* select  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3424 "parser.c"
+#line 2991 "parser.c"
         break;
 
     case YYSYMBOL_until: /* until  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3430 "parser.c"
+#line 2997 "parser.c"
         break;
 
     case YYSYMBOL_while: /* while  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3436 "parser.c"
+#line 3003 "parser.c"
         break;
 
     case YYSYMBOL_trace: /* trace  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3442 "parser.c"
+#line 3009 "parser.c"
         break;
 
     case YYSYMBOL_retrace: /* retrace  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3448 "parser.c"
+#line 3015 "parser.c"
         break;
 
     case YYSYMBOL_astraw: /* astraw  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3454 "parser.c"
+#line 3021 "parser.c"
         break;
 
     case YYSYMBOL_asbraw: /* asbraw  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3460 "parser.c"
+#line 3027 "parser.c"
         break;
 
     case YYSYMBOL_asbeval: /* asbeval  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3466 "parser.c"
+#line 3033 "parser.c"
         break;
 
     case YYSYMBOL_eval: /* eval  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3472 "parser.c"
+#line 3039 "parser.c"
         break;
 
     case YYSYMBOL_options: /* options  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3478 "parser.c"
+#line 3045 "parser.c"
         break;
 
     case YYSYMBOL_execute: /* execute  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3484 "parser.c"
+#line 3051 "parser.c"
         break;
 
     case YYSYMBOL_rexx: /* rexx  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3490 "parser.c"
+#line 3057 "parser.c"
         break;
 
     case YYSYMBOL_run: /* run  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3496 "parser.c"
+#line 3063 "parser.c"
         break;
 
     case YYSYMBOL_abort: /* abort  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3502 "parser.c"
+#line 3069 "parser.c"
         break;
 
     case YYSYMBOL_exit: /* exit  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3508 "parser.c"
+#line 3075 "parser.c"
         break;
 
     case YYSYMBOL_onerror: /* onerror  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3514 "parser.c"
+#line 3081 "parser.c"
         break;
 
     case YYSYMBOL_reboot: /* reboot  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3520 "parser.c"
+#line 3087 "parser.c"
         break;
 
     case YYSYMBOL_trap: /* trap  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3526 "parser.c"
+#line 3093 "parser.c"
         break;
 
     case YYSYMBOL_copyfiles: /* copyfiles  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3532 "parser.c"
+#line 3099 "parser.c"
         break;
 
     case YYSYMBOL_copylib: /* copylib  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3538 "parser.c"
+#line 3105 "parser.c"
         break;
 
     case YYSYMBOL_delete: /* delete  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3544 "parser.c"
+#line 3111 "parser.c"
         break;
 
     case YYSYMBOL_exists: /* exists  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3550 "parser.c"
+#line 3117 "parser.c"
         break;
 
     case YYSYMBOL_expandpath: /* expandpath  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3556 "parser.c"
+#line 3123 "parser.c"
         break;
 
     case YYSYMBOL_fileonly: /* fileonly  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3562 "parser.c"
+#line 3129 "parser.c"
         break;
 
     case YYSYMBOL_foreach: /* foreach  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3568 "parser.c"
+#line 3135 "parser.c"
         break;
 
     case YYSYMBOL_makeassign: /* makeassign  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3574 "parser.c"
+#line 3141 "parser.c"
         break;
 
     case YYSYMBOL_makedir: /* makedir  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3580 "parser.c"
+#line 3147 "parser.c"
         break;
 
     case YYSYMBOL_protect: /* protect  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3586 "parser.c"
+#line 3153 "parser.c"
         break;
 
     case YYSYMBOL_startup: /* startup  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3592 "parser.c"
+#line 3159 "parser.c"
         break;
 
     case YYSYMBOL_textfile: /* textfile  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3598 "parser.c"
+#line 3165 "parser.c"
         break;
 
     case YYSYMBOL_tooltype: /* tooltype  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3604 "parser.c"
+#line 3171 "parser.c"
         break;
 
     case YYSYMBOL_transcript: /* transcript  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3610 "parser.c"
+#line 3177 "parser.c"
         break;
 
     case YYSYMBOL_rename: /* rename  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3616 "parser.c"
+#line 3183 "parser.c"
         break;
 
     case YYSYMBOL_complete: /* complete  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3622 "parser.c"
+#line 3189 "parser.c"
         break;
 
     case YYSYMBOL_debug: /* debug  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3628 "parser.c"
+#line 3195 "parser.c"
         break;
 
     case YYSYMBOL_message: /* message  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3634 "parser.c"
+#line 3201 "parser.c"
         break;
 
     case YYSYMBOL_user: /* user  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3640 "parser.c"
+#line 3207 "parser.c"
         break;
 
     case YYSYMBOL_welcome: /* welcome  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3646 "parser.c"
+#line 3213 "parser.c"
         break;
 
     case YYSYMBOL_working: /* working  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3652 "parser.c"
+#line 3219 "parser.c"
         break;
 
     case YYSYMBOL_and: /* and  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3658 "parser.c"
+#line 3225 "parser.c"
         break;
 
     case YYSYMBOL_bitand: /* bitand  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3664 "parser.c"
+#line 3231 "parser.c"
         break;
 
     case YYSYMBOL_bitnot: /* bitnot  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3670 "parser.c"
+#line 3237 "parser.c"
         break;
 
     case YYSYMBOL_bitor: /* bitor  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3676 "parser.c"
+#line 3243 "parser.c"
         break;
 
     case YYSYMBOL_bitxor: /* bitxor  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3682 "parser.c"
+#line 3249 "parser.c"
         break;
 
     case YYSYMBOL_not: /* not  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3688 "parser.c"
+#line 3255 "parser.c"
         break;
 
     case YYSYMBOL_in: /* in  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3694 "parser.c"
+#line 3261 "parser.c"
         break;
 
     case YYSYMBOL_or: /* or  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3700 "parser.c"
+#line 3267 "parser.c"
         break;
 
     case YYSYMBOL_shiftleft: /* shiftleft  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3706 "parser.c"
+#line 3273 "parser.c"
         break;
 
     case YYSYMBOL_shiftright: /* shiftright  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3712 "parser.c"
+#line 3279 "parser.c"
         break;
 
     case YYSYMBOL_xor: /* xor  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3718 "parser.c"
+#line 3285 "parser.c"
         break;
 
     case YYSYMBOL_closemedia: /* closemedia  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3724 "parser.c"
+#line 3291 "parser.c"
         break;
 
     case YYSYMBOL_effect: /* effect  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3730 "parser.c"
+#line 3297 "parser.c"
         break;
 
     case YYSYMBOL_setmedia: /* setmedia  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3736 "parser.c"
+#line 3303 "parser.c"
         break;
 
     case YYSYMBOL_showmedia: /* showmedia  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3742 "parser.c"
+#line 3309 "parser.c"
         break;
 
     case YYSYMBOL_database: /* database  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3748 "parser.c"
+#line 3315 "parser.c"
         break;
 
     case YYSYMBOL_earlier: /* earlier  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3754 "parser.c"
+#line 3321 "parser.c"
         break;
 
     case YYSYMBOL_getassign: /* getassign  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3760 "parser.c"
+#line 3327 "parser.c"
         break;
 
     case YYSYMBOL_getdevice: /* getdevice  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3766 "parser.c"
+#line 3333 "parser.c"
         break;
 
     case YYSYMBOL_getdiskspace: /* getdiskspace  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3772 "parser.c"
+#line 3339 "parser.c"
         break;
 
     case YYSYMBOL_getenv: /* getenv  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3778 "parser.c"
+#line 3345 "parser.c"
         break;
 
     case YYSYMBOL_getsize: /* getsize  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3784 "parser.c"
+#line 3351 "parser.c"
         break;
 
     case YYSYMBOL_getsum: /* getsum  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3790 "parser.c"
+#line 3357 "parser.c"
         break;
 
     case YYSYMBOL_getversion: /* getversion  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3796 "parser.c"
+#line 3363 "parser.c"
         break;
 
     case YYSYMBOL_iconinfo: /* iconinfo  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3802 "parser.c"
+#line 3369 "parser.c"
         break;
 
     case YYSYMBOL_querydisplay: /* querydisplay  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3808 "parser.c"
+#line 3375 "parser.c"
         break;
 
     case YYSYMBOL_dcl: /* dcl  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3814 "parser.c"
+#line 3381 "parser.c"
         break;
 
     case YYSYMBOL_cus: /* cus  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3820 "parser.c"
+#line 3387 "parser.c"
         break;
 
     case YYSYMBOL_askbool: /* askbool  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3826 "parser.c"
+#line 3393 "parser.c"
         break;
 
     case YYSYMBOL_askchoice: /* askchoice  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3832 "parser.c"
+#line 3399 "parser.c"
         break;
 
     case YYSYMBOL_askdir: /* askdir  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3838 "parser.c"
+#line 3405 "parser.c"
         break;
 
     case YYSYMBOL_askdisk: /* askdisk  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3844 "parser.c"
+#line 3411 "parser.c"
         break;
 
     case YYSYMBOL_askfile: /* askfile  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3850 "parser.c"
+#line 3417 "parser.c"
         break;
 
     case YYSYMBOL_asknumber: /* asknumber  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3856 "parser.c"
+#line 3423 "parser.c"
         break;
 
     case YYSYMBOL_askoptions: /* askoptions  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3862 "parser.c"
+#line 3429 "parser.c"
         break;
 
     case YYSYMBOL_askstring: /* askstring  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3868 "parser.c"
+#line 3435 "parser.c"
         break;
 
     case YYSYMBOL_cat: /* cat  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3874 "parser.c"
+#line 3441 "parser.c"
         break;
 
     case YYSYMBOL_fmt: /* fmt  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3880 "parser.c"
+#line 3447 "parser.c"
         break;
 
     case YYSYMBOL_pathonly: /* pathonly  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3886 "parser.c"
+#line 3453 "parser.c"
         break;
 
     case YYSYMBOL_patmatch: /* patmatch  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3892 "parser.c"
+#line 3459 "parser.c"
         break;
 
     case YYSYMBOL_strlen: /* strlen  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3898 "parser.c"
+#line 3465 "parser.c"
         break;
 
     case YYSYMBOL_substr: /* substr  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3904 "parser.c"
+#line 3471 "parser.c"
         break;
 
     case YYSYMBOL_tackon: /* tackon  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3910 "parser.c"
+#line 3477 "parser.c"
         break;
 
     case YYSYMBOL_set: /* set  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3916 "parser.c"
+#line 3483 "parser.c"
         break;
 
     case YYSYMBOL_sargs: /* sargs  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3922 "parser.c"
+#line 3489 "parser.c"
         break;
 
     case YYSYMBOL_symbolset: /* symbolset  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3928 "parser.c"
+#line 3495 "parser.c"
         break;
 
     case YYSYMBOL_symbolval: /* symbolval  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3934 "parser.c"
+#line 3501 "parser.c"
         break;
 
     case YYSYMBOL_openwbobject: /* openwbobject  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3940 "parser.c"
+#line 3507 "parser.c"
         break;
 
     case YYSYMBOL_showwbobject: /* showwbobject  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3946 "parser.c"
+#line 3513 "parser.c"
         break;
 
     case YYSYMBOL_closewbobject: /* closewbobject  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3952 "parser.c"
+#line 3519 "parser.c"
         break;
 
     case YYSYMBOL_all: /* all  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3958 "parser.c"
+#line 3525 "parser.c"
         break;
 
     case YYSYMBOL_append: /* append  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3964 "parser.c"
+#line 3531 "parser.c"
         break;
 
     case YYSYMBOL_assigns: /* assigns  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3970 "parser.c"
+#line 3537 "parser.c"
         break;
 
     case YYSYMBOL_back: /* back  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3976 "parser.c"
+#line 3543 "parser.c"
         break;
 
     case YYSYMBOL_choices: /* choices  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3982 "parser.c"
+#line 3549 "parser.c"
         break;
 
     case YYSYMBOL_command: /* command  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3988 "parser.c"
+#line 3555 "parser.c"
         break;
 
     case YYSYMBOL_compression: /* compression  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 3994 "parser.c"
+#line 3561 "parser.c"
         break;
 
     case YYSYMBOL_confirm: /* confirm  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4000 "parser.c"
+#line 3567 "parser.c"
         break;
 
     case YYSYMBOL_default: /* default  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4006 "parser.c"
+#line 3573 "parser.c"
         break;
 
     case YYSYMBOL_delopts: /* delopts  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4012 "parser.c"
+#line 3579 "parser.c"
         break;
 
     case YYSYMBOL_dest: /* dest  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4018 "parser.c"
+#line 3585 "parser.c"
         break;
 
     case YYSYMBOL_disk: /* disk  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4024 "parser.c"
+#line 3591 "parser.c"
         break;
 
     case YYSYMBOL_dynopt: /* dynopt  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4030 "parser.c"
+#line 3597 "parser.c"
         break;
 
     case YYSYMBOL_files: /* files  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4036 "parser.c"
+#line 3603 "parser.c"
         break;
 
     case YYSYMBOL_fonts: /* fonts  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4042 "parser.c"
+#line 3609 "parser.c"
         break;
 
     case YYSYMBOL_getdefaulttool: /* getdefaulttool  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4048 "parser.c"
+#line 3615 "parser.c"
         break;
 
     case YYSYMBOL_getposition: /* getposition  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4054 "parser.c"
+#line 3621 "parser.c"
         break;
 
     case YYSYMBOL_getstack: /* getstack  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4060 "parser.c"
+#line 3627 "parser.c"
         break;
 
     case YYSYMBOL_gettooltype: /* gettooltype  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4066 "parser.c"
+#line 3633 "parser.c"
         break;
 
     case YYSYMBOL_help: /* help  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4072 "parser.c"
+#line 3639 "parser.c"
         break;
 
     case YYSYMBOL_infos: /* infos  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4078 "parser.c"
+#line 3645 "parser.c"
         break;
 
     case YYSYMBOL_include: /* include  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4084 "parser.c"
+#line 3651 "parser.c"
         break;
 
     case YYSYMBOL_newname: /* newname  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4090 "parser.c"
+#line 3657 "parser.c"
         break;
 
     case YYSYMBOL_newpath: /* newpath  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4096 "parser.c"
+#line 3663 "parser.c"
         break;
 
     case YYSYMBOL_nogauge: /* nogauge  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4102 "parser.c"
+#line 3669 "parser.c"
         break;
 
     case YYSYMBOL_noposition: /* noposition  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4108 "parser.c"
+#line 3675 "parser.c"
         break;
 
     case YYSYMBOL_noreq: /* noreq  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4114 "parser.c"
+#line 3681 "parser.c"
         break;
 
     case YYSYMBOL_optional: /* optional  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4120 "parser.c"
+#line 3687 "parser.c"
         break;
 
     case YYSYMBOL_override: /* override  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4126 "parser.c"
+#line 3693 "parser.c"
         break;
 
     case YYSYMBOL_pattern: /* pattern  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4132 "parser.c"
+#line 3699 "parser.c"
         break;
 
     case YYSYMBOL_prompt: /* prompt  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4138 "parser.c"
+#line 3705 "parser.c"
         break;
 
     case YYSYMBOL_quiet: /* quiet  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4144 "parser.c"
+#line 3711 "parser.c"
         break;
 
     case YYSYMBOL_range: /* range  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4150 "parser.c"
+#line 3717 "parser.c"
         break;
 
     case YYSYMBOL_resident: /* resident  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4156 "parser.c"
+#line 3723 "parser.c"
         break;
 
     case YYSYMBOL_safe: /* safe  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4162 "parser.c"
+#line 3729 "parser.c"
         break;
 
     case YYSYMBOL_setdefaulttool: /* setdefaulttool  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4168 "parser.c"
+#line 3735 "parser.c"
         break;
 
     case YYSYMBOL_setposition: /* setposition  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4174 "parser.c"
+#line 3741 "parser.c"
         break;
 
     case YYSYMBOL_setstack: /* setstack  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4180 "parser.c"
+#line 3747 "parser.c"
         break;
 
     case YYSYMBOL_settooltype: /* settooltype  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4186 "parser.c"
+#line 3753 "parser.c"
         break;
 
     case YYSYMBOL_source: /* source  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4192 "parser.c"
+#line 3759 "parser.c"
         break;
 
     case YYSYMBOL_swapcolors: /* swapcolors  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4198 "parser.c"
+#line 3765 "parser.c"
         break;
 
     case YYSYMBOL_unix: /* unix  */
-#line 143 "../src/parser.y"
+#line 272 "../src/parser.y"
             { del(((*yyvaluep).e)); }
-#line 4204 "parser.c"
+#line 3771 "parser.c"
         break;
 
       default:
@@ -4475,2477 +4042,1737 @@ yyreduce:
   switch (yyn)
     {
   case 2: /* start: s  */
-#line 155 "../src/parser.y"
+#line 284 "../src/parser.y"
                                                  { if(stray((yyvsp[0].e))) { yystray(scanner, stray((yyvsp[0].e))); del((yyvsp[0].e)); YYABORT; } (yyval.e) = init((yyvsp[0].e)); if(yytop(scanner, (yyval.e))) { del((yyval.e)); YYABORT; } }
-#line 4481 "parser.c"
+#line 4048 "parser.c"
     break;
 
   case 6: /* p: '(' vps ')'  */
-#line 162 "../src/parser.y"
+#line 291 "../src/parser.y"
                                                  { (yyval.e) = (yyvsp[-1].e); }
-#line 4487 "parser.c"
+#line 4054 "parser.c"
     break;
 
   case 7: /* p: '(' vps np ')'  */
-#line 163 "../src/parser.y"
+#line 292 "../src/parser.y"
                                                  { (yyval.e) = push((yyvsp[-2].e), (yyvsp[-1].e)); }
-#line 4493 "parser.c"
+#line 4060 "parser.c"
     break;
 
   case 8: /* p: '(' ')'  */
-#line 164 "../src/parser.y"
+#line 293 "../src/parser.y"
                                                  { yywarn(scanner, NULL, "warning, empty clause (), an error in strict mode"); (yyval.e) = h_strict("()", LINE, ERR_EMPTY_CLAUSE); }
-#line 4499 "parser.c"
+#line 4066 "parser.c"
     break;
 
   case 9: /* p: '(' sqv ')'  */
-#line 165 "../src/parser.y"
+#line 294 "../src/parser.y"
                                                  { (yyval.e) = (yyvsp[-1].e); }
-#line 4505 "parser.c"
+#line 4072 "parser.c"
     break;
 
   case 10: /* p: '(' sqv np ')'  */
-#line 166 "../src/parser.y"
+#line 295 "../src/parser.y"
                                                  { (yyval.e) = push((yyvsp[-2].e), (yyvsp[-1].e)); }
-#line 4511 "parser.c"
+#line 4078 "parser.c"
     break;
 
   case 11: /* p: '(' vps nps np ')'  */
-#line 167 "../src/parser.y"
+#line 296 "../src/parser.y"
                                                  { yywarn(scanner, (yyvsp[-2].e)->children[0], "warning, value among statements is ignored"); del((yyvsp[-2].e)); (yyval.e) = push((yyvsp[-3].e), (yyvsp[-1].e)); }
-#line 4517 "parser.c"
+#line 4084 "parser.c"
     break;
 
   case 12: /* p: '(' sqv nps np ')'  */
-#line 168 "../src/parser.y"
+#line 297 "../src/parser.y"
                                                  { yywarn(scanner, (yyvsp[-2].e)->children[0], "warning, value among statements is ignored"); del((yyvsp[-2].e)); (yyval.e) = push((yyvsp[-3].e), (yyvsp[-1].e)); }
-#line 4523 "parser.c"
+#line 4090 "parser.c"
     break;
 
   case 13: /* sqv: vps nps vps  */
-#line 171 "../src/parser.y"
+#line 300 "../src/parser.y"
                                                  { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value among statements is ignored"); del((yyvsp[-1].e)); (yyval.e) = merge((yyvsp[-2].e), (yyvsp[0].e)); }
-#line 4529 "parser.c"
+#line 4096 "parser.c"
     break;
 
   case 14: /* sqv: sqv nps vps  */
-#line 172 "../src/parser.y"
+#line 301 "../src/parser.y"
                                                  { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value among statements is ignored"); del((yyvsp[-1].e)); (yyval.e) = merge((yyvsp[-2].e), (yyvsp[0].e)); }
-#line 4535 "parser.c"
+#line 4102 "parser.c"
     break;
 
   case 15: /* pp: p p  */
-#line 173 "../src/parser.y"
+#line 302 "../src/parser.y"
                                                  { (yyval.e) = push(push(new_contxt(), (yyvsp[-1].e)), (yyvsp[0].e)); }
-#line 4541 "parser.c"
+#line 4108 "parser.c"
     break;
 
   case 16: /* ps: ps p  */
-#line 174 "../src/parser.y"
+#line 303 "../src/parser.y"
                                                  { (yyval.e) = push((yyvsp[-1].e), (yyvsp[0].e)); }
-#line 4547 "parser.c"
+#line 4114 "parser.c"
     break;
 
   case 17: /* ps: p  */
-#line 175 "../src/parser.y"
+#line 304 "../src/parser.y"
                                                  { (yyval.e) = push(new_contxt(), (yyvsp[0].e)); }
-#line 4553 "parser.c"
+#line 4120 "parser.c"
     break;
 
   case 19: /* vps: vps vps  */
-#line 177 "../src/parser.y"
+#line 306 "../src/parser.y"
                                                  { (yyval.e) = merge((yyvsp[-1].e), (yyvsp[0].e)); }
-#line 4559 "parser.c"
+#line 4126 "parser.c"
     break;
 
   case 20: /* vps: vps opts  */
-#line 178 "../src/parser.y"
+#line 307 "../src/parser.y"
                                                  { (yyval.e) = merge((yyvsp[-1].e), (yyvsp[0].e));  }
-#line 4565 "parser.c"
+#line 4132 "parser.c"
     break;
 
   case 21: /* vps: opts vps  */
-#line 179 "../src/parser.y"
+#line 308 "../src/parser.y"
                                                  { (yyval.e) = merge((yyvsp[-1].e), (yyvsp[0].e));  }
-#line 4571 "parser.c"
+#line 4138 "parser.c"
     break;
 
   case 22: /* vps: vp  */
-#line 180 "../src/parser.y"
+#line 309 "../src/parser.y"
                                                  { (yyval.e) = push(new_contxt(), (yyvsp[0].e)); }
-#line 4577 "parser.c"
+#line 4144 "parser.c"
     break;
 
   case 23: /* vps: '(' vps ')'  */
-#line 181 "../src/parser.y"
+#line 310 "../src/parser.y"
                                                  { (yyval.e) = (yyvsp[-1].e); }
-#line 4583 "parser.c"
+#line 4150 "parser.c"
     break;
 
   case 24: /* vps: '(' vps np ')'  */
-#line 182 "../src/parser.y"
+#line 311 "../src/parser.y"
                                                  { (yyval.e) = push((yyvsp[-2].e), (yyvsp[-1].e)); }
-#line 4589 "parser.c"
+#line 4156 "parser.c"
     break;
 
   case 25: /* opts: opts opts  */
-#line 183 "../src/parser.y"
+#line 312 "../src/parser.y"
                                                  { (yyval.e) = merge((yyvsp[-1].e), (yyvsp[0].e)); }
-#line 4595 "parser.c"
+#line 4162 "parser.c"
     break;
 
   case 26: /* opts: opt  */
-#line 184 "../src/parser.y"
+#line 313 "../src/parser.y"
                                                  { (yyval.e) = push(new_contxt(), (yyvsp[0].e)); }
-#line 4601 "parser.c"
+#line 4168 "parser.c"
     break;
 
   case 27: /* opts: '(' opts ')'  */
-#line 185 "../src/parser.y"
+#line 314 "../src/parser.y"
                                                  { (yyval.e) = (yyvsp[-1].e); }
-#line 4607 "parser.c"
+#line 4174 "parser.c"
     break;
 
   case 28: /* ovs: opts np  */
-#line 188 "../src/parser.y"
+#line 317 "../src/parser.y"
                                                  { yywarn(scanner, (yyvsp[0].e), "warning, value among options is ignored"); del((yyvsp[0].e)); (yyval.e) = (yyvsp[-1].e); }
-#line 4613 "parser.c"
+#line 4180 "parser.c"
     break;
 
   case 29: /* ovs: vps np  */
-#line 189 "../src/parser.y"
+#line 318 "../src/parser.y"
                                                  { yywarn(scanner, (yyvsp[0].e), "warning, value among options is ignored"); del((yyvsp[0].e)); (yyval.e) = (yyvsp[-1].e); }
-#line 4619 "parser.c"
+#line 4186 "parser.c"
     break;
 
   case 30: /* ovs: np  */
-#line 190 "../src/parser.y"
+#line 319 "../src/parser.y"
                                                  { yywarn(scanner, (yyvsp[0].e), "warning, value among options is ignored"); del((yyvsp[0].e)); (yyval.e) = new_contxt(); }
-#line 4625 "parser.c"
+#line 4192 "parser.c"
     break;
 
   case 31: /* ovs: ovs np  */
-#line 191 "../src/parser.y"
+#line 320 "../src/parser.y"
                                                  { yywarn(scanner, (yyvsp[0].e), "warning, value among options is ignored"); del((yyvsp[0].e)); (yyval.e) = (yyvsp[-1].e); }
-#line 4631 "parser.c"
+#line 4198 "parser.c"
     break;
 
   case 32: /* ovs: ovs opt  */
-#line 192 "../src/parser.y"
+#line 321 "../src/parser.y"
                                                  { (yyval.e) = push((yyvsp[-1].e), (yyvsp[0].e)); }
-#line 4637 "parser.c"
+#line 4204 "parser.c"
     break;
 
   case 33: /* ovs: ovs vp  */
-#line 193 "../src/parser.y"
+#line 322 "../src/parser.y"
                                                  { (yyval.e) = push((yyvsp[-1].e), (yyvsp[0].e)); }
+#line 4210 "parser.c"
+    break;
+
+  case 34: /* vs: %empty  */
+#line 324 "../src/parser.y"
+                                                 { (yyval.e) = new_contxt(); }
+#line 4216 "parser.c"
+    break;
+
+  case 38: /* vos: ps opts  */
+#line 329 "../src/parser.y"
+                                                 { (yyval.e) = merge((yyvsp[-1].e), (yyvsp[0].e)); }
+#line 4222 "parser.c"
+    break;
+
+  case 39: /* vos: opts ps  */
+#line 330 "../src/parser.y"
+                                                 { (yyval.e) = merge((yyvsp[-1].e), (yyvsp[0].e)); }
+#line 4228 "parser.c"
+    break;
+
+  case 40: /* vos: opts ps opts  */
+#line 331 "../src/parser.y"
+                                                 { (yyval.e) = merge(merge((yyvsp[-2].e), (yyvsp[-1].e)), (yyvsp[0].e)); }
+#line 4234 "parser.c"
+    break;
+
+  case 41: /* oos: %empty  */
+#line 333 "../src/parser.y"
+                                                 { (yyval.e) = new_contxt(); }
+#line 4240 "parser.c"
+    break;
+
+  case 45: /* nvs: %empty  */
+#line 338 "../src/parser.y"
+                                                 { (yyval.e) = new_contxt(); }
+#line 4246 "parser.c"
+    break;
+
+  case 47: /* xo: %empty  */
+#line 341 "../src/parser.y"
+                                                 { (yyval.e) = NULL; }
+#line 4252 "parser.c"
+    break;
+
+  case 49: /* xpb: p  */
+#line 343 "../src/parser.y"
+                                                 { (yyval.e) = (yyvsp[0].e)->type == CONTXT ? (yyvsp[0].e) : push(new_contxt(), (yyvsp[0].e)); }
+#line 4258 "parser.c"
+    break;
+
+  case 50: /* xpbs: xpb  */
+#line 344 "../src/parser.y"
+                                                 { (yyval.e) = push(new_contxt(), (yyvsp[0].e)); }
+#line 4264 "parser.c"
+    break;
+
+  case 51: /* xpbs: xpbs xpb  */
+#line 345 "../src/parser.y"
+                                                 { (yyval.e) = push((yyvsp[-1].e), (yyvsp[0].e)); }
+#line 4270 "parser.c"
+    break;
+
+  case 52: /* np: INT  */
+#line 346 "../src/parser.y"
+                                                 { (yyval.e) = new_number((yyvsp[0].n)); }
+#line 4276 "parser.c"
+    break;
+
+  case 53: /* np: HEX  */
+#line 347 "../src/parser.y"
+                                                 { (yyval.e) = new_number((yyvsp[0].n)); }
+#line 4282 "parser.c"
+    break;
+
+  case 54: /* np: BIN  */
+#line 348 "../src/parser.y"
+                                                 { (yyval.e) = new_number((yyvsp[0].n)); }
+#line 4288 "parser.c"
+    break;
+
+  case 55: /* np: STR  */
+#line 349 "../src/parser.y"
+                                                 { (yyval.e) = new_string((yyvsp[0].s)); }
+#line 4294 "parser.c"
+    break;
+
+  case 56: /* np: sym  */
+#line 350 "../src/parser.y"
+                                                 { (yyval.e) = new_symref((yyvsp[0].s), LINE); }
+#line 4300 "parser.c"
+    break;
+
+  case 57: /* np: OOM  */
+#line 351 "../src/parser.y"
+                                                 { (yyval.e) = NULL; YYFPRINTF(stderr, "Out of memory in line %d\n", LINE); YYABORT; }
+#line 4306 "parser.c"
+    break;
+
+  case 58: /* nps: nps np  */
+#line 352 "../src/parser.y"
+                                                 { (yyval.e) = push((yyvsp[-1].e), (yyvsp[0].e)); }
+#line 4312 "parser.c"
+    break;
+
+  case 59: /* nps: np  */
+#line 353 "../src/parser.y"
+                                                 { (yyval.e) = push(new_contxt(), (yyvsp[0].e)); }
+#line 4318 "parser.c"
+    break;
+
+  case 60: /* cp: INT  */
+#line 354 "../src/parser.y"
+                                                 { (yyval.e) = new_number((yyvsp[0].n)); }
+#line 4324 "parser.c"
+    break;
+
+  case 61: /* cp: HEX  */
+#line 355 "../src/parser.y"
+                                                 { (yyval.e) = new_number((yyvsp[0].n)); }
+#line 4330 "parser.c"
+    break;
+
+  case 62: /* cp: BIN  */
+#line 356 "../src/parser.y"
+                                                 { (yyval.e) = new_number((yyvsp[0].n)); }
+#line 4336 "parser.c"
+    break;
+
+  case 63: /* cp: STR  */
+#line 357 "../src/parser.y"
+                                                 { (yyval.e) = new_string((yyvsp[0].s)); }
+#line 4342 "parser.c"
+    break;
+
+  case 64: /* sps: sps sym xpb  */
+#line 358 "../src/parser.y"
+                                                 { (yyval.e) = push(push((yyvsp[-2].e), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)) ; }
+#line 4348 "parser.c"
+    break;
+
+  case 65: /* sps: sym xpb  */
+#line 359 "../src/parser.y"
+                                                 { (yyval.e) = push(push(new_contxt(), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)); }
+#line 4354 "parser.c"
+    break;
+
+  case 66: /* sps: sps sym  */
+#line 360 "../src/parser.y"
+                                                 { (yyval.e) = push((yyvsp[-1].e), new_symbol((yyvsp[0].s))); }
+#line 4360 "parser.c"
+    break;
+
+  case 67: /* sps: sym  */
+#line 361 "../src/parser.y"
+                                                 { (yyval.e) = push(new_contxt(), new_symbol((yyvsp[0].s))); }
+#line 4366 "parser.c"
+    break;
+
+  case 68: /* spsx: sps sym xpb  */
+#line 363 "../src/parser.y"
+                                                 { (yyval.e) = push(push((yyvsp[-2].e), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)) ; }
+#line 4372 "parser.c"
+    break;
+
+  case 69: /* spsx: sym xpb  */
+#line 364 "../src/parser.y"
+                                                 { (yyval.e) = push(push(new_contxt(), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)); }
+#line 4378 "parser.c"
+    break;
+
+  case 71: /* sym: BACK  */
+#line 367 "../src/parser.y"
+                                                 { (yyval.s) = DBG_ALLOC(strdup("back")); }
+#line 4384 "parser.c"
+    break;
+
+  case 72: /* sym: REBOOT  */
+#line 368 "../src/parser.y"
+                                                 { (yyval.s) = DBG_ALLOC(strdup("reboot")); }
+#line 4390 "parser.c"
+    break;
+
+  case 73: /* par: par SYM  */
+#line 369 "../src/parser.y"
+                                                 { (yyval.e) = push((yyvsp[-1].e), new_symbol((yyvsp[0].s))); }
+#line 4396 "parser.c"
+    break;
+
+  case 74: /* par: SYM  */
+#line 370 "../src/parser.y"
+                                                 { (yyval.e) = push(new_contxt(), new_symbol((yyvsp[0].s))); }
+#line 4402 "parser.c"
+    break;
+
+  case 75: /* c: p  */
+#line 371 "../src/parser.y"
+                                                 { (yyval.e) = push(new_contxt(), (yyvsp[0].e)); }
+#line 4408 "parser.c"
+    break;
+
+  case 76: /* cv: p xpb  */
+#line 372 "../src/parser.y"
+                                                 { (yyval.e) = push(push(new_contxt(), (yyvsp[-1].e)), (yyvsp[0].e)); }
+#line 4414 "parser.c"
+    break;
+
+  case 77: /* cvv: p xpb xpb  */
+#line 373 "../src/parser.y"
+                                                 { (yyval.e) = push(push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), (yyvsp[0].e)); }
+#line 4420 "parser.c"
+    break;
+
+  case 219: /* add: '(' '+' vs ')'  */
+#line 524 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "+", LINE, n_add, (yyvsp[-1].e), 1, -1, NUMBER, O_NONE); }
+#line 4426 "parser.c"
+    break;
+
+  case 220: /* div: '(' '/' vs ')'  */
+#line 525 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "/", LINE, n_div, (yyvsp[-1].e), 2, 2, NUMBER, O_NONE | CBM); }
+#line 4432 "parser.c"
+    break;
+
+  case 221: /* mul: '(' '*' vs ')'  */
+#line 526 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "*", LINE, n_mul, (yyvsp[-1].e), 1, -1, NUMBER, O_NONE); }
+#line 4438 "parser.c"
+    break;
+
+  case 222: /* sub: '(' '-' vs ')'  */
+#line 527 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "-", LINE, n_sub, (yyvsp[-1].e), 1, -1, NUMBER, O_NONE); }
+#line 4444 "parser.c"
+    break;
+
+  case 223: /* eq: '(' '=' vos ')'  */
+#line 531 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "=", LINE, n_eq, (yyvsp[-1].e), 1, -1, NUMBER, O_IGNORE | O_CMP); }
+#line 4450 "parser.c"
+    break;
+
+  case 224: /* gt: '(' '>' vos ')'  */
+#line 532 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, ">", LINE, n_gt, (yyvsp[-1].e), 1, -1, NUMBER, O_IGNORE | O_CMP); }
+#line 4456 "parser.c"
+    break;
+
+  case 225: /* gte: '(' GTE vos ')'  */
+#line 533 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, ">=", LINE, n_gte, (yyvsp[-1].e), 1, -1, NUMBER, O_IGNORE | O_CMP); }
+#line 4462 "parser.c"
+    break;
+
+  case 226: /* lt: '(' '<' vos ')'  */
+#line 534 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "<", LINE, n_lt, (yyvsp[-1].e), 1, -1, NUMBER, O_IGNORE | O_CMP); }
+#line 4468 "parser.c"
+    break;
+
+  case 227: /* lte: '(' LTE vos ')'  */
+#line 535 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "<=", LINE, n_lte, (yyvsp[-1].e), 1, -1, NUMBER, O_IGNORE | O_CMP); }
+#line 4474 "parser.c"
+    break;
+
+  case 228: /* neq: '(' NEQ vos ')'  */
+#line 536 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "<>", LINE, n_neq, (yyvsp[-1].e), 1, -1, NUMBER, O_IGNORE | O_CMP); }
+#line 4480 "parser.c"
+    break;
+
+  case 229: /* if: '(' IF cvv ps ')'  */
+#line 542 "../src/parser.y"
+                                                 { yywarn(scanner, (yyvsp[-1].e) && (yyvsp[-1].e)->children ? *(yyvsp[-1].e)->children : NULL, "warning, ignoring extra argument to (if)");
+                                                   (yyval.e) = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, push((yyvsp[-2].e), (yyvsp[-1].e)), DANGLE); }
+#line 4487 "parser.c"
+    break;
+
+  case 230: /* if: '(' IF cvv ')'  */
+#line 544 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, (yyvsp[-1].e), DANGLE); }
+#line 4493 "parser.c"
+    break;
+
+  case 231: /* if: '(' IF cv ')'  */
+#line 545 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, (yyvsp[-1].e), DANGLE); }
+#line 4499 "parser.c"
+    break;
+
+  case 232: /* if: '(' IF p xpb opts ')'  */
+#line 546 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, push(push(push(new_contxt(), (yyvsp[-3].e)), (yyvsp[-2].e)), (yyvsp[-1].e)), DANGLE); }
+#line 4505 "parser.c"
+    break;
+
+  case 233: /* if: '(' IF p opts xpb ')'  */
+#line 547 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, push(push(push(new_contxt(), (yyvsp[-3].e)), (yyvsp[-2].e)), (yyvsp[-1].e)), DANGLE); }
+#line 4511 "parser.c"
+    break;
+
+  case 234: /* if: '(' IF c ')'  */
+#line 548 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, push(new_contxt(), (yyvsp[-1].e)), DANGLE); }
+#line 4517 "parser.c"
+    break;
+
+  case 235: /* select: '(' SELECT p xpbs ')'  */
+#line 549 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("select")), LINE, n_select, push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), NUMBER); }
+#line 4523 "parser.c"
+    break;
+
+  case 236: /* until: '(' UNTIL p vps ')'  */
+#line 550 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("until")), LINE, n_until, push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), DANGLE); }
+#line 4529 "parser.c"
+    break;
+
+  case 237: /* until: '(' UNTIL p ')'  */
+#line 551 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("until")), LINE, n_until, push(new_contxt(), (yyvsp[-1].e)), DANGLE); }
+#line 4535 "parser.c"
+    break;
+
+  case 238: /* while: '(' WHILE p vps ')'  */
+#line 552 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("while")), LINE, n_while, push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), DANGLE); }
+#line 4541 "parser.c"
+    break;
+
+  case 239: /* while: '(' WHILE p ')'  */
+#line 553 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("while")), LINE, n_while, push(new_contxt(), (yyvsp[-1].e)), DANGLE); }
+#line 4547 "parser.c"
+    break;
+
+  case 240: /* trace: '(' TRACE ')'  */
+#line 554 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("trace")), LINE, n_trace, NULL, NUMBER); }
+#line 4553 "parser.c"
+    break;
+
+  case 241: /* retrace: '(' RETRACE ')'  */
+#line 555 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("retrace")), LINE, n_retrace, NULL, NUMBER); }
+#line 4559 "parser.c"
+    break;
+
+  case 242: /* astraw: '(' ASTRAW ')'  */
+#line 559 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("___astraw")), LINE, n_astraw, NULL, NUMBER); }
+#line 4565 "parser.c"
+    break;
+
+  case 243: /* asbraw: '(' ASBRAW p ')'  */
+#line 560 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("___asbraw")), LINE, n_asbraw, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
+#line 4571 "parser.c"
+    break;
+
+  case 244: /* asbeval: '(' ASBEVAL p ')'  */
+#line 561 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("___asbeval")), LINE, n_asbeval, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
+#line 4577 "parser.c"
+    break;
+
+  case 245: /* eval: '(' EVAL p ')'  */
+#line 562 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("___eval")), LINE, n_eval, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
+#line 4583 "parser.c"
+    break;
+
+  case 246: /* options: '(' OPTIONS ')'  */
+#line 563 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("___options")), LINE, n_options, NULL, NUMBER); }
+#line 4589 "parser.c"
+    break;
+
+  case 247: /* execute: '(' EXECUTE vos ')'  */
+#line 567 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "execute", LINE, n_execute, (yyvsp[-1].e), 1, -1, NUMBER, O_SUB); }
+#line 4595 "parser.c"
+    break;
+
+  case 248: /* rexx: '(' REXX vos ')'  */
+#line 568 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "rexx", LINE, n_rexx, (yyvsp[-1].e), 1, -1, NUMBER, O_SUB); }
+#line 4601 "parser.c"
+    break;
+
+  case 249: /* run: '(' RUN vos ')'  */
+#line 570 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "run", LINE, n_run, (yyvsp[-1].e), 1, -1, NUMBER, O_SUB); }
+#line 4607 "parser.c"
+    break;
+
+  case 250: /* run: '(' RUN ps opts ps ')'  */
+#line 571 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge((yyvsp[-3].e), (yyvsp[-1].e)), (yyvsp[-2].e)), true), NUMBER); }
+#line 4613 "parser.c"
+    break;
+
+  case 251: /* run: '(' RUN ps opts ps opts ')'  */
+#line 572 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge((yyvsp[-4].e), (yyvsp[-2].e)), merge((yyvsp[-3].e), (yyvsp[-1].e))), true), NUMBER); }
+#line 4619 "parser.c"
+    break;
+
+  case 252: /* run: '(' RUN opts ps opts ps ')'  */
+#line 573 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge((yyvsp[-3].e), (yyvsp[-1].e)), merge((yyvsp[-4].e), (yyvsp[-2].e))), true), NUMBER); }
+#line 4625 "parser.c"
+    break;
+
+  case 253: /* abort: '(' ABORT vos ')'  */
+#line 577 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "abort", LINE, n_abort, (yyvsp[-1].e), 0, -1, NUMBER, O_IGNORE); }
+#line 4631 "parser.c"
+    break;
+
+  case 254: /* exit: '(' EXIT ps quiet ')'  */
+#line 578 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist(push((yyvsp[-2].e), (yyvsp[-1].e)), false), NUMBER); }
+#line 4637 "parser.c"
+    break;
+
+  case 255: /* exit: '(' EXIT quiet ps ')'  */
+#line 579 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist(push((yyvsp[-1].e), (yyvsp[-2].e)), false), NUMBER); }
 #line 4643 "parser.c"
     break;
 
-  case 34: /* xpb: p  */
-#line 194 "../src/parser.y"
-                                                 { (yyval.e) = (yyvsp[0].e)->type == CONTXT ? (yyvsp[0].e) : push(new_contxt(), (yyvsp[0].e)); }
+  case 256: /* exit: '(' EXIT quiet ')'  */
+#line 580 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist(push(new_contxt(), (yyvsp[-1].e)), false), NUMBER); }
 #line 4649 "parser.c"
     break;
 
-  case 35: /* xpbs: xpb  */
-#line 195 "../src/parser.y"
-                                                 { (yyval.e) = push(new_contxt(), (yyvsp[0].e)); }
+  case 257: /* exit: '(' EXIT ps ')'  */
+#line 581 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist((yyvsp[-1].e), false), NUMBER); }
 #line 4655 "parser.c"
     break;
 
-  case 36: /* xpbs: xpbs xpb  */
-#line 196 "../src/parser.y"
-                                                 { (yyval.e) = push((yyvsp[-1].e), (yyvsp[0].e)); }
+  case 258: /* exit: '(' EXIT ')'  */
+#line 582 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, NULL, NUMBER); }
 #line 4661 "parser.c"
     break;
 
-  case 37: /* np: INT  */
-#line 197 "../src/parser.y"
-                                                 { (yyval.e) = new_number((yyvsp[0].n)); }
-#line 4667 "parser.c"
-    break;
-
-  case 38: /* np: HEX  */
-#line 198 "../src/parser.y"
-                                                 { (yyval.e) = new_number((yyvsp[0].n)); }
-#line 4673 "parser.c"
-    break;
-
-  case 39: /* np: BIN  */
-#line 199 "../src/parser.y"
-                                                 { (yyval.e) = new_number((yyvsp[0].n)); }
-#line 4679 "parser.c"
-    break;
-
-  case 40: /* np: STR  */
-#line 200 "../src/parser.y"
-                                                 { (yyval.e) = new_string((yyvsp[0].s)); }
-#line 4685 "parser.c"
-    break;
-
-  case 41: /* np: sym  */
-#line 201 "../src/parser.y"
-                                                 { (yyval.e) = new_symref((yyvsp[0].s), LINE); }
-#line 4691 "parser.c"
-    break;
-
-  case 42: /* np: OOM  */
-#line 202 "../src/parser.y"
-                                                 { (yyval.e) = NULL; YYFPRINTF(stderr, "Out of memory in line %d\n", LINE); YYABORT; }
-#line 4697 "parser.c"
-    break;
-
-  case 43: /* nps: nps np  */
-#line 203 "../src/parser.y"
-                                                 { (yyval.e) = push((yyvsp[-1].e), (yyvsp[0].e)); }
-#line 4703 "parser.c"
-    break;
-
-  case 44: /* nps: np  */
-#line 204 "../src/parser.y"
-                                                 { (yyval.e) = push(new_contxt(), (yyvsp[0].e)); }
-#line 4709 "parser.c"
-    break;
-
-  case 45: /* cp: INT  */
-#line 205 "../src/parser.y"
-                                                 { (yyval.e) = new_number((yyvsp[0].n)); }
-#line 4715 "parser.c"
-    break;
-
-  case 46: /* cp: HEX  */
-#line 206 "../src/parser.y"
-                                                 { (yyval.e) = new_number((yyvsp[0].n)); }
-#line 4721 "parser.c"
-    break;
-
-  case 47: /* cp: BIN  */
-#line 207 "../src/parser.y"
-                                                 { (yyval.e) = new_number((yyvsp[0].n)); }
-#line 4727 "parser.c"
-    break;
-
-  case 48: /* cp: STR  */
-#line 208 "../src/parser.y"
-                                                 { (yyval.e) = new_string((yyvsp[0].s)); }
-#line 4733 "parser.c"
-    break;
-
-  case 49: /* sps: sps sym xpb  */
-#line 209 "../src/parser.y"
-                                                 { (yyval.e) = push(push((yyvsp[-2].e), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)) ; }
-#line 4739 "parser.c"
-    break;
-
-  case 50: /* sps: sym xpb  */
-#line 210 "../src/parser.y"
-                                                 { (yyval.e) = push(push(new_contxt(), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)); }
-#line 4745 "parser.c"
-    break;
-
-  case 51: /* sps: sps sym  */
-#line 211 "../src/parser.y"
-                                                 { (yyval.e) = push((yyvsp[-1].e), new_symbol((yyvsp[0].s))); }
-#line 4751 "parser.c"
-    break;
-
-  case 52: /* sps: sym  */
-#line 212 "../src/parser.y"
-                                                 { (yyval.e) = push(new_contxt(), new_symbol((yyvsp[0].s))); }
-#line 4757 "parser.c"
-    break;
-
-  case 53: /* spsx: sps sym xpb  */
-#line 214 "../src/parser.y"
-                                                 { (yyval.e) = push(push((yyvsp[-2].e), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)) ; }
-#line 4763 "parser.c"
-    break;
-
-  case 54: /* spsx: sym xpb  */
-#line 215 "../src/parser.y"
-                                                 { (yyval.e) = push(push(new_contxt(), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)); }
-#line 4769 "parser.c"
-    break;
-
-  case 56: /* sym: BACK  */
-#line 218 "../src/parser.y"
-                                                 { (yyval.s) = DBG_ALLOC(strdup("back")); }
-#line 4775 "parser.c"
-    break;
-
-  case 57: /* sym: REBOOT  */
-#line 219 "../src/parser.y"
-                                                 { (yyval.s) = DBG_ALLOC(strdup("reboot")); }
-#line 4781 "parser.c"
-    break;
-
-  case 58: /* par: par SYM  */
-#line 220 "../src/parser.y"
-                                                 { (yyval.e) = push((yyvsp[-1].e), new_symbol((yyvsp[0].s))); }
-#line 4787 "parser.c"
-    break;
-
-  case 59: /* par: SYM  */
-#line 221 "../src/parser.y"
-                                                 { (yyval.e) = push(new_contxt(), new_symbol((yyvsp[0].s))); }
-#line 4793 "parser.c"
-    break;
-
-  case 60: /* c: p  */
-#line 222 "../src/parser.y"
-                                                 { (yyval.e) = push(new_contxt(), (yyvsp[0].e)); }
-#line 4799 "parser.c"
-    break;
-
-  case 61: /* cv: p xpb  */
-#line 223 "../src/parser.y"
-                                                 { (yyval.e) = push(push(new_contxt(), (yyvsp[-1].e)), (yyvsp[0].e)); }
-#line 4805 "parser.c"
-    break;
-
-  case 62: /* cvv: p xpb xpb  */
-#line 224 "../src/parser.y"
-                                                 { (yyval.e) = push(push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), (yyvsp[0].e)); }
-#line 4811 "parser.c"
-    break;
-
-  case 204: /* add: '(' '+' ps ')'  */
-#line 375 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("+")), LINE, n_add, (yyvsp[-1].e), NUMBER); }
-#line 4817 "parser.c"
-    break;
-
-  case 205: /* div: '(' '/' pp ')'  */
-#line 376 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("/")), LINE, n_div, (yyvsp[-1].e), NUMBER); }
-#line 4823 "parser.c"
-    break;
-
-  case 206: /* mul: '(' '*' ps ')'  */
-#line 377 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("*")), LINE, n_mul, (yyvsp[-1].e), NUMBER); }
-#line 4829 "parser.c"
-    break;
-
-  case 207: /* sub: '(' '-' ps ')'  */
-#line 378 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("-")), LINE, n_sub, (yyvsp[-1].e), NUMBER); }
-#line 4835 "parser.c"
-    break;
-
-  case 208: /* eq: '(' '=' pp ps ')'  */
-#line 382 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e) && (yyvsp[-1].e)->children ? *(yyvsp[-1].e)->children : NULL, "warning, extra argument to (=) is not compared");
-                                                   (yyval.e) = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, merge((yyvsp[-2].e), (yyvsp[-1].e)), NUMBER); }
-#line 4842 "parser.c"
-    break;
-
-  case 209: /* eq: '(' '=' pp ')'  */
-#line 384 "../src/parser.y"
-                                                     { (yyval.e) = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, (yyvsp[-1].e), NUMBER); }
-#line 4848 "parser.c"
-    break;
-
-  case 210: /* eq: '(' '=' p ')'  */
-#line 385 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 4854 "parser.c"
-    break;
-
-  case 211: /* eq: '(' '=' p opts ')'  */
-#line 386 "../src/parser.y"
-                                         { (yyval.e) = h_noopts(scanner, new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, push(new_contxt(), (yyvsp[-2].e)), NUMBER), (yyvsp[-1].e), LINE); }
-#line 4860 "parser.c"
-    break;
-
-  case 212: /* eq: '(' '=' pp opts ')'  */
-#line 387 "../src/parser.y"
-                                         { (yyval.e) = h_noopts(scanner, new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, (yyvsp[-2].e), NUMBER), (yyvsp[-1].e), LINE); }
-#line 4866 "parser.c"
-    break;
-
-  case 213: /* gt: '(' '>' pp ps ')'  */
-#line 388 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e) && (yyvsp[-1].e)->children ? *(yyvsp[-1].e)->children : NULL, "warning, extra argument to (>) is not compared");
-                                                   (yyval.e) = new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, merge((yyvsp[-2].e), (yyvsp[-1].e)), NUMBER); }
-#line 4873 "parser.c"
-    break;
-
-  case 214: /* gt: '(' '>' pp ')'  */
-#line 390 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, (yyvsp[-1].e), NUMBER); }
-#line 4879 "parser.c"
-    break;
-
-  case 215: /* gt: '(' '>' p ')'  */
-#line 391 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 4885 "parser.c"
-    break;
-
-  case 216: /* gt: '(' '>' p opts ')'  */
-#line 392 "../src/parser.y"
-                                         { (yyval.e) = h_noopts(scanner, new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, push(new_contxt(), (yyvsp[-2].e)), NUMBER), (yyvsp[-1].e), LINE); }
-#line 4891 "parser.c"
-    break;
-
-  case 217: /* gt: '(' '>' pp opts ')'  */
-#line 393 "../src/parser.y"
-                                         { (yyval.e) = h_noopts(scanner, new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, (yyvsp[-2].e), NUMBER), (yyvsp[-1].e), LINE); }
-#line 4897 "parser.c"
-    break;
-
-  case 218: /* gte: '(' GTE pp ps ')'  */
-#line 394 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e) && (yyvsp[-1].e)->children ? *(yyvsp[-1].e)->children : NULL, "warning, extra argument to (>=) is not compared");
-                                                   (yyval.e) = new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, merge((yyvsp[-2].e), (yyvsp[-1].e)), NUMBER); }
-#line 4904 "parser.c"
-    break;
-
-  case 219: /* gte: '(' GTE pp ')'  */
-#line 396 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, (yyvsp[-1].e), NUMBER); }
-#line 4910 "parser.c"
-    break;
-
-  case 220: /* gte: '(' GTE p ')'  */
-#line 397 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 4916 "parser.c"
-    break;
-
-  case 221: /* gte: '(' GTE p opts ')'  */
-#line 398 "../src/parser.y"
-                                         { (yyval.e) = h_noopts(scanner, new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, push(new_contxt(), (yyvsp[-2].e)), NUMBER), (yyvsp[-1].e), LINE); }
-#line 4922 "parser.c"
-    break;
-
-  case 222: /* gte: '(' GTE pp opts ')'  */
-#line 399 "../src/parser.y"
-                                         { (yyval.e) = h_noopts(scanner, new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, (yyvsp[-2].e), NUMBER), (yyvsp[-1].e), LINE); }
-#line 4928 "parser.c"
-    break;
-
-  case 223: /* lt: '(' '<' pp ps ')'  */
-#line 400 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e) && (yyvsp[-1].e)->children ? *(yyvsp[-1].e)->children : NULL, "warning, extra argument to (<) is not compared");
-                                                   (yyval.e) = new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, merge((yyvsp[-2].e), (yyvsp[-1].e)), NUMBER); }
-#line 4935 "parser.c"
-    break;
-
-  case 224: /* lt: '(' '<' pp ')'  */
-#line 402 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, (yyvsp[-1].e), NUMBER); }
-#line 4941 "parser.c"
-    break;
-
-  case 225: /* lt: '(' '<' p ')'  */
-#line 403 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 4947 "parser.c"
-    break;
-
-  case 226: /* lt: '(' '<' p opts ')'  */
-#line 404 "../src/parser.y"
-                                         { (yyval.e) = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, push(new_contxt(), (yyvsp[-2].e)), NUMBER), (yyvsp[-1].e), LINE); }
-#line 4953 "parser.c"
-    break;
-
-  case 227: /* lt: '(' '<' pp opts ')'  */
-#line 405 "../src/parser.y"
-                                         { (yyval.e) = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, (yyvsp[-2].e), NUMBER), (yyvsp[-1].e), LINE); }
-#line 4959 "parser.c"
-    break;
-
-  case 228: /* lte: '(' LTE pp ps ')'  */
-#line 406 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e) && (yyvsp[-1].e)->children ? *(yyvsp[-1].e)->children : NULL, "warning, extra argument to (<=) is not compared");
-                                                   (yyval.e) = new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, merge((yyvsp[-2].e), (yyvsp[-1].e)), NUMBER); }
-#line 4966 "parser.c"
-    break;
-
-  case 229: /* lte: '(' LTE pp ')'  */
-#line 408 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, (yyvsp[-1].e), NUMBER); }
-#line 4972 "parser.c"
-    break;
-
-  case 230: /* lte: '(' LTE p ')'  */
-#line 409 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 4978 "parser.c"
-    break;
-
-  case 231: /* lte: '(' LTE p opts ')'  */
-#line 410 "../src/parser.y"
-                                         { (yyval.e) = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, push(new_contxt(), (yyvsp[-2].e)), NUMBER), (yyvsp[-1].e), LINE); }
-#line 4984 "parser.c"
-    break;
-
-  case 232: /* lte: '(' LTE pp opts ')'  */
-#line 411 "../src/parser.y"
-                                         { (yyval.e) = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, (yyvsp[-2].e), NUMBER), (yyvsp[-1].e), LINE); }
-#line 4990 "parser.c"
-    break;
-
-  case 233: /* neq: '(' NEQ pp ps ')'  */
-#line 412 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e) && (yyvsp[-1].e)->children ? *(yyvsp[-1].e)->children : NULL, "warning, extra argument to (<>) is not compared");
-                                                   (yyval.e) = new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, merge((yyvsp[-2].e), (yyvsp[-1].e)), NUMBER); }
-#line 4997 "parser.c"
-    break;
-
-  case 234: /* neq: '(' NEQ pp ')'  */
-#line 414 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, (yyvsp[-1].e), NUMBER); }
-#line 5003 "parser.c"
-    break;
-
-  case 235: /* neq: '(' NEQ p ')'  */
-#line 415 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 5009 "parser.c"
-    break;
-
-  case 236: /* neq: '(' NEQ p opts ')'  */
-#line 416 "../src/parser.y"
-                                         { (yyval.e) = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, push(new_contxt(), (yyvsp[-2].e)), NUMBER), (yyvsp[-1].e), LINE); }
-#line 5015 "parser.c"
-    break;
-
-  case 237: /* neq: '(' NEQ pp opts ')'  */
-#line 417 "../src/parser.y"
-                                         { (yyval.e) = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, (yyvsp[-2].e), NUMBER), (yyvsp[-1].e), LINE); }
-#line 5021 "parser.c"
-    break;
-
-  case 238: /* if: '(' IF cvv ps ')'  */
-#line 423 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e) && (yyvsp[-1].e)->children ? *(yyvsp[-1].e)->children : NULL, "warning, ignoring extra argument to (if)");
-                                                   (yyval.e) = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, push((yyvsp[-2].e), (yyvsp[-1].e)), DANGLE); }
-#line 5028 "parser.c"
-    break;
-
-  case 239: /* if: '(' IF cvv ')'  */
-#line 425 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, (yyvsp[-1].e), DANGLE); }
-#line 5034 "parser.c"
-    break;
-
-  case 240: /* if: '(' IF cv ')'  */
-#line 426 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, (yyvsp[-1].e), DANGLE); }
-#line 5040 "parser.c"
-    break;
-
-  case 241: /* if: '(' IF p xpb opts ')'  */
-#line 427 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, push(push(push(new_contxt(), (yyvsp[-3].e)), (yyvsp[-2].e)), (yyvsp[-1].e)), DANGLE); }
-#line 5046 "parser.c"
-    break;
-
-  case 242: /* if: '(' IF p opts xpb ')'  */
-#line 428 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, push(push(push(new_contxt(), (yyvsp[-3].e)), (yyvsp[-2].e)), (yyvsp[-1].e)), DANGLE); }
-#line 5052 "parser.c"
-    break;
-
-  case 243: /* if: '(' IF c ')'  */
-#line 429 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, push(new_contxt(), (yyvsp[-1].e)), DANGLE); }
-#line 5058 "parser.c"
-    break;
-
-  case 244: /* select: '(' SELECT p xpbs ')'  */
-#line 430 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("select")), LINE, n_select, push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), NUMBER); }
-#line 5064 "parser.c"
-    break;
-
-  case 245: /* until: '(' UNTIL p vps ')'  */
-#line 431 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("until")), LINE, n_until, push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), DANGLE); }
-#line 5070 "parser.c"
-    break;
-
-  case 246: /* until: '(' UNTIL p ')'  */
-#line 432 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("until")), LINE, n_until, push(new_contxt(), (yyvsp[-1].e)), DANGLE); }
-#line 5076 "parser.c"
-    break;
-
-  case 247: /* while: '(' WHILE p vps ')'  */
-#line 433 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("while")), LINE, n_while, push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), DANGLE); }
-#line 5082 "parser.c"
-    break;
-
-  case 248: /* while: '(' WHILE p ')'  */
-#line 434 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("while")), LINE, n_while, push(new_contxt(), (yyvsp[-1].e)), DANGLE); }
-#line 5088 "parser.c"
-    break;
-
-  case 249: /* trace: '(' TRACE ')'  */
-#line 435 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("trace")), LINE, n_trace, NULL, NUMBER); }
-#line 5094 "parser.c"
-    break;
-
-  case 250: /* retrace: '(' RETRACE ')'  */
-#line 436 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("retrace")), LINE, n_retrace, NULL, NUMBER); }
-#line 5100 "parser.c"
-    break;
-
-  case 251: /* astraw: '(' ASTRAW ')'  */
-#line 440 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("___astraw")), LINE, n_astraw, NULL, NUMBER); }
-#line 5106 "parser.c"
-    break;
-
-  case 252: /* asbraw: '(' ASBRAW p ')'  */
-#line 441 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("___asbraw")), LINE, n_asbraw, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 5112 "parser.c"
-    break;
-
-  case 253: /* asbeval: '(' ASBEVAL p ')'  */
-#line 442 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("___asbeval")), LINE, n_asbeval, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 5118 "parser.c"
-    break;
-
-  case 254: /* eval: '(' EVAL p ')'  */
-#line 443 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("___eval")), LINE, n_eval, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 5124 "parser.c"
-    break;
-
-  case 255: /* options: '(' OPTIONS ')'  */
-#line 444 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("___options")), LINE, n_options, NULL, NUMBER); }
-#line 5130 "parser.c"
-    break;
-
-  case 256: /* execute: '(' EXECUTE ps opts ')'  */
-#line 448 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("execute")), LINE, n_execute, hoist(push((yyvsp[-2].e), (yyvsp[-1].e)), true), NUMBER); }
-#line 5136 "parser.c"
-    break;
-
-  case 257: /* execute: '(' EXECUTE opts ps ')'  */
-#line 449 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("execute")), LINE, n_execute, hoist(push((yyvsp[-1].e), (yyvsp[-2].e)), true), NUMBER); }
-#line 5142 "parser.c"
-    break;
-
-  case 258: /* execute: '(' EXECUTE opts ps opts ')'  */
-#line 450 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("execute")), LINE, n_execute, hoist(push((yyvsp[-2].e), merge((yyvsp[-3].e), (yyvsp[-1].e))), true), NUMBER); }
-#line 5148 "parser.c"
-    break;
-
-  case 259: /* execute: '(' EXECUTE ps ')'  */
-#line 451 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("execute")), LINE, n_execute, hoist((yyvsp[-1].e), true), NUMBER); }
-#line 5154 "parser.c"
-    break;
-
-  case 260: /* rexx: '(' REXX ps opts ')'  */
-#line 452 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("rexx")), LINE, n_rexx, hoist(push((yyvsp[-2].e), (yyvsp[-1].e)), true), NUMBER); }
-#line 5160 "parser.c"
-    break;
-
-  case 261: /* rexx: '(' REXX opts ps ')'  */
-#line 453 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("rexx")), LINE, n_rexx, hoist(push((yyvsp[-1].e), (yyvsp[-2].e)), true), NUMBER); }
-#line 5166 "parser.c"
-    break;
-
-  case 262: /* rexx: '(' REXX opts ps opts ')'  */
-#line 454 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("rexx")), LINE, n_rexx, hoist(push((yyvsp[-2].e), merge((yyvsp[-3].e), (yyvsp[-1].e))), true), NUMBER); }
-#line 5172 "parser.c"
-    break;
-
-  case 263: /* rexx: '(' REXX ps ')'  */
-#line 455 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("rexx")), LINE, n_rexx, hoist((yyvsp[-1].e), true), NUMBER); }
-#line 5178 "parser.c"
-    break;
-
-  case 264: /* run: '(' RUN ps opts ')'  */
-#line 457 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push((yyvsp[-2].e), (yyvsp[-1].e)), true), NUMBER); }
-#line 5184 "parser.c"
-    break;
-
-  case 265: /* run: '(' RUN ps opts ps ')'  */
-#line 458 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge((yyvsp[-3].e), (yyvsp[-1].e)), (yyvsp[-2].e)), true), NUMBER); }
-#line 5190 "parser.c"
-    break;
-
-  case 266: /* run: '(' RUN ps opts ps opts ')'  */
-#line 459 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge((yyvsp[-4].e), (yyvsp[-2].e)), merge((yyvsp[-3].e), (yyvsp[-1].e))), true), NUMBER); }
-#line 5196 "parser.c"
-    break;
-
-  case 267: /* run: '(' RUN opts ps opts ps ')'  */
-#line 460 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge((yyvsp[-3].e), (yyvsp[-1].e)), merge((yyvsp[-4].e), (yyvsp[-2].e))), true), NUMBER); }
-#line 5202 "parser.c"
-    break;
-
-  case 268: /* run: '(' RUN opts ps ')'  */
-#line 461 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push((yyvsp[-1].e), (yyvsp[-2].e)), true), NUMBER); }
-#line 5208 "parser.c"
-    break;
-
-  case 269: /* run: '(' RUN opts ps opts ')'  */
-#line 462 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push((yyvsp[-2].e), merge((yyvsp[-3].e), (yyvsp[-1].e))), true), NUMBER); }
-#line 5214 "parser.c"
-    break;
-
-  case 270: /* run: '(' RUN ps ')'  */
-#line 463 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist((yyvsp[-1].e), true), NUMBER); }
-#line 5220 "parser.c"
-    break;
-
-  case 271: /* abort: '(' ABORT ps ')'  */
-#line 467 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("abort")), LINE, n_abort, (yyvsp[-1].e), NUMBER); }
-#line 5226 "parser.c"
-    break;
-
-  case 272: /* abort: '(' ABORT ')'  */
-#line 468 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("abort")), LINE, n_abort, NULL, NUMBER); }
-#line 5232 "parser.c"
-    break;
-
-  case 273: /* abort: '(' ABORT ps opts ')'  */
-#line 469 "../src/parser.y"
-                                                 { (yyval.e) = h_noopts(scanner, new_native(DBG_ALLOC(strdup("abort")), LINE, n_abort, (yyvsp[-2].e), NUMBER), (yyvsp[-1].e), LINE); }
-#line 5238 "parser.c"
-    break;
-
-  case 274: /* abort: '(' ABORT opts ')'  */
-#line 470 "../src/parser.y"
-                                                 { (yyval.e) = h_noopts(scanner, new_native(DBG_ALLOC(strdup("abort")), LINE, n_abort, NULL, NUMBER), (yyvsp[-1].e), LINE); }
-#line 5244 "parser.c"
-    break;
-
-  case 275: /* exit: '(' EXIT ps quiet ')'  */
-#line 471 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist(push((yyvsp[-2].e), (yyvsp[-1].e)), false), NUMBER); }
-#line 5250 "parser.c"
-    break;
-
-  case 276: /* exit: '(' EXIT quiet ps ')'  */
-#line 472 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist(push((yyvsp[-1].e), (yyvsp[-2].e)), false), NUMBER); }
-#line 5256 "parser.c"
-    break;
-
-  case 277: /* exit: '(' EXIT quiet ')'  */
-#line 473 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist(push(new_contxt(), (yyvsp[-1].e)), false), NUMBER); }
-#line 5262 "parser.c"
-    break;
-
-  case 278: /* exit: '(' EXIT ps ')'  */
-#line 474 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist((yyvsp[-1].e), false), NUMBER); }
-#line 5268 "parser.c"
-    break;
-
-  case 279: /* exit: '(' EXIT ')'  */
-#line 475 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, NULL, NUMBER); }
-#line 5274 "parser.c"
-    break;
-
-  case 280: /* onerror: '(' ONERROR vps ')'  */
-#line 476 "../src/parser.y"
+  case 259: /* onerror: '(' ONERROR vps ')'  */
+#line 583 "../src/parser.y"
                                                  { (yyval.e) = new_native(DBG_ALLOC(strdup("onerror")), LINE, n_procedure, push(new_contxt(),
                                                         new_custom(DBG_ALLOC(strdup("@onerror")), LINE, NULL, (yyvsp[-1].e))), DANGLE); }
-#line 5281 "parser.c"
+#line 4668 "parser.c"
     break;
 
-  case 281: /* onerror: '(' ONERROR ')'  */
-#line 478 "../src/parser.y"
+  case 260: /* onerror: '(' ONERROR ')'  */
+#line 585 "../src/parser.y"
                                                  { (yyval.e) = new_native(DBG_ALLOC(strdup("onerror")), LINE, n_procedure, push(new_contxt(),
                                                         new_custom(DBG_ALLOC(strdup("@onerror")), LINE, NULL, NULL)), NUMBER); }
-#line 5288 "parser.c"
+#line 4675 "parser.c"
     break;
 
-  case 282: /* onerror: '(' ONERROR nps ')'  */
-#line 480 "../src/parser.y"
+  case 261: /* onerror: '(' ONERROR nps ')'  */
+#line 587 "../src/parser.y"
                                                  { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value in (onerror) is ignored"); del((yyvsp[-1].e));
                                                    (yyval.e) = new_native(DBG_ALLOC(strdup("onerror")), LINE, n_procedure, push(new_contxt(),
                                                         new_custom(DBG_ALLOC(strdup("@onerror")), LINE, NULL, NULL)), NUMBER); }
-#line 5296 "parser.c"
+#line 4683 "parser.c"
     break;
 
-  case 283: /* reboot: '(' REBOOT ')'  */
-#line 483 "../src/parser.y"
+  case 262: /* reboot: '(' REBOOT ')'  */
+#line 590 "../src/parser.y"
                                                  { (yyval.e) = new_native(DBG_ALLOC(strdup("reboot")), LINE, n_reboot, NULL, NUMBER); }
-#line 5302 "parser.c"
+#line 4689 "parser.c"
     break;
 
-  case 284: /* trap: '(' TRAP nps vps ')'  */
-#line 484 "../src/parser.y"
+  case 263: /* trap: '(' TRAP nps vps ')'  */
+#line 591 "../src/parser.y"
                                                  { (yyval.e) = new_native(DBG_ALLOC(strdup("trap")), LINE, n_trap, push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), NUMBER); }
-#line 5308 "parser.c"
+#line 4695 "parser.c"
     break;
 
-  case 285: /* trap: '(' TRAP nps ')'  */
-#line 485 "../src/parser.y"
+  case 264: /* trap: '(' TRAP nps ')'  */
+#line 592 "../src/parser.y"
                                                  { (yyval.e) = new_native(DBG_ALLOC(strdup("trap")), LINE, n_trap, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 5314 "parser.c"
+#line 4701 "parser.c"
     break;
 
-  case 286: /* trap: '(' TRAP vps ')'  */
-#line 487 "../src/parser.y"
+  case 265: /* trap: '(' TRAP vps ')'  */
+#line 594 "../src/parser.y"
                                                  { (yyval.e) = new_native(DBG_ALLOC(strdup("trap")), LINE, n_trap, push(push(new_contxt(), push(new_contxt(), new_number(1))), (yyvsp[-1].e)), NUMBER); }
-#line 5320 "parser.c"
+#line 4707 "parser.c"
     break;
 
-  case 287: /* copyfiles: '(' COPYFILES opts ')'  */
-#line 492 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("copyfiles")), LINE, n_copyfiles, hoist((yyvsp[-1].e), false), STRING); }
-#line 5326 "parser.c"
+  case 266: /* copyfiles: '(' COPYFILES oos ')'  */
+#line 599 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "copyfiles", LINE, n_copyfiles, (yyvsp[-1].e), 1, -1, STRING, O_LIFT); }
+#line 4713 "parser.c"
     break;
 
-  case 288: /* copyfiles: '(' COPYFILES vps ')'  */
-#line 493 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("copyfiles")), LINE, n_copyfiles, hoist((yyvsp[-1].e), false), STRING), 0); }
-#line 5332 "parser.c"
+  case 267: /* copylib: '(' COPYLIB oos ')'  */
+#line 600 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "copylib", LINE, n_copylib, (yyvsp[-1].e), 1, -1, NUMBER, O_LIFT); }
+#line 4719 "parser.c"
     break;
 
-  case 289: /* copyfiles: '(' COPYFILES ovs ')'  */
-#line 494 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("copyfiles")), LINE, n_copyfiles, hoist((yyvsp[-1].e), false), STRING), 0); }
-#line 5338 "parser.c"
+  case 268: /* delete: '(' DELETE vos ')'  */
+#line 601 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "delete", LINE, n_delete, (yyvsp[-1].e), 1, -1, NUMBER, O_MERGE); }
+#line 4725 "parser.c"
     break;
 
-  case 290: /* copylib: '(' COPYLIB opts ')'  */
-#line 495 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("copylib")), LINE, n_copylib, hoist((yyvsp[-1].e), false), NUMBER); }
-#line 5344 "parser.c"
-    break;
-
-  case 291: /* copylib: '(' COPYLIB vps ')'  */
-#line 496 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("copylib")), LINE, n_copylib, hoist((yyvsp[-1].e), false), NUMBER), 0); }
-#line 5350 "parser.c"
-    break;
-
-  case 292: /* delete: '(' DELETE ps opts ')'  */
-#line 497 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist(merge((yyvsp[-2].e), (yyvsp[-1].e)), false), NUMBER); }
-#line 5356 "parser.c"
-    break;
-
-  case 293: /* delete: '(' DELETE opts ps ')'  */
-#line 498 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist(merge((yyvsp[-1].e), (yyvsp[-2].e)), false), NUMBER); }
-#line 5362 "parser.c"
-    break;
-
-  case 294: /* delete: '(' DELETE opts ps opts ')'  */
-#line 499 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist(merge((yyvsp[-2].e), merge((yyvsp[-3].e), (yyvsp[-1].e))), false), NUMBER); }
-#line 5368 "parser.c"
-    break;
-
-  case 295: /* delete: '(' DELETE ps ')'  */
-#line 500 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist((yyvsp[-1].e), false), NUMBER); }
-#line 5374 "parser.c"
-    break;
-
-  case 296: /* delete: '(' DELETE opts ')'  */
-#line 501 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e), "warning, (delete) without a file name, an error when executed"); del((yyvsp[-1].e)); (yyval.e) = h_deferred("delete", LINE, ERR_MIN_ARGS, NUMBER); }
-#line 5380 "parser.c"
-    break;
-
-  case 297: /* delete: '(' DELETE ps opts ps opts ')'  */
-#line 502 "../src/parser.y"
+  case 269: /* delete: '(' DELETE ps opts ps opts ')'  */
+#line 602 "../src/parser.y"
                                                  { size_t n = 0; while(exists((yyvsp[-4].e)->children[n])) { n++; }
                                                    (yyval.e) = lift(new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist(merge((yyvsp[-4].e), merge((yyvsp[-3].e), merge((yyvsp[-2].e), (yyvsp[-1].e)))), false), NUMBER), n); }
-#line 5387 "parser.c"
+#line 4732 "parser.c"
     break;
 
-  case 298: /* exists: '(' EXISTS p ')'  */
-#line 504 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("exists")), LINE, n_exists, hoist(push(new_contxt(), (yyvsp[-1].e)), false), NUMBER); }
-#line 5393 "parser.c"
+  case 270: /* exists: '(' EXISTS vos ')'  */
+#line 604 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "exists", LINE, n_exists, (yyvsp[-1].e), 1, 1, NUMBER, O_MERGE | CBM); }
+#line 4738 "parser.c"
     break;
 
-  case 299: /* exists: '(' EXISTS p opts ')'  */
-#line 505 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("exists")), LINE, n_exists, hoist(merge(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), false), NUMBER); }
-#line 5399 "parser.c"
+  case 271: /* expandpath: '(' EXPANDPATH vos ')'  */
+#line 605 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "expandpath", LINE, n_expandpath, (yyvsp[-1].e), 1, 1, STRING, O_MERGE | CBM); }
+#line 4744 "parser.c"
     break;
 
-  case 300: /* exists: '(' EXISTS opts p ')'  */
-#line 506 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("exists")), LINE, n_exists, hoist(merge(push(new_contxt(), (yyvsp[-1].e)), (yyvsp[-2].e)), false), NUMBER); }
-#line 5405 "parser.c"
+  case 272: /* fileonly: '(' FILEONLY vs ')'  */
+#line 606 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "fileonly", LINE, n_fileonly, (yyvsp[-1].e), 1, 1, STRING, O_NONE | CBM); }
+#line 4750 "parser.c"
     break;
 
-  case 301: /* exists: '(' EXISTS p ps ')'  */
-#line 507 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, too many arguments to (exists), an error when executed"); del((yyvsp[-2].e)); del((yyvsp[-1].e));
-                                                   (yyval.e) = h_deferred("exists", LINE, ERR_MAX_ARGS, NUMBER); }
+  case 273: /* foreach: '(' FOREACH pp vps ')'  */
+#line 607 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("foreach")), LINE, n_foreach, push((yyvsp[-2].e), (yyvsp[-1].e)), NUMBER); }
+#line 4756 "parser.c"
+    break;
+
+  case 274: /* foreach: '(' FOREACH pp ')'  */
+#line 608 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("foreach")), LINE, n_foreach, push((yyvsp[-1].e), new_contxt()), NUMBER); }
+#line 4762 "parser.c"
+    break;
+
+  case 275: /* makeassign: '(' MAKEASSIGN pp safe ')'  */
+#line 609 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push((yyvsp[-2].e), (yyvsp[-1].e)), false), NUMBER); }
+#line 4768 "parser.c"
+    break;
+
+  case 276: /* makeassign: '(' MAKEASSIGN pp '(' safe ')' ')'  */
+#line 610 "../src/parser.y"
+                                                   { (yyval.e) = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push((yyvsp[-4].e), (yyvsp[-2].e)), false), NUMBER); }
+#line 4774 "parser.c"
+    break;
+
+  case 277: /* makeassign: '(' MAKEASSIGN pp ')'  */
+#line 611 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist((yyvsp[-1].e), false), NUMBER); }
+#line 4780 "parser.c"
+    break;
+
+  case 278: /* makeassign: '(' MAKEASSIGN p safe ')'  */
+#line 612 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), false), NUMBER); }
+#line 4786 "parser.c"
+    break;
+
+  case 279: /* makeassign: '(' MAKEASSIGN p '(' safe ')' ')'  */
+#line 613 "../src/parser.y"
+                                                  { (yyval.e) = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push(push(new_contxt(), (yyvsp[-4].e)), (yyvsp[-2].e)), false), NUMBER); }
+#line 4792 "parser.c"
+    break;
+
+  case 280: /* makeassign: '(' MAKEASSIGN p ')'  */
+#line 614 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push(new_contxt(), (yyvsp[-1].e)), false), NUMBER); }
+#line 4798 "parser.c"
+    break;
+
+  case 281: /* makeassign: '(' MAKEASSIGN ')'  */
+#line 615 "../src/parser.y"
+                                                 { (yyval.e) = h_count(scanner, "makeassign", LINE, NULL, 1, 2, true); }
+#line 4804 "parser.c"
+    break;
+
+  case 282: /* makeassign: '(' MAKEASSIGN pp ps ')'  */
+#line 616 "../src/parser.y"
+                                                 { (yyval.e) = h_count(scanner, "makeassign", LINE, merge((yyvsp[-2].e), (yyvsp[-1].e)), 1, 2, true); }
+#line 4810 "parser.c"
+    break;
+
+  case 283: /* makedir: '(' MAKEDIR vos ')'  */
+#line 617 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "makedir", LINE, n_makedir, (yyvsp[-1].e), 1, 1, NUMBER, O_MERGE | CBM); }
+#line 4816 "parser.c"
+    break;
+
+  case 284: /* protect: '(' PROTECT vos ')'  */
+#line 618 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "protect", LINE, n_protect, (yyvsp[-1].e), 1, 2, NUMBER, O_MERGE | CBM); }
+#line 4822 "parser.c"
+    break;
+
+  case 285: /* startup: '(' STARTUP p opts ')'  */
+#line 621 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), false), NUMBER); }
+#line 4828 "parser.c"
+    break;
+
+  case 286: /* startup: '(' STARTUP p nps opts ')'  */
+#line 622 "../src/parser.y"
+                                                 { yywarn(scanner, (yyvsp[-2].e)->children[0], "warning, extra value to (startup) is ignored"); del((yyvsp[-2].e)); (yyval.e) = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), (yyvsp[-3].e)), (yyvsp[-1].e)), false), NUMBER); }
+#line 4834 "parser.c"
+    break;
+
+  case 287: /* startup: '(' STARTUP opts p ')'  */
+#line 623 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), (yyvsp[-1].e)), (yyvsp[-2].e)), false), NUMBER); }
+#line 4840 "parser.c"
+    break;
+
+  case 288: /* startup: '(' STARTUP opts p opts ')'  */
+#line 624 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), (yyvsp[-2].e)), merge((yyvsp[-3].e), (yyvsp[-1].e))), false), NUMBER); }
+#line 4846 "parser.c"
+    break;
+
+  case 289: /* startup: '(' STARTUP opts ')'  */
+#line 625 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@app-name")), LINE)), (yyvsp[-1].e)), false), NUMBER); }
+#line 4852 "parser.c"
+    break;
+
+  case 290: /* startup: '(' STARTUP p ')'  */
+#line 626 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(push(new_contxt(), (yyvsp[-1].e)), false), NUMBER); }
+#line 4858 "parser.c"
+    break;
+
+  case 291: /* startup: '(' STARTUP p vps ')'  */
+#line 627 "../src/parser.y"
+                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), false), NUMBER), 1); }
+#line 4864 "parser.c"
+    break;
+
+  case 292: /* startup: '(' STARTUP ')'  */
+#line 628 "../src/parser.y"
+                                                 { (yyval.e) = h_count(scanner, "startup", LINE, NULL, 1, 1, true); }
+#line 4870 "parser.c"
+    break;
+
+  case 293: /* startup: '(' STARTUP p nps ')'  */
+#line 629 "../src/parser.y"
+                                                 { (yyval.e) = h_count(scanner, "startup", LINE, merge(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), 1, 1, true); }
+#line 4876 "parser.c"
+    break;
+
+  case 294: /* textfile: '(' TEXTFILE oos ')'  */
+#line 630 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "textfile", LINE, n_textfile, (yyvsp[-1].e), 1, -1, NUMBER, O_LIFT); }
+#line 4882 "parser.c"
+    break;
+
+  case 295: /* tooltype: '(' TOOLTYPE oos ')'  */
+#line 631 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "tooltype", LINE, n_tooltype, (yyvsp[-1].e), 1, -1, NUMBER, O_LIFT); }
+#line 4888 "parser.c"
+    break;
+
+  case 296: /* transcript: '(' TRANSCRIPT vs ')'  */
+#line 632 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "transcript", LINE, n_transcript, (yyvsp[-1].e), 1, -1, NUMBER, O_NONE); }
+#line 4894 "parser.c"
+    break;
+
+  case 297: /* rename: '(' RENAME vos ')'  */
+#line 633 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "rename", LINE, n_rename, (yyvsp[-1].e), 2, 2, NUMBER, O_MERGE | CBM); }
+#line 4900 "parser.c"
+    break;
+
+  case 298: /* complete: '(' COMPLETE vs ')'  */
+#line 637 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "complete", LINE, n_complete, (yyvsp[-1].e), 1, -1, NUMBER, O_NONE); }
+#line 4906 "parser.c"
+    break;
+
+  case 299: /* debug: '(' DEBUG vs ')'  */
+#line 638 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "debug", LINE, n_debug, (yyvsp[-1].e), 0, -1, NUMBER, O_NONE); }
+#line 4912 "parser.c"
+    break;
+
+  case 300: /* message: '(' MESSAGE vos ')'  */
+#line 639 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "message", LINE, n_message, (yyvsp[-1].e), 1, -1, NUMBER, O_MERGE); }
+#line 4918 "parser.c"
+    break;
+
+  case 301: /* user: '(' USER vs ')'  */
+#line 640 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "user", LINE, n_user, (yyvsp[-1].e), 1, 1, NUMBER, O_NONE | CBM); }
+#line 4924 "parser.c"
+    break;
+
+  case 302: /* welcome: '(' WELCOME vs ')'  */
+#line 641 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "welcome", LINE, n_welcome, (yyvsp[-1].e), 0, -1, NUMBER, O_NONE); }
+#line 4930 "parser.c"
+    break;
+
+  case 303: /* working: '(' WORKING vos ')'  */
+#line 642 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "working", LINE, n_working, (yyvsp[-1].e), 0, -1, NUMBER, O_IGNORE); }
+#line 4936 "parser.c"
+    break;
+
+  case 304: /* and: '(' AND vs ')'  */
+#line 646 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "AND", LINE, n_and, (yyvsp[-1].e), 1, -1, NUMBER, O_NONE); }
+#line 4942 "parser.c"
+    break;
+
+  case 305: /* bitand: '(' BITAND vs ')'  */
+#line 647 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "BITAND", LINE, n_bitand, (yyvsp[-1].e), 1, -1, NUMBER, O_NONE); }
+#line 4948 "parser.c"
+    break;
+
+  case 306: /* bitnot: '(' BITNOT vs ')'  */
+#line 648 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "BITNOT", LINE, n_bitnot, (yyvsp[-1].e), 1, 1, NUMBER, O_NONE | CBM); }
+#line 4954 "parser.c"
+    break;
+
+  case 307: /* bitor: '(' BITOR vs ')'  */
+#line 649 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "BITOR", LINE, n_bitor, (yyvsp[-1].e), 1, -1, NUMBER, O_NONE); }
+#line 4960 "parser.c"
+    break;
+
+  case 308: /* bitxor: '(' BITXOR vs ')'  */
+#line 650 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "BITXOR", LINE, n_bitxor, (yyvsp[-1].e), 1, -1, NUMBER, O_NONE); }
+#line 4966 "parser.c"
+    break;
+
+  case 309: /* not: '(' NOT vs ')'  */
+#line 651 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "NOT", LINE, n_not, (yyvsp[-1].e), 1, 1, NUMBER, O_NONE | CBM); }
+#line 4972 "parser.c"
+    break;
+
+  case 310: /* in: '(' IN p ps ')'  */
+#line 652 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("IN")), LINE, n_in, push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), NUMBER); }
+#line 4978 "parser.c"
+    break;
+
+  case 311: /* in: '(' IN ')'  */
+#line 653 "../src/parser.y"
+                                                 { (yyval.e) = h_count(scanner, "in", LINE, NULL, 2, -1, false); }
+#line 4984 "parser.c"
+    break;
+
+  case 312: /* in: '(' IN p ')'  */
+#line 654 "../src/parser.y"
+                                                 { (yyval.e) = h_count(scanner, "in", LINE, push(new_contxt(), (yyvsp[-1].e)), 2, -1, false); }
+#line 4990 "parser.c"
+    break;
+
+  case 313: /* or: '(' OR vs ')'  */
+#line 655 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "OR", LINE, n_or, (yyvsp[-1].e), 1, -1, NUMBER, O_NONE); }
+#line 4996 "parser.c"
+    break;
+
+  case 314: /* shiftleft: '(' SHIFTLEFT vs ')'  */
+#line 656 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "shiftleft", LINE, n_shiftleft, (yyvsp[-1].e), 2, 2, NUMBER, O_NONE | CBM); }
+#line 5002 "parser.c"
+    break;
+
+  case 315: /* shiftright: '(' SHIFTRIGHT vs ')'  */
+#line 657 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "shiftright", LINE, n_shiftright, (yyvsp[-1].e), 2, 2, NUMBER, O_NONE | CBM); }
+#line 5008 "parser.c"
+    break;
+
+  case 316: /* xor: '(' XOR vs ')'  */
+#line 658 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "XOR", LINE, n_xor, (yyvsp[-1].e), 1, -1, NUMBER, O_NONE); }
+#line 5014 "parser.c"
+    break;
+
+  case 317: /* closemedia: '(' CLOSEMEDIA p ')'  */
+#line 662 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("closemedia")), LINE, n_closemedia, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
+#line 5020 "parser.c"
+    break;
+
+  case 318: /* effect: '(' EFFECT pp pp ')'  */
+#line 663 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("effect")), LINE, n_effect, merge((yyvsp[-2].e), (yyvsp[-1].e)), NUMBER); }
+#line 5026 "parser.c"
+    break;
+
+  case 319: /* setmedia: '(' SETMEDIA pp ')'  */
+#line 664 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("setmedia")), LINE, n_setmedia, (yyvsp[-1].e), NUMBER); }
+#line 5032 "parser.c"
+    break;
+
+  case 320: /* setmedia: '(' SETMEDIA pp p ')'  */
+#line 665 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("setmedia")), LINE, n_setmedia, push((yyvsp[-2].e), (yyvsp[-1].e)), NUMBER); }
+#line 5038 "parser.c"
+    break;
+
+  case 321: /* showmedia: '(' SHOWMEDIA pp pp ps ')'  */
+#line 666 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("showmedia")), LINE, n_showmedia, merge(merge((yyvsp[-3].e), (yyvsp[-2].e)), (yyvsp[-1].e)), NUMBER); }
+#line 5044 "parser.c"
+    break;
+
+  case 322: /* database: '(' DATABASE vs ')'  */
+#line 670 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "database", LINE, n_database, (yyvsp[-1].e), 1, 2, STRING, O_NONE | CBM); }
+#line 5050 "parser.c"
+    break;
+
+  case 323: /* earlier: '(' EARLIER vs ')'  */
+#line 671 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "earlier", LINE, n_earlier, (yyvsp[-1].e), 2, 2, NUMBER, O_NONE | CBM); }
+#line 5056 "parser.c"
+    break;
+
+  case 324: /* getassign: '(' GETASSIGN vs ')'  */
+#line 672 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "getassign", LINE, n_getassign, (yyvsp[-1].e), 1, 2, STRING, O_NONE | CBM); }
+#line 5062 "parser.c"
+    break;
+
+  case 325: /* getdevice: '(' GETDEVICE vs ')'  */
+#line 673 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "getdevice", LINE, n_getdevice, (yyvsp[-1].e), 1, 1, STRING, O_NONE | CBM); }
+#line 5068 "parser.c"
+    break;
+
+  case 326: /* getdiskspace: '(' GETDISKSPACE vs ')'  */
+#line 674 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "getdiskspace", LINE, n_getdiskspace, (yyvsp[-1].e), 1, 2, NUMBER, O_NONE | CBM); }
+#line 5074 "parser.c"
+    break;
+
+  case 327: /* getenv: '(' GETENV vs ')'  */
+#line 675 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "getenv", LINE, n_getenv, (yyvsp[-1].e), 1, 1, STRING, O_NONE | CBM); }
+#line 5080 "parser.c"
+    break;
+
+  case 328: /* getsize: '(' GETSIZE vs ')'  */
+#line 676 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "getsize", LINE, n_getsize, (yyvsp[-1].e), 1, 1, NUMBER, O_NONE | CBM); }
+#line 5086 "parser.c"
+    break;
+
+  case 329: /* getsum: '(' GETSUM vs ')'  */
+#line 677 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "getsum", LINE, n_getsum, (yyvsp[-1].e), 1, 1, NUMBER, O_NONE | CBM); }
+#line 5092 "parser.c"
+    break;
+
+  case 330: /* getversion: '(' GETVERSION ')'  */
+#line 678 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, NULL, NUMBER); }
+#line 5098 "parser.c"
+    break;
+
+  case 331: /* getversion: '(' GETVERSION p ')'  */
+#line 679 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, hoist(push(new_contxt(), (yyvsp[-1].e)), false), NUMBER); }
+#line 5104 "parser.c"
+    break;
+
+  case 332: /* getversion: '(' GETVERSION p resident ')'  */
+#line 680 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, hoist(push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), false), NUMBER); }
+#line 5110 "parser.c"
+    break;
+
+  case 333: /* getversion: '(' GETVERSION resident p ')'  */
+#line 681 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, hoist(push(push(new_contxt(), (yyvsp[-1].e)), (yyvsp[-2].e)), false), NUMBER); }
+#line 5116 "parser.c"
+    break;
+
+  case 334: /* getversion: '(' GETVERSION resident ')'  */
+#line 682 "../src/parser.y"
+                                                 { del((yyvsp[-1].e)); (yyval.e) = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, NULL, NUMBER); }
+#line 5122 "parser.c"
+    break;
+
+  case 335: /* getversion: '(' GETVERSION p ps ')'  */
+#line 683 "../src/parser.y"
+                                                 { (yyval.e) = h_count(scanner, "getversion", LINE, merge(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), 0, 1, true); }
+#line 5128 "parser.c"
+    break;
+
+  case 336: /* iconinfo: '(' ICONINFO oos ')'  */
+#line 684 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "iconinfo", LINE, n_iconinfo, (yyvsp[-1].e), 1, -1, NUMBER, O_LIFT); }
+#line 5134 "parser.c"
+    break;
+
+  case 337: /* querydisplay: '(' QUERYDISPLAY pp ')'  */
+#line 685 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("querydisplay")), LINE, n_querydisplay, (yyvsp[-1].e), NUMBER); }
+#line 5140 "parser.c"
+    break;
+
+  case 338: /* dcl: '(' DCL sym par s ')'  */
+#line 689 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom((yyvsp[-3].s), LINE, (yyvsp[-2].e), (yyvsp[-1].e))), NUMBER); }
+#line 5146 "parser.c"
+    break;
+
+  case 339: /* dcl: '(' DCL sym par s np ')'  */
+#line 690 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom((yyvsp[-4].s), LINE, (yyvsp[-3].e), push((yyvsp[-2].e), (yyvsp[-1].e)))), NUMBER); }
+#line 5152 "parser.c"
+    break;
+
+  case 340: /* dcl: '(' DCL sym par cp ')'  */
+#line 691 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom((yyvsp[-3].s), LINE, (yyvsp[-2].e), push(new_contxt(), (yyvsp[-1].e)))), NUMBER); }
+#line 5158 "parser.c"
+    break;
+
+  case 341: /* dcl: '(' DCL sym par ')'  */
+#line 692 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom((yyvsp[-2].s), LINE, (yyvsp[-1].e), NULL)), NUMBER); }
+#line 5164 "parser.c"
+    break;
+
+  case 342: /* dcl: '(' DCL sym s ')'  */
+#line 693 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom((yyvsp[-2].s), LINE, NULL, (yyvsp[-1].e))), NUMBER); }
+#line 5170 "parser.c"
+    break;
+
+  case 343: /* dcl: '(' DCL sym s np ')'  */
+#line 694 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom((yyvsp[-3].s), LINE, NULL, push((yyvsp[-2].e), (yyvsp[-1].e)))), NUMBER); }
+#line 5176 "parser.c"
+    break;
+
+  case 344: /* dcl: '(' DCL sym cp ')'  */
+#line 695 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom((yyvsp[-2].s), LINE, NULL, push(new_contxt(), (yyvsp[-1].e)))), NUMBER); }
+#line 5182 "parser.c"
+    break;
+
+  case 345: /* dcl: '(' DCL sym ')'  */
+#line 696 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom((yyvsp[-1].s), LINE, NULL, NULL)), NUMBER); }
+#line 5188 "parser.c"
+    break;
+
+  case 346: /* cus: '(' SYM ps ')'  */
+#line 697 "../src/parser.y"
+                                                 { (yyval.e) = new_cusref((yyvsp[-2].s), LINE, (yyvsp[-1].e)); }
+#line 5194 "parser.c"
+    break;
+
+  case 347: /* cus: '(' SYM ')'  */
+#line 698 "../src/parser.y"
+                                                 { (yyval.e) = new_cusref((yyvsp[-1].s), LINE, NULL); }
+#line 5200 "parser.c"
+    break;
+
+  case 348: /* cus: '(' SYM ps opts ')'  */
+#line 699 "../src/parser.y"
+                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, option in a procedure call or format clause");
+                                                   (yyval.e) = new_cusref((yyvsp[-3].s), LINE, push((yyvsp[-2].e), nest((yyvsp[-1].e)))); }
+#line 5207 "parser.c"
+    break;
+
+  case 349: /* cus: '(' SYM opts ')'  */
+#line 701 "../src/parser.y"
+                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, option in a procedure call or format clause");
+                                                   (yyval.e) = new_cusref((yyvsp[-2].s), LINE, push(new_contxt(), nest((yyvsp[-1].e)))); }
+#line 5214 "parser.c"
+    break;
+
+  case 350: /* askbool: '(' ASKBOOL oos ')'  */
+#line 706 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "askbool", LINE, n_askbool, (yyvsp[-1].e), 0, -1, NUMBER, O_LIFT); }
+#line 5220 "parser.c"
+    break;
+
+  case 351: /* askchoice: '(' ASKCHOICE oos ')'  */
+#line 707 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "askchoice", LINE, n_askchoice, (yyvsp[-1].e), 1, -1, NUMBER, O_LIFT); }
+#line 5226 "parser.c"
+    break;
+
+  case 352: /* askdir: '(' ASKDIR oos ')'  */
+#line 708 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "askdir", LINE, n_askdir, (yyvsp[-1].e), 0, -1, STRING, O_LIFT); }
+#line 5232 "parser.c"
+    break;
+
+  case 353: /* askdisk: '(' ASKDISK oos ')'  */
+#line 709 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "askdisk", LINE, n_askdisk, (yyvsp[-1].e), 1, -1, NUMBER, O_LIFT); }
+#line 5238 "parser.c"
+    break;
+
+  case 354: /* askfile: '(' ASKFILE oos ')'  */
+#line 710 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "askfile", LINE, n_askfile, (yyvsp[-1].e), 0, -1, STRING, O_LIFT); }
+#line 5244 "parser.c"
+    break;
+
+  case 355: /* asknumber: '(' ASKNUMBER oos ')'  */
+#line 711 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "asknumber", LINE, n_asknumber, (yyvsp[-1].e), 0, -1, NUMBER, O_LIFT); }
+#line 5250 "parser.c"
+    break;
+
+  case 356: /* askoptions: '(' ASKOPTIONS oos ')'  */
+#line 712 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "askoptions", LINE, n_askoptions, (yyvsp[-1].e), 1, -1, NUMBER, O_LIFT); }
+#line 5256 "parser.c"
+    break;
+
+  case 357: /* askstring: '(' ASKSTRING oos ')'  */
+#line 713 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "askstring", LINE, n_askstring, (yyvsp[-1].e), 0, -1, STRING, O_LIFT); }
+#line 5262 "parser.c"
+    break;
+
+  case 358: /* cat: '(' CAT vos ')'  */
+#line 717 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "cat", LINE, n_cat, (yyvsp[-1].e), 1, -1, STRING, O_NEST); }
+#line 5268 "parser.c"
+    break;
+
+  case 359: /* fmt: '(' STR ps ')'  */
+#line 718 "../src/parser.y"
+                                                 { (yyval.e) = new_native((yyvsp[-2].s), LINE, n_fmt, (yyvsp[-1].e), STRING); }
+#line 5274 "parser.c"
+    break;
+
+  case 360: /* fmt: '(' STR ')'  */
+#line 719 "../src/parser.y"
+                                                 { (yyval.e) = new_native((yyvsp[-1].s), LINE, n_fmt, NULL, STRING); }
+#line 5280 "parser.c"
+    break;
+
+  case 361: /* fmt: '(' STR ps opts ')'  */
+#line 720 "../src/parser.y"
+                                                 { (yyval.e) = new_native((yyvsp[-3].s), LINE, n_fmt, push((yyvsp[-2].e), nest((yyvsp[-1].e))), STRING); }
+#line 5286 "parser.c"
+    break;
+
+  case 362: /* fmt: '(' STR opts ')'  */
+#line 721 "../src/parser.y"
+                                                 { (yyval.e) = new_native((yyvsp[-2].s), LINE, n_fmt, push(new_contxt(), nest((yyvsp[-1].e))), STRING); }
+#line 5292 "parser.c"
+    break;
+
+  case 363: /* pathonly: '(' PATHONLY vs ')'  */
+#line 722 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "pathonly", LINE, n_pathonly, (yyvsp[-1].e), 1, 1, STRING, O_NONE | CBM); }
+#line 5298 "parser.c"
+    break;
+
+  case 364: /* patmatch: '(' PATMATCH vs ')'  */
+#line 723 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "patmatch", LINE, n_patmatch, (yyvsp[-1].e), 2, 2, NUMBER, O_NONE | CBM); }
+#line 5304 "parser.c"
+    break;
+
+  case 365: /* strlen: '(' STRLEN vs ')'  */
+#line 724 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "strlen", LINE, n_strlen, (yyvsp[-1].e), 1, 1, NUMBER, O_NONE | CBM); }
+#line 5310 "parser.c"
+    break;
+
+  case 366: /* substr: '(' SUBSTR vs ')'  */
+#line 725 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "substr", LINE, n_substr, (yyvsp[-1].e), 2, 3, STRING, O_NONE | CBM); }
+#line 5316 "parser.c"
+    break;
+
+  case 367: /* tackon: '(' TACKON vos ')'  */
+#line 726 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "tackon", LINE, n_tackon, (yyvsp[-1].e), 2, 2, STRING, O_NEST | CBM); }
+#line 5322 "parser.c"
+    break;
+
+  case 368: /* set: '(' SET sargs ')'  */
+#line 730 "../src/parser.y"
+                                                 { (yyval.e) = (yyvsp[-1].e); }
+#line 5328 "parser.c"
+    break;
+
+  case 369: /* set: '(' SET DEFAULT sargs ')'  */
+#line 731 "../src/parser.y"
+                                                 { (yyval.e) = (yyvsp[-1].e); }
+#line 5334 "parser.c"
+    break;
+
+  case 370: /* sargs: sps  */
+#line 734 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("set")), LINE, n_set, (yyvsp[0].e), DANGLE); }
+#line 5340 "parser.c"
+    break;
+
+  case 371: /* sargs: cp  */
+#line 735 "../src/parser.y"
+                                                 { (yyval.e) = h_badname(scanner, NULL, (yyvsp[0].e), NULL, LINE); }
+#line 5346 "parser.c"
+    break;
+
+  case 372: /* sargs: cp ps  */
+#line 736 "../src/parser.y"
+                                                 { (yyval.e) = h_badname(scanner, NULL, (yyvsp[-1].e), (yyvsp[0].e), LINE); }
+#line 5352 "parser.c"
+    break;
+
+  case 373: /* sargs: vp  */
+#line 737 "../src/parser.y"
+                                                 { (yyval.e) = h_badname(scanner, NULL, (yyvsp[0].e), NULL, LINE); }
+#line 5358 "parser.c"
+    break;
+
+  case 374: /* sargs: vp ps  */
+#line 738 "../src/parser.y"
+                                                 { (yyval.e) = h_badname(scanner, NULL, (yyvsp[-1].e), (yyvsp[0].e), LINE); }
+#line 5364 "parser.c"
+    break;
+
+  case 375: /* sargs: spsx cp  */
+#line 739 "../src/parser.y"
+                                                 { (yyval.e) = h_badname(scanner, (yyvsp[-1].e), (yyvsp[0].e), NULL, LINE); }
+#line 5370 "parser.c"
+    break;
+
+  case 376: /* sargs: spsx cp ps  */
+#line 740 "../src/parser.y"
+                                                 { (yyval.e) = h_badname(scanner, (yyvsp[-2].e), (yyvsp[-1].e), (yyvsp[0].e), LINE); }
+#line 5376 "parser.c"
+    break;
+
+  case 377: /* sargs: spsx vp  */
+#line 741 "../src/parser.y"
+                                                 { (yyval.e) = h_badname(scanner, (yyvsp[-1].e), (yyvsp[0].e), NULL, LINE); }
+#line 5382 "parser.c"
+    break;
+
+  case 378: /* sargs: spsx vp ps  */
+#line 742 "../src/parser.y"
+                                                 { (yyval.e) = h_badname(scanner, (yyvsp[-2].e), (yyvsp[-1].e), (yyvsp[0].e), LINE); }
+#line 5388 "parser.c"
+    break;
+
+  case 379: /* symbolset: '(' SYMBOLSET ps ')'  */
+#line 743 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("symbolset")), LINE, n_symbolset, (yyvsp[-1].e), DANGLE); }
+#line 5394 "parser.c"
+    break;
+
+  case 380: /* symbolval: '(' SYMBOLVAL vs ')'  */
+#line 744 "../src/parser.y"
+                                                 { (yyval.e) = h_cmd(scanner, "symbolval", LINE, n_symbolval, (yyvsp[-1].e), 1, 1, NUMBER, O_NONE | CBM); }
+#line 5400 "parser.c"
+    break;
+
+  case 381: /* openwbobject: '(' OPENWBOBJECT p ')'  */
+#line 748 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("openwbobject")), LINE, n_openwbobject, hoist(push(new_contxt(), (yyvsp[-1].e)), false), NUMBER); }
+#line 5406 "parser.c"
+    break;
+
+  case 382: /* openwbobject: '(' OPENWBOBJECT p opts ')'  */
+#line 749 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("openwbobject")), LINE, n_openwbobject, hoist(merge(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), false), NUMBER); }
 #line 5412 "parser.c"
     break;
 
-  case 302: /* expandpath: '(' EXPANDPATH p ')'  */
-#line 509 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("expandpath")), LINE, n_expandpath, hoist(push(new_contxt(), (yyvsp[-1].e)), false), STRING); }
+  case 383: /* openwbobject: '(' OPENWBOBJECT opts p ')'  */
+#line 750 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("openwbobject")), LINE, n_openwbobject, hoist(merge(push(new_contxt(), (yyvsp[-1].e)), (yyvsp[-2].e)), false), NUMBER); }
 #line 5418 "parser.c"
     break;
 
-  case 303: /* expandpath: '(' EXPANDPATH p opts ')'  */
-#line 510 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("expandpath")), LINE, n_expandpath, hoist(merge(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), false), STRING); }
+  case 384: /* openwbobject: '(' OPENWBOBJECT opts p opts ')'  */
+#line 751 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("openwbobject")), LINE, n_openwbobject, hoist(merge(push(new_contxt(), (yyvsp[-2].e)), merge((yyvsp[-3].e), (yyvsp[-1].e))), false), NUMBER); }
 #line 5424 "parser.c"
     break;
 
-  case 304: /* expandpath: '(' EXPANDPATH opts p ')'  */
-#line 511 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("expandpath")), LINE, n_expandpath, hoist(merge(push(new_contxt(), (yyvsp[-1].e)), (yyvsp[-2].e)), false), STRING); }
+  case 385: /* showwbobject: '(' SHOWWBOBJECT p ')'  */
+#line 752 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("showwbobject")), LINE, n_showwbobject, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
 #line 5430 "parser.c"
     break;
 
-  case 305: /* fileonly: '(' FILEONLY p ')'  */
-#line 512 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("fileonly")), LINE, n_fileonly, push(new_contxt(), (yyvsp[-1].e)), STRING); }
+  case 386: /* closewbobject: '(' CLOSEWBOBJECT p ')'  */
+#line 753 "../src/parser.y"
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("closewbobject")), LINE, n_closewbobject, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
 #line 5436 "parser.c"
     break;
 
-  case 306: /* foreach: '(' FOREACH pp vps ')'  */
-#line 513 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("foreach")), LINE, n_foreach, push((yyvsp[-2].e), (yyvsp[-1].e)), NUMBER); }
+  case 387: /* all: '(' ALL nvs ')'  */
+#line 758 "../src/parser.y"
+                                                 { (yyval.e) = h_flag(scanner, "all", OPT_ALL, (yyvsp[-1].e)); }
 #line 5442 "parser.c"
     break;
 
-  case 307: /* foreach: '(' FOREACH pp ')'  */
-#line 514 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("foreach")), LINE, n_foreach, push((yyvsp[-1].e), new_contxt()), NUMBER); }
+  case 388: /* append: '(' APPEND ps ')'  */
+#line 759 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("append")), OPT_APPEND, (yyvsp[-1].e)); }
 #line 5448 "parser.c"
     break;
 
-  case 308: /* makeassign: '(' MAKEASSIGN pp safe ')'  */
-#line 515 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push((yyvsp[-2].e), (yyvsp[-1].e)), false), NUMBER); }
+  case 389: /* append: '(' APPEND ps opts ')'  */
+#line 760 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("append")), OPT_APPEND, keep((yyvsp[-2].e), (yyvsp[-1].e), OPT_INCLUDE)); }
 #line 5454 "parser.c"
     break;
 
-  case 309: /* makeassign: '(' MAKEASSIGN pp '(' safe ')' ')'  */
-#line 516 "../src/parser.y"
-                                                   { (yyval.e) = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push((yyvsp[-4].e), (yyvsp[-2].e)), false), NUMBER); }
+  case 390: /* append: '(' APPEND opts ')'  */
+#line 761 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("append")), OPT_APPEND, keep(new_contxt(), (yyvsp[-1].e), OPT_INCLUDE)); }
 #line 5460 "parser.c"
     break;
 
-  case 310: /* makeassign: '(' MAKEASSIGN pp ')'  */
-#line 517 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist((yyvsp[-1].e), false), NUMBER); }
+  case 391: /* assigns: '(' ASSIGNS nvs ')'  */
+#line 762 "../src/parser.y"
+                                                 { (yyval.e) = h_flag(scanner, "assigns", OPT_ASSIGNS, (yyvsp[-1].e)); }
 #line 5466 "parser.c"
     break;
 
-  case 311: /* makeassign: '(' MAKEASSIGN p safe ')'  */
-#line 518 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), false), NUMBER); }
+  case 392: /* back: '(' BACK vps ')'  */
+#line 763 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("back")), OPT_BACK, (yyvsp[-1].e)); }
 #line 5472 "parser.c"
     break;
 
-  case 312: /* makeassign: '(' MAKEASSIGN p '(' safe ')' ')'  */
-#line 519 "../src/parser.y"
-                                                  { (yyval.e) = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push(push(new_contxt(), (yyvsp[-4].e)), (yyvsp[-2].e)), false), NUMBER); }
+  case 393: /* back: '(' BACK ')'  */
+#line 764 "../src/parser.y"
+                                                 { yywarn(scanner, NULL, "warning, (back) without statements"); (yyval.e) = new_option(DBG_ALLOC(strdup("back")), OPT_BACK, NULL); }
 #line 5478 "parser.c"
     break;
 
-  case 313: /* makeassign: '(' MAKEASSIGN p ')'  */
-#line 520 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push(new_contxt(), (yyvsp[-1].e)), false), NUMBER); }
+  case 394: /* choices: '(' CHOICES ps xo ')'  */
+#line 765 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("choices")), OPT_CHOICES, h_nest((yyvsp[-2].e), (yyvsp[-1].e))); }
 #line 5484 "parser.c"
     break;
 
-  case 314: /* makedir: '(' MAKEDIR p opts ')'  */
-#line 521 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("makedir")), LINE, n_makedir, hoist(merge(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), false), NUMBER); }
+  case 395: /* command: '(' COMMAND ps xo ')'  */
+#line 766 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("command")), OPT_COMMAND, h_nest((yyvsp[-2].e), (yyvsp[-1].e))); }
 #line 5490 "parser.c"
     break;
 
-  case 315: /* makedir: '(' MAKEDIR opts p ')'  */
-#line 522 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("makedir")), LINE, n_makedir, hoist(merge(push(new_contxt(), (yyvsp[-1].e)), (yyvsp[-2].e)), false), NUMBER); }
+  case 396: /* compression: '(' COMPRESSION nvs ')'  */
+#line 767 "../src/parser.y"
+                                                 { (yyval.e) = h_flag(scanner, "compression", OPT_COMPRESSION, (yyvsp[-1].e)); }
 #line 5496 "parser.c"
     break;
 
-  case 316: /* makedir: '(' MAKEDIR opts p opts ')'  */
-#line 523 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("makedir")), LINE, n_makedir, hoist(merge(push(new_contxt(), (yyvsp[-2].e)), merge((yyvsp[-3].e), (yyvsp[-1].e))), false), NUMBER); }
+  case 397: /* confirm: '(' CONFIRM ps xo ')'  */
+#line 768 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("confirm")), OPT_CONFIRM, h_nest((yyvsp[-2].e), (yyvsp[-1].e))); }
 #line 5502 "parser.c"
     break;
 
-  case 317: /* makedir: '(' MAKEDIR p ')'  */
-#line 524 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("makedir")), LINE, n_makedir, hoist(push(new_contxt(), (yyvsp[-1].e)), false), NUMBER); }
+  case 398: /* confirm: '(' CONFIRM ')'  */
+#line 769 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("confirm")), OPT_CONFIRM, NULL); }
 #line 5508 "parser.c"
     break;
 
-  case 318: /* makedir: '(' MAKEDIR opts ')'  */
-#line 525 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e), "warning, (makedir) without a directory name, an error when executed"); del((yyvsp[-1].e)); (yyval.e) = h_deferred("makedir", LINE, ERR_MIN_ARGS, NUMBER); }
+  case 399: /* default: '(' DEFAULT p xo ')'  */
+#line 770 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("default")), OPT_DEFAULT, h_nest(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
 #line 5514 "parser.c"
     break;
 
-  case 319: /* makedir: '(' MAKEDIR p ps ')'  */
-#line 526 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e), "warning, too many arguments to (makedir), an error when executed"); del((yyvsp[-2].e)); del((yyvsp[-1].e)); (yyval.e) = h_deferred("makedir", LINE, ERR_MAX_ARGS, NUMBER); }
+  case 400: /* delopts: '(' DELOPTS ps xo ')'  */
+#line 771 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, h_nest((yyvsp[-2].e), (yyvsp[-1].e))); }
 #line 5520 "parser.c"
     break;
 
-  case 320: /* makedir: '(' MAKEDIR p ps opts ')'  */
-#line 527 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-2].e), "warning, too many arguments to (makedir), an error when executed"); del((yyvsp[-3].e)); del((yyvsp[-2].e)); del((yyvsp[-1].e)); (yyval.e) = h_deferred("makedir", LINE, ERR_MAX_ARGS, NUMBER); }
+  case 401: /* delopts: '(' DELOPTS ')'  */
+#line 772 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); }
 #line 5526 "parser.c"
     break;
 
-  case 321: /* protect: '(' PROTECT pp opts ')'  */
-#line 528 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("protect")), LINE, n_protect, hoist(merge((yyvsp[-2].e), (yyvsp[-1].e)), false), NUMBER); }
+  case 402: /* delopts: '(' DELOPTS opts ')'  */
+#line 773 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE)), nest((yyvsp[-1].e)))); }
 #line 5532 "parser.c"
     break;
 
-  case 322: /* protect: '(' PROTECT pp ')'  */
-#line 529 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("protect")), LINE, n_protect, hoist((yyvsp[-1].e), false), NUMBER); }
+  case 403: /* dest: '(' DEST p xo ')'  */
+#line 774 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("dest")), OPT_DEST, h_nest(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
 #line 5538 "parser.c"
     break;
 
-  case 323: /* protect: '(' PROTECT p opts ')'  */
-#line 530 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("protect")), LINE, n_protect, hoist(merge(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), false), NUMBER); }
+  case 404: /* disk: '(' DISK nvs ')'  */
+#line 775 "../src/parser.y"
+                                                 { (yyval.e) = h_flag(scanner, "disk", OPT_DISK, (yyvsp[-1].e)); }
 #line 5544 "parser.c"
     break;
 
-  case 324: /* protect: '(' PROTECT p ')'  */
-#line 531 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("protect")), LINE, n_protect, hoist(push(new_contxt(), (yyvsp[-1].e)), false), NUMBER); }
+  case 405: /* dynopt: '(' IF p opts ')'  */
+#line 776 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("ifopt")), OPT_IFOPT, push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
 #line 5550 "parser.c"
     break;
 
-  case 325: /* startup: '(' STARTUP p opts ')'  */
-#line 534 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), false), NUMBER); }
+  case 406: /* dynopt: '(' IF p opts opts ')'  */
+#line 777 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("ifopt")), OPT_IFOPT, push(push(push(new_contxt(), (yyvsp[-3].e)), (yyvsp[-2].e)), (yyvsp[-1].e))); }
 #line 5556 "parser.c"
     break;
 
-  case 326: /* startup: '(' STARTUP p nps opts ')'  */
-#line 535 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-2].e)->children[0], "warning, extra value to (startup) is ignored"); del((yyvsp[-2].e)); (yyval.e) = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), (yyvsp[-3].e)), (yyvsp[-1].e)), false), NUMBER); }
+  case 407: /* dynopt: '(' SELECT p opts ')'  */
+#line 778 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("selopt")), OPT_SELOPT, push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
 #line 5562 "parser.c"
     break;
 
-  case 327: /* startup: '(' STARTUP opts p ')'  */
-#line 536 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), (yyvsp[-1].e)), (yyvsp[-2].e)), false), NUMBER); }
+  case 408: /* files: '(' FILES nvs ')'  */
+#line 779 "../src/parser.y"
+                                                 { (yyval.e) = h_flag(scanner, "files", OPT_FILES, (yyvsp[-1].e)); }
 #line 5568 "parser.c"
     break;
 
-  case 328: /* startup: '(' STARTUP opts p opts ')'  */
-#line 537 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), (yyvsp[-2].e)), merge((yyvsp[-3].e), (yyvsp[-1].e))), false), NUMBER); }
+  case 409: /* fonts: '(' FONTS nvs ')'  */
+#line 780 "../src/parser.y"
+                                                 { (yyval.e) = h_flag(scanner, "fonts", OPT_FONTS, (yyvsp[-1].e)); }
 #line 5574 "parser.c"
     break;
 
-  case 329: /* startup: '(' STARTUP opts ')'  */
-#line 538 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@app-name")), LINE)), (yyvsp[-1].e)), false), NUMBER); }
+  case 410: /* getdefaulttool: '(' GETDEFAULTTOOL p xo ')'  */
+#line 781 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("getdefaulttool")), OPT_GETDEFAULTTOOL, h_nest(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
 #line 5580 "parser.c"
     break;
 
-  case 330: /* startup: '(' STARTUP p ')'  */
-#line 539 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(push(new_contxt(), (yyvsp[-1].e)), false), NUMBER); }
+  case 411: /* getposition: '(' GETPOSITION pp xo ')'  */
+#line 782 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("getposition")), OPT_GETPOSITION, h_nest((yyvsp[-2].e), (yyvsp[-1].e))); }
 #line 5586 "parser.c"
     break;
 
-  case 331: /* startup: '(' STARTUP p vps ')'  */
-#line 540 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), false), NUMBER), 1); }
+  case 412: /* getstack: '(' GETSTACK p xo ')'  */
+#line 783 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("getstack")), OPT_GETSTACK, h_nest(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
 #line 5592 "parser.c"
     break;
 
-  case 332: /* textfile: '(' TEXTFILE opts ')'  */
-#line 541 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("textfile")), LINE, n_textfile, hoist((yyvsp[-1].e), false), NUMBER); }
+  case 413: /* gettooltype: '(' GETTOOLTYPE pp xo ')'  */
+#line 784 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("gettooltype")), OPT_GETTOOLTYPE, h_nest((yyvsp[-2].e), (yyvsp[-1].e))); }
 #line 5598 "parser.c"
     break;
 
-  case 333: /* textfile: '(' TEXTFILE vps ')'  */
-#line 542 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("textfile")), LINE, n_textfile, hoist((yyvsp[-1].e), false), NUMBER), 0); }
+  case 414: /* help: '(' HELP ps xo ')'  */
+#line 785 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("help")), OPT_HELP, h_nest((yyvsp[-2].e), (yyvsp[-1].e))); }
 #line 5604 "parser.c"
     break;
 
-  case 334: /* tooltype: '(' TOOLTYPE opts ')'  */
-#line 543 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("tooltype")), LINE, n_tooltype, hoist((yyvsp[-1].e), false), NUMBER); }
+  case 415: /* help: '(' HELP ')'  */
+#line 786 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("help")), OPT_HELP, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); }
 #line 5610 "parser.c"
     break;
 
-  case 335: /* tooltype: '(' TOOLTYPE vps ')'  */
-#line 544 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("tooltype")), LINE, n_tooltype, hoist((yyvsp[-1].e), false), NUMBER), 0); }
+  case 416: /* infos: '(' INFOS nvs ')'  */
+#line 787 "../src/parser.y"
+                                                 { (yyval.e) = h_flag(scanner, "infos", OPT_INFOS, (yyvsp[-1].e)); }
 #line 5616 "parser.c"
     break;
 
-  case 336: /* transcript: '(' TRANSCRIPT ps ')'  */
-#line 545 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("transcript")), LINE, n_transcript, (yyvsp[-1].e), NUMBER); }
+  case 417: /* include: '(' INCLUDE p xo ')'  */
+#line 788 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("include")), OPT_INCLUDE, h_nest(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
 #line 5622 "parser.c"
     break;
 
-  case 337: /* rename: '(' RENAME pp opts ')'  */
-#line 546 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("rename")), LINE, n_rename, hoist(merge((yyvsp[-2].e), (yyvsp[-1].e)), false), NUMBER); }
+  case 418: /* newname: '(' NEWNAME p xo ')'  */
+#line 789 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("newname")), OPT_NEWNAME, h_nest(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
 #line 5628 "parser.c"
     break;
 
-  case 338: /* rename: '(' RENAME pp ')'  */
-#line 547 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("rename")), LINE, n_rename, hoist((yyvsp[-1].e), false), NUMBER); }
+  case 419: /* newpath: '(' NEWPATH ')'  */
+#line 790 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("newpath")), OPT_NEWPATH, NULL); }
 #line 5634 "parser.c"
     break;
 
-  case 339: /* complete: '(' COMPLETE ps ')'  */
-#line 551 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("complete")), LINE, n_complete, (yyvsp[-1].e), NUMBER); }
+  case 420: /* newpath: '(' NEWPATH p xo ')'  */
+#line 791 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("newpath")), OPT_NEWPATH, h_nest(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
 #line 5640 "parser.c"
     break;
 
-  case 340: /* debug: '(' DEBUG ps ')'  */
-#line 552 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("debug")), LINE, n_debug, (yyvsp[-1].e), NUMBER); }
+  case 421: /* nogauge: '(' NOGAUGE nvs ')'  */
+#line 792 "../src/parser.y"
+                                                 { (yyval.e) = h_flag(scanner, "nogauge", OPT_NOGAUGE, (yyvsp[-1].e)); }
 #line 5646 "parser.c"
     break;
 
-  case 341: /* debug: '(' DEBUG ')'  */
-#line 553 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("debug")), LINE, n_debug, NULL, NUMBER); }
+  case 422: /* noposition: '(' NOPOSITION nvs ')'  */
+#line 793 "../src/parser.y"
+                                                 { (yyval.e) = h_flag(scanner, "noposition", OPT_NOPOSITION, (yyvsp[-1].e)); }
 #line 5652 "parser.c"
     break;
 
-  case 342: /* message: '(' MESSAGE ps opts ')'  */
-#line 554 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("message")), LINE, n_message, hoist(merge((yyvsp[-1].e), (yyvsp[-2].e)), false), NUMBER); }
+  case 423: /* noreq: '(' NOREQ nvs ')'  */
+#line 794 "../src/parser.y"
+                                                 { (yyval.e) = h_flag(scanner, "noreq", OPT_NOREQ, (yyvsp[-1].e)); }
 #line 5658 "parser.c"
     break;
 
-  case 343: /* message: '(' MESSAGE opts ps ')'  */
-#line 555 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("message")), LINE, n_message, hoist(merge((yyvsp[-2].e), (yyvsp[-1].e)), false), NUMBER); }
+  case 424: /* optional: '(' OPTIONAL ps xo ')'  */
+#line 795 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, h_nest((yyvsp[-2].e), (yyvsp[-1].e))); }
 #line 5664 "parser.c"
     break;
 
-  case 344: /* message: '(' MESSAGE opts ps opts ')'  */
-#line 556 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("message")), LINE, n_message, hoist(push(merge((yyvsp[-3].e), (yyvsp[-1].e)), (yyvsp[-2].e)), false), NUMBER); }
+  case 425: /* optional: '(' OPTIONAL ')'  */
+#line 796 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); }
 #line 5670 "parser.c"
     break;
 
-  case 345: /* message: '(' MESSAGE ps ')'  */
-#line 557 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("message")), LINE, n_message, hoist((yyvsp[-1].e), false), NUMBER); }
+  case 426: /* optional: '(' OPTIONAL opts ')'  */
+#line 797 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, push(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE)), nest((yyvsp[-1].e)))); }
 #line 5676 "parser.c"
     break;
 
-  case 346: /* user: '(' USER p ')'  */
-#line 558 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("user")), LINE, n_user, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
+  case 427: /* override: '(' OVERRIDE p xo ')'  */
+#line 798 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("override")), OPT_OVERRIDE, h_nest(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
 #line 5682 "parser.c"
     break;
 
-  case 347: /* welcome: '(' WELCOME ps ')'  */
-#line 559 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("welcome")), LINE, n_welcome, (yyvsp[-1].e), NUMBER); }
+  case 428: /* pattern: '(' PATTERN p xo ')'  */
+#line 799 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("pattern")), OPT_PATTERN, h_nest(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
 #line 5688 "parser.c"
     break;
 
-  case 348: /* welcome: '(' WELCOME ')'  */
-#line 560 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("welcome")), LINE, n_welcome, NULL, NUMBER); }
+  case 429: /* prompt: '(' PROMPT ps xo ')'  */
+#line 800 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("prompt")), OPT_PROMPT, h_nest((yyvsp[-2].e), (yyvsp[-1].e))); }
 #line 5694 "parser.c"
     break;
 
-  case 349: /* working: '(' WORKING ps ')'  */
-#line 561 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("working")), LINE, n_working, (yyvsp[-1].e), NUMBER); }
+  case 430: /* prompt: '(' PROMPT ')'  */
+#line 801 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("prompt")), OPT_PROMPT, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); }
 #line 5700 "parser.c"
     break;
 
-  case 350: /* working: '(' WORKING ')'  */
-#line 562 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("working")), LINE, n_working, NULL, NUMBER); }
+  case 431: /* quiet: '(' QUIET nvs ')'  */
+#line 802 "../src/parser.y"
+                                                 { (yyval.e) = h_flag(scanner, "quiet", OPT_QUIET, (yyvsp[-1].e)); }
 #line 5706 "parser.c"
     break;
 
-  case 351: /* working: '(' WORKING ps opts ')'  */
-#line 563 "../src/parser.y"
-                                                 { (yyval.e) = h_noopts(scanner, new_native(DBG_ALLOC(strdup("working")), LINE, n_working, (yyvsp[-2].e), NUMBER), (yyvsp[-1].e), LINE); }
+  case 432: /* range: '(' RANGE pp xo ')'  */
+#line 803 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("range")), OPT_RANGE, h_nest((yyvsp[-2].e), (yyvsp[-1].e))); }
 #line 5712 "parser.c"
     break;
 
-  case 352: /* working: '(' WORKING opts ')'  */
-#line 564 "../src/parser.y"
-                                                 { (yyval.e) = h_noopts(scanner, new_native(DBG_ALLOC(strdup("working")), LINE, n_working, NULL, NUMBER), (yyvsp[-1].e), LINE); }
+  case 433: /* resident: '(' RESIDENT nvs ')'  */
+#line 804 "../src/parser.y"
+                                                 { (yyval.e) = h_flag(scanner, "resident", OPT_RESIDENT, (yyvsp[-1].e)); }
 #line 5718 "parser.c"
     break;
 
-  case 353: /* and: '(' AND ps ')'  */
-#line 568 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("AND")), LINE, n_and, (yyvsp[-1].e), NUMBER); }
+  case 434: /* safe: '(' SAFE nvs ')'  */
+#line 805 "../src/parser.y"
+                                                 { (yyval.e) = h_flag(scanner, "safe", OPT_SAFE, (yyvsp[-1].e)); }
 #line 5724 "parser.c"
     break;
 
-  case 354: /* bitand: '(' BITAND ps ')'  */
-#line 569 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("BITAND")), LINE, n_bitand, (yyvsp[-1].e), NUMBER); }
+  case 435: /* setdefaulttool: '(' SETDEFAULTTOOL p xo ')'  */
+#line 806 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("setdefaulttool")), OPT_SETDEFAULTTOOL, h_nest(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
 #line 5730 "parser.c"
     break;
 
-  case 355: /* bitnot: '(' BITNOT p ')'  */
-#line 570 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("BITNOT")), LINE, n_bitnot, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
+  case 436: /* setposition: '(' SETPOSITION pp xo ')'  */
+#line 807 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("setposition")), OPT_SETPOSITION, h_nest((yyvsp[-2].e), (yyvsp[-1].e))); }
 #line 5736 "parser.c"
     break;
 
-  case 356: /* bitor: '(' BITOR ps ')'  */
-#line 571 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("BITOR")), LINE, n_bitor, (yyvsp[-1].e), NUMBER); }
+  case 437: /* setstack: '(' SETSTACK p xo ')'  */
+#line 808 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("setstack")), OPT_SETSTACK, h_nest(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
 #line 5742 "parser.c"
     break;
 
-  case 357: /* bitxor: '(' BITXOR ps ')'  */
-#line 572 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("BITXOR")), LINE, n_bitxor, (yyvsp[-1].e), NUMBER); }
+  case 438: /* settooltype: '(' SETTOOLTYPE pp xo ')'  */
+#line 809 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("settooltype")), OPT_SETTOOLTYPE, h_nest((yyvsp[-2].e), (yyvsp[-1].e))); }
 #line 5748 "parser.c"
     break;
 
-  case 358: /* not: '(' NOT p ')'  */
-#line 573 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("NOT")), LINE, n_not, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
+  case 439: /* settooltype: '(' SETTOOLTYPE p xo ')'  */
+#line 810 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("settooltype")), OPT_SETTOOLTYPE, h_nest(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
 #line 5754 "parser.c"
     break;
 
-  case 359: /* in: '(' IN p ps ')'  */
-#line 574 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("IN")), LINE, n_in, push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), NUMBER); }
+  case 440: /* source: '(' SOURCE p xo ')'  */
+#line 811 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("source")), OPT_SOURCE, h_nest(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
 #line 5760 "parser.c"
     break;
 
-  case 360: /* or: '(' OR ps ')'  */
-#line 575 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("OR")), LINE, n_or, (yyvsp[-1].e), NUMBER); }
+  case 441: /* swapcolors: '(' SWAPCOLORS nvs ')'  */
+#line 812 "../src/parser.y"
+                                                 { (yyval.e) = h_flag(scanner, "swapcolors", OPT_SWAPCOLORS, (yyvsp[-1].e)); }
 #line 5766 "parser.c"
     break;
 
-  case 361: /* shiftleft: '(' SHIFTLEFT pp ')'  */
-#line 576 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("shiftleft")), LINE, n_shiftleft, (yyvsp[-1].e), NUMBER); }
+  case 442: /* unix: '(' UNIX ')'  */
+#line 813 "../src/parser.y"
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("unix")), OPT_UNIX, NULL); }
 #line 5772 "parser.c"
     break;
 
-  case 362: /* shiftright: '(' SHIFTRIGHT pp ')'  */
-#line 577 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("shiftright")), LINE, n_shiftright, (yyvsp[-1].e), NUMBER); }
-#line 5778 "parser.c"
-    break;
 
-  case 363: /* xor: '(' XOR ps ')'  */
-#line 578 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("XOR")), LINE, n_xor, (yyvsp[-1].e), NUMBER); }
-#line 5784 "parser.c"
-    break;
-
-  case 364: /* closemedia: '(' CLOSEMEDIA p ')'  */
-#line 582 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("closemedia")), LINE, n_closemedia, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 5790 "parser.c"
-    break;
-
-  case 365: /* effect: '(' EFFECT pp pp ')'  */
-#line 583 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("effect")), LINE, n_effect, merge((yyvsp[-2].e), (yyvsp[-1].e)), NUMBER); }
-#line 5796 "parser.c"
-    break;
-
-  case 366: /* setmedia: '(' SETMEDIA pp ')'  */
-#line 584 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("setmedia")), LINE, n_setmedia, (yyvsp[-1].e), NUMBER); }
-#line 5802 "parser.c"
-    break;
-
-  case 367: /* setmedia: '(' SETMEDIA pp p ')'  */
-#line 585 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("setmedia")), LINE, n_setmedia, push((yyvsp[-2].e), (yyvsp[-1].e)), NUMBER); }
-#line 5808 "parser.c"
-    break;
-
-  case 368: /* showmedia: '(' SHOWMEDIA pp pp ps ')'  */
-#line 586 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("showmedia")), LINE, n_showmedia, merge(merge((yyvsp[-3].e), (yyvsp[-2].e)), (yyvsp[-1].e)), NUMBER); }
-#line 5814 "parser.c"
-    break;
-
-  case 369: /* database: '(' DATABASE p ')'  */
-#line 590 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("database")), LINE, n_database, push(new_contxt(), (yyvsp[-1].e)), STRING); }
-#line 5820 "parser.c"
-    break;
-
-  case 370: /* database: '(' DATABASE pp ')'  */
-#line 591 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("database")), LINE, n_database, (yyvsp[-1].e), STRING); }
-#line 5826 "parser.c"
-    break;
-
-  case 371: /* earlier: '(' EARLIER pp ')'  */
-#line 592 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("earlier")), LINE, n_earlier, (yyvsp[-1].e), NUMBER); }
-#line 5832 "parser.c"
-    break;
-
-  case 372: /* getassign: '(' GETASSIGN p ')'  */
-#line 593 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("getassign")), LINE, n_getassign, push(new_contxt(), (yyvsp[-1].e)), STRING); }
-#line 5838 "parser.c"
-    break;
-
-  case 373: /* getassign: '(' GETASSIGN pp ')'  */
-#line 594 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("getassign")), LINE, n_getassign, (yyvsp[-1].e), STRING); }
-#line 5844 "parser.c"
-    break;
-
-  case 374: /* getdevice: '(' GETDEVICE p ')'  */
-#line 595 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("getdevice")), LINE, n_getdevice, push(new_contxt(), (yyvsp[-1].e)), STRING); }
-#line 5850 "parser.c"
-    break;
-
-  case 375: /* getdiskspace: '(' GETDISKSPACE p ')'  */
-#line 596 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("getdiskspace")), LINE, n_getdiskspace, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 5856 "parser.c"
-    break;
-
-  case 376: /* getdiskspace: '(' GETDISKSPACE pp ')'  */
-#line 597 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("getdiskspace")), LINE, n_getdiskspace, (yyvsp[-1].e), NUMBER); }
-#line 5862 "parser.c"
-    break;
-
-  case 377: /* getenv: '(' GETENV p ')'  */
-#line 598 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("getenv")), LINE, n_getenv, push(new_contxt(), (yyvsp[-1].e)), STRING); }
-#line 5868 "parser.c"
-    break;
-
-  case 378: /* getsize: '(' GETSIZE p ')'  */
-#line 599 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("getsize")), LINE, n_getsize, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 5874 "parser.c"
-    break;
-
-  case 379: /* getsum: '(' GETSUM p ')'  */
-#line 600 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("getsum")), LINE, n_getsum, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 5880 "parser.c"
-    break;
-
-  case 380: /* getversion: '(' GETVERSION ')'  */
-#line 601 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, NULL, NUMBER); }
-#line 5886 "parser.c"
-    break;
-
-  case 381: /* getversion: '(' GETVERSION p ')'  */
-#line 602 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, hoist(push(new_contxt(), (yyvsp[-1].e)), false), NUMBER); }
-#line 5892 "parser.c"
-    break;
-
-  case 382: /* getversion: '(' GETVERSION p resident ')'  */
-#line 603 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, hoist(push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), false), NUMBER); }
-#line 5898 "parser.c"
-    break;
-
-  case 383: /* getversion: '(' GETVERSION resident p ')'  */
-#line 604 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, hoist(push(push(new_contxt(), (yyvsp[-1].e)), (yyvsp[-2].e)), false), NUMBER); }
-#line 5904 "parser.c"
-    break;
-
-  case 384: /* getversion: '(' GETVERSION resident ')'  */
-#line 605 "../src/parser.y"
-                                                 { del((yyvsp[-1].e)); (yyval.e) = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, NULL, NUMBER); }
-#line 5910 "parser.c"
-    break;
-
-  case 385: /* iconinfo: '(' ICONINFO opts ')'  */
-#line 606 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("iconinfo")), LINE, n_iconinfo, hoist((yyvsp[-1].e), false), NUMBER); }
-#line 5916 "parser.c"
-    break;
-
-  case 386: /* iconinfo: '(' ICONINFO vps ')'  */
-#line 607 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("iconinfo")), LINE, n_iconinfo, hoist((yyvsp[-1].e), false), NUMBER), 0); }
-#line 5922 "parser.c"
-    break;
-
-  case 387: /* querydisplay: '(' QUERYDISPLAY pp ')'  */
-#line 608 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("querydisplay")), LINE, n_querydisplay, (yyvsp[-1].e), NUMBER); }
-#line 5928 "parser.c"
-    break;
-
-  case 388: /* dcl: '(' DCL sym par s ')'  */
-#line 612 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom((yyvsp[-3].s), LINE, (yyvsp[-2].e), (yyvsp[-1].e))), NUMBER); }
-#line 5934 "parser.c"
-    break;
-
-  case 389: /* dcl: '(' DCL sym par s np ')'  */
-#line 613 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom((yyvsp[-4].s), LINE, (yyvsp[-3].e), push((yyvsp[-2].e), (yyvsp[-1].e)))), NUMBER); }
-#line 5940 "parser.c"
-    break;
-
-  case 390: /* dcl: '(' DCL sym par cp ')'  */
-#line 614 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom((yyvsp[-3].s), LINE, (yyvsp[-2].e), push(new_contxt(), (yyvsp[-1].e)))), NUMBER); }
-#line 5946 "parser.c"
-    break;
-
-  case 391: /* dcl: '(' DCL sym par ')'  */
-#line 615 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom((yyvsp[-2].s), LINE, (yyvsp[-1].e), NULL)), NUMBER); }
-#line 5952 "parser.c"
-    break;
-
-  case 392: /* dcl: '(' DCL sym s ')'  */
-#line 616 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom((yyvsp[-2].s), LINE, NULL, (yyvsp[-1].e))), NUMBER); }
-#line 5958 "parser.c"
-    break;
-
-  case 393: /* dcl: '(' DCL sym s np ')'  */
-#line 617 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom((yyvsp[-3].s), LINE, NULL, push((yyvsp[-2].e), (yyvsp[-1].e)))), NUMBER); }
-#line 5964 "parser.c"
-    break;
-
-  case 394: /* dcl: '(' DCL sym cp ')'  */
-#line 618 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom((yyvsp[-2].s), LINE, NULL, push(new_contxt(), (yyvsp[-1].e)))), NUMBER); }
-#line 5970 "parser.c"
-    break;
-
-  case 395: /* dcl: '(' DCL sym ')'  */
-#line 619 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom((yyvsp[-1].s), LINE, NULL, NULL)), NUMBER); }
-#line 5976 "parser.c"
-    break;
-
-  case 396: /* cus: '(' SYM ps ')'  */
-#line 620 "../src/parser.y"
-                                                 { (yyval.e) = new_cusref((yyvsp[-2].s), LINE, (yyvsp[-1].e)); }
-#line 5982 "parser.c"
-    break;
-
-  case 397: /* cus: '(' SYM ')'  */
-#line 621 "../src/parser.y"
-                                                 { (yyval.e) = new_cusref((yyvsp[-1].s), LINE, NULL); }
-#line 5988 "parser.c"
-    break;
-
-  case 398: /* cus: '(' SYM ps opts ')'  */
-#line 622 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, option in a procedure call or format clause");
-                                                   (yyval.e) = new_cusref((yyvsp[-3].s), LINE, push((yyvsp[-2].e), nest((yyvsp[-1].e)))); }
-#line 5995 "parser.c"
-    break;
-
-  case 399: /* cus: '(' SYM opts ')'  */
-#line 624 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, option in a procedure call or format clause");
-                                                   (yyval.e) = new_cusref((yyvsp[-2].s), LINE, push(new_contxt(), nest((yyvsp[-1].e)))); }
-#line 6002 "parser.c"
-    break;
-
-  case 400: /* askbool: '(' ASKBOOL ')'  */
-#line 629 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("askbool")), LINE, n_askbool, NULL, NUMBER); }
-#line 6008 "parser.c"
-    break;
-
-  case 401: /* askbool: '(' ASKBOOL vps ')'  */
-#line 630 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("askbool")), LINE, n_askbool, hoist((yyvsp[-1].e), false), NUMBER), 0); }
-#line 6014 "parser.c"
-    break;
-
-  case 402: /* askbool: '(' ASKBOOL ovs ')'  */
-#line 631 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("askbool")), LINE, n_askbool, hoist((yyvsp[-1].e), false), NUMBER), 0); }
-#line 6020 "parser.c"
-    break;
-
-  case 403: /* askbool: '(' ASKBOOL opts ')'  */
-#line 632 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("askbool")), LINE, n_askbool, hoist((yyvsp[-1].e), false), NUMBER); }
-#line 6026 "parser.c"
-    break;
-
-  case 404: /* askchoice: '(' ASKCHOICE opts ')'  */
-#line 633 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("askchoice")), LINE, n_askchoice, hoist((yyvsp[-1].e), false), NUMBER); }
-#line 6032 "parser.c"
-    break;
-
-  case 405: /* askchoice: '(' ASKCHOICE vps ')'  */
-#line 634 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("askchoice")), LINE, n_askchoice, hoist((yyvsp[-1].e), false), NUMBER), 0); }
-#line 6038 "parser.c"
-    break;
-
-  case 406: /* askchoice: '(' ASKCHOICE ovs ')'  */
-#line 635 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("askchoice")), LINE, n_askchoice, hoist((yyvsp[-1].e), false), NUMBER), 0); }
-#line 6044 "parser.c"
-    break;
-
-  case 407: /* askdir: '(' ASKDIR ')'  */
-#line 636 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("askdir")), LINE, n_askdir, NULL, STRING); }
-#line 6050 "parser.c"
-    break;
-
-  case 408: /* askdir: '(' ASKDIR vps ')'  */
-#line 637 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("askdir")), LINE, n_askdir, hoist((yyvsp[-1].e), false), STRING), 0); }
-#line 6056 "parser.c"
-    break;
-
-  case 409: /* askdir: '(' ASKDIR ovs ')'  */
-#line 638 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("askdir")), LINE, n_askdir, hoist((yyvsp[-1].e), false), STRING), 0); }
-#line 6062 "parser.c"
-    break;
-
-  case 410: /* askdir: '(' ASKDIR opts ')'  */
-#line 639 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("askdir")), LINE, n_askdir, hoist((yyvsp[-1].e), false), STRING); }
-#line 6068 "parser.c"
-    break;
-
-  case 411: /* askdisk: '(' ASKDISK opts ')'  */
-#line 640 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("askdisk")), LINE, n_askdisk, hoist((yyvsp[-1].e), false), NUMBER); }
-#line 6074 "parser.c"
-    break;
-
-  case 412: /* askdisk: '(' ASKDISK vps ')'  */
-#line 641 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("askdisk")), LINE, n_askdisk, hoist((yyvsp[-1].e), false), NUMBER), 0); }
-#line 6080 "parser.c"
-    break;
-
-  case 413: /* askdisk: '(' ASKDISK ovs ')'  */
-#line 642 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("askdisk")), LINE, n_askdisk, hoist((yyvsp[-1].e), false), NUMBER), 0); }
-#line 6086 "parser.c"
-    break;
-
-  case 414: /* askfile: '(' ASKFILE ')'  */
-#line 643 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("askfile")), LINE, n_askfile, NULL, STRING); }
-#line 6092 "parser.c"
-    break;
-
-  case 415: /* askfile: '(' ASKFILE vps ')'  */
-#line 644 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("askfile")), LINE, n_askfile, hoist((yyvsp[-1].e), false), STRING), 0); }
-#line 6098 "parser.c"
-    break;
-
-  case 416: /* askfile: '(' ASKFILE ovs ')'  */
-#line 645 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("askfile")), LINE, n_askfile, hoist((yyvsp[-1].e), false), STRING), 0); }
-#line 6104 "parser.c"
-    break;
-
-  case 417: /* askfile: '(' ASKFILE opts ')'  */
-#line 646 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("askfile")), LINE, n_askfile, hoist((yyvsp[-1].e), false), STRING); }
-#line 6110 "parser.c"
-    break;
-
-  case 418: /* asknumber: '(' ASKNUMBER ')'  */
-#line 647 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("asknumber")), LINE, n_asknumber, NULL, NUMBER); }
-#line 6116 "parser.c"
-    break;
-
-  case 419: /* asknumber: '(' ASKNUMBER vps ')'  */
-#line 648 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("asknumber")), LINE, n_asknumber, hoist((yyvsp[-1].e), false), NUMBER), 0); }
-#line 6122 "parser.c"
-    break;
-
-  case 420: /* asknumber: '(' ASKNUMBER ovs ')'  */
-#line 649 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("asknumber")), LINE, n_asknumber, hoist((yyvsp[-1].e), false), NUMBER), 0); }
-#line 6128 "parser.c"
-    break;
-
-  case 421: /* asknumber: '(' ASKNUMBER opts ')'  */
-#line 650 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("asknumber")), LINE, n_asknumber, hoist((yyvsp[-1].e), false), NUMBER); }
-#line 6134 "parser.c"
-    break;
-
-  case 422: /* askoptions: '(' ASKOPTIONS opts ')'  */
-#line 651 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("askoptions")), LINE, n_askoptions, hoist((yyvsp[-1].e), false), NUMBER); }
-#line 6140 "parser.c"
-    break;
-
-  case 423: /* askoptions: '(' ASKOPTIONS vps ')'  */
-#line 652 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("askoptions")), LINE, n_askoptions, hoist((yyvsp[-1].e), false), NUMBER), 0); }
-#line 6146 "parser.c"
-    break;
-
-  case 424: /* askoptions: '(' ASKOPTIONS ovs ')'  */
-#line 653 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("askoptions")), LINE, n_askoptions, hoist((yyvsp[-1].e), false), NUMBER), 0); }
-#line 6152 "parser.c"
-    break;
-
-  case 425: /* askstring: '(' ASKSTRING ')'  */
-#line 654 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("askstring")), LINE, n_askstring, NULL, STRING); }
-#line 6158 "parser.c"
-    break;
-
-  case 426: /* askstring: '(' ASKSTRING vps ')'  */
-#line 655 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("askstring")), LINE, n_askstring, hoist((yyvsp[-1].e), false), STRING), 0); }
-#line 6164 "parser.c"
-    break;
-
-  case 427: /* askstring: '(' ASKSTRING ovs ')'  */
-#line 656 "../src/parser.y"
-                                                 { (yyval.e) = lift(new_native(DBG_ALLOC(strdup("askstring")), LINE, n_askstring, hoist((yyvsp[-1].e), false), STRING), 0); }
-#line 6170 "parser.c"
-    break;
-
-  case 428: /* askstring: '(' ASKSTRING opts ')'  */
-#line 657 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("askstring")), LINE, n_askstring, hoist((yyvsp[-1].e), false), STRING); }
-#line 6176 "parser.c"
-    break;
-
-  case 429: /* cat: '(' CAT ps ')'  */
-#line 661 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("cat")), LINE, n_cat, (yyvsp[-1].e), STRING); }
-#line 6182 "parser.c"
-    break;
-
-  case 430: /* cat: '(' CAT ps opts ')'  */
-#line 662 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("cat")), LINE, n_cat, push((yyvsp[-2].e), nest((yyvsp[-1].e))), STRING); }
-#line 6188 "parser.c"
-    break;
-
-  case 431: /* fmt: '(' STR ps ')'  */
-#line 663 "../src/parser.y"
-                                                 { (yyval.e) = new_native((yyvsp[-2].s), LINE, n_fmt, (yyvsp[-1].e), STRING); }
-#line 6194 "parser.c"
-    break;
-
-  case 432: /* fmt: '(' STR ')'  */
-#line 664 "../src/parser.y"
-                                                 { (yyval.e) = new_native((yyvsp[-1].s), LINE, n_fmt, NULL, STRING); }
-#line 6200 "parser.c"
-    break;
-
-  case 433: /* fmt: '(' STR ps opts ')'  */
-#line 665 "../src/parser.y"
-                                                 { (yyval.e) = new_native((yyvsp[-3].s), LINE, n_fmt, push((yyvsp[-2].e), nest((yyvsp[-1].e))), STRING); }
-#line 6206 "parser.c"
-    break;
-
-  case 434: /* fmt: '(' STR opts ')'  */
-#line 666 "../src/parser.y"
-                                                 { (yyval.e) = new_native((yyvsp[-2].s), LINE, n_fmt, push(new_contxt(), nest((yyvsp[-1].e))), STRING); }
-#line 6212 "parser.c"
-    break;
-
-  case 435: /* pathonly: '(' PATHONLY p ')'  */
-#line 667 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("pathonly")), LINE, n_pathonly, push(new_contxt(), (yyvsp[-1].e)), STRING); }
-#line 6218 "parser.c"
-    break;
-
-  case 436: /* patmatch: '(' PATMATCH pp ')'  */
-#line 668 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("patmatch")), LINE, n_patmatch, (yyvsp[-1].e), NUMBER); }
-#line 6224 "parser.c"
-    break;
-
-  case 437: /* strlen: '(' STRLEN p ')'  */
-#line 669 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("strlen")), LINE, n_strlen, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 6230 "parser.c"
-    break;
-
-  case 438: /* substr: '(' SUBSTR pp ')'  */
-#line 670 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("substr")), LINE, n_substr, (yyvsp[-1].e), STRING); }
-#line 6236 "parser.c"
-    break;
-
-  case 439: /* substr: '(' SUBSTR pp p ')'  */
-#line 671 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("substr")), LINE, n_substr, push((yyvsp[-2].e), (yyvsp[-1].e)), STRING); }
-#line 6242 "parser.c"
-    break;
-
-  case 440: /* tackon: '(' TACKON pp ')'  */
-#line 672 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("tackon")), LINE, n_tackon, (yyvsp[-1].e), STRING); }
-#line 6248 "parser.c"
-    break;
-
-  case 441: /* tackon: '(' TACKON pp opts ')'  */
-#line 673 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("tackon")), LINE, n_tackon, push((yyvsp[-2].e), nest((yyvsp[-1].e))), STRING); }
-#line 6254 "parser.c"
-    break;
-
-  case 442: /* tackon: '(' TACKON pp ps ')'  */
-#line 674 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, too many arguments to (tackon), an error when executed"); del((yyvsp[-2].e)); del((yyvsp[-1].e));
-                                                   (yyval.e) = h_deferred("tackon", LINE, ERR_MAX_ARGS, STRING); }
-#line 6261 "parser.c"
-    break;
-
-  case 443: /* set: '(' SET sargs ')'  */
-#line 679 "../src/parser.y"
-                                                 { (yyval.e) = (yyvsp[-1].e); }
-#line 6267 "parser.c"
-    break;
-
-  case 444: /* set: '(' SET DEFAULT sargs ')'  */
-#line 680 "../src/parser.y"
-                                                 { (yyval.e) = (yyvsp[-1].e); }
-#line 6273 "parser.c"
-    break;
-
-  case 445: /* sargs: sps  */
-#line 683 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("set")), LINE, n_set, (yyvsp[0].e), DANGLE); }
-#line 6279 "parser.c"
-    break;
-
-  case 446: /* sargs: cp  */
-#line 684 "../src/parser.y"
-                                                 { (yyval.e) = h_badname(scanner, NULL, (yyvsp[0].e), NULL, LINE); }
-#line 6285 "parser.c"
-    break;
-
-  case 447: /* sargs: cp ps  */
-#line 685 "../src/parser.y"
-                                                 { (yyval.e) = h_badname(scanner, NULL, (yyvsp[-1].e), (yyvsp[0].e), LINE); }
-#line 6291 "parser.c"
-    break;
-
-  case 448: /* sargs: vp  */
-#line 686 "../src/parser.y"
-                                                 { (yyval.e) = h_badname(scanner, NULL, (yyvsp[0].e), NULL, LINE); }
-#line 6297 "parser.c"
-    break;
-
-  case 449: /* sargs: vp ps  */
-#line 687 "../src/parser.y"
-                                                 { (yyval.e) = h_badname(scanner, NULL, (yyvsp[-1].e), (yyvsp[0].e), LINE); }
-#line 6303 "parser.c"
-    break;
-
-  case 450: /* sargs: spsx cp  */
-#line 688 "../src/parser.y"
-                                                 { (yyval.e) = h_badname(scanner, (yyvsp[-1].e), (yyvsp[0].e), NULL, LINE); }
-#line 6309 "parser.c"
-    break;
-
-  case 451: /* sargs: spsx cp ps  */
-#line 689 "../src/parser.y"
-                                                 { (yyval.e) = h_badname(scanner, (yyvsp[-2].e), (yyvsp[-1].e), (yyvsp[0].e), LINE); }
-#line 6315 "parser.c"
-    break;
-
-  case 452: /* sargs: spsx vp  */
-#line 690 "../src/parser.y"
-                                                 { (yyval.e) = h_badname(scanner, (yyvsp[-1].e), (yyvsp[0].e), NULL, LINE); }
-#line 6321 "parser.c"
-    break;
-
-  case 453: /* sargs: spsx vp ps  */
-#line 691 "../src/parser.y"
-                                                 { (yyval.e) = h_badname(scanner, (yyvsp[-2].e), (yyvsp[-1].e), (yyvsp[0].e), LINE); }
-#line 6327 "parser.c"
-    break;
-
-  case 454: /* symbolset: '(' SYMBOLSET ps ')'  */
-#line 692 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("symbolset")), LINE, n_symbolset, (yyvsp[-1].e), DANGLE); }
-#line 6333 "parser.c"
-    break;
-
-  case 455: /* symbolval: '(' SYMBOLVAL p ')'  */
-#line 693 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("symbolval")), LINE, n_symbolval, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 6339 "parser.c"
-    break;
-
-  case 456: /* openwbobject: '(' OPENWBOBJECT p ')'  */
-#line 697 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("openwbobject")), LINE, n_openwbobject, hoist(push(new_contxt(), (yyvsp[-1].e)), false), NUMBER); }
-#line 6345 "parser.c"
-    break;
-
-  case 457: /* openwbobject: '(' OPENWBOBJECT p opts ')'  */
-#line 698 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("openwbobject")), LINE, n_openwbobject, hoist(merge(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e)), false), NUMBER); }
-#line 6351 "parser.c"
-    break;
-
-  case 458: /* openwbobject: '(' OPENWBOBJECT opts p ')'  */
-#line 699 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("openwbobject")), LINE, n_openwbobject, hoist(merge(push(new_contxt(), (yyvsp[-1].e)), (yyvsp[-2].e)), false), NUMBER); }
-#line 6357 "parser.c"
-    break;
-
-  case 459: /* openwbobject: '(' OPENWBOBJECT opts p opts ')'  */
-#line 700 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("openwbobject")), LINE, n_openwbobject, hoist(merge(push(new_contxt(), (yyvsp[-2].e)), merge((yyvsp[-3].e), (yyvsp[-1].e))), false), NUMBER); }
-#line 6363 "parser.c"
-    break;
-
-  case 460: /* showwbobject: '(' SHOWWBOBJECT p ')'  */
-#line 701 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("showwbobject")), LINE, n_showwbobject, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 6369 "parser.c"
-    break;
-
-  case 461: /* closewbobject: '(' CLOSEWBOBJECT p ')'  */
-#line 702 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("closewbobject")), LINE, n_closewbobject, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
-#line 6375 "parser.c"
-    break;
-
-  case 462: /* all: '(' ALL ')'  */
-#line 707 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("all")), OPT_ALL, NULL); }
-#line 6381 "parser.c"
-    break;
-
-  case 463: /* all: '(' ALL nps ')'  */
-#line 708 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value of (all) is ignored"); del((yyvsp[-1].e)); (yyval.e) = new_option(DBG_ALLOC(strdup("all")), OPT_ALL, NULL); }
-#line 6387 "parser.c"
-    break;
-
-  case 464: /* append: '(' APPEND ps ')'  */
-#line 709 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("append")), OPT_APPEND, (yyvsp[-1].e)); }
-#line 6393 "parser.c"
-    break;
-
-  case 465: /* append: '(' APPEND ps opts ')'  */
-#line 710 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("append")), OPT_APPEND, keep((yyvsp[-2].e), (yyvsp[-1].e), OPT_INCLUDE)); }
-#line 6399 "parser.c"
-    break;
-
-  case 466: /* append: '(' APPEND opts ')'  */
-#line 711 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("append")), OPT_APPEND, keep(new_contxt(), (yyvsp[-1].e), OPT_INCLUDE)); }
-#line 6405 "parser.c"
-    break;
-
-  case 467: /* assigns: '(' ASSIGNS ')'  */
-#line 712 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("assigns")), OPT_ASSIGNS, NULL); }
-#line 6411 "parser.c"
-    break;
-
-  case 468: /* assigns: '(' ASSIGNS nps ')'  */
-#line 713 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value of (assigns) is ignored"); del((yyvsp[-1].e)); (yyval.e) = new_option(DBG_ALLOC(strdup("assigns")), OPT_ASSIGNS, NULL); }
-#line 6417 "parser.c"
-    break;
-
-  case 469: /* back: '(' BACK vps ')'  */
-#line 714 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("back")), OPT_BACK, (yyvsp[-1].e)); }
-#line 6423 "parser.c"
-    break;
-
-  case 470: /* back: '(' BACK ')'  */
-#line 715 "../src/parser.y"
-                                                 { yywarn(scanner, NULL, "warning, (back) without statements"); (yyval.e) = new_option(DBG_ALLOC(strdup("back")), OPT_BACK, NULL); }
-#line 6429 "parser.c"
-    break;
-
-  case 471: /* choices: '(' CHOICES ps ')'  */
-#line 716 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("choices")), OPT_CHOICES, (yyvsp[-1].e)); }
-#line 6435 "parser.c"
-    break;
-
-  case 472: /* choices: '(' CHOICES ps opts ')'  */
-#line 717 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("choices")), OPT_CHOICES, push((yyvsp[-2].e), nest((yyvsp[-1].e)))); }
-#line 6441 "parser.c"
-    break;
-
-  case 473: /* command: '(' COMMAND ps ')'  */
-#line 718 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("command")), OPT_COMMAND, (yyvsp[-1].e)); }
-#line 6447 "parser.c"
-    break;
-
-  case 474: /* command: '(' COMMAND ps opts ')'  */
-#line 719 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("command")), OPT_COMMAND, push((yyvsp[-2].e), nest((yyvsp[-1].e)))); }
-#line 6453 "parser.c"
-    break;
-
-  case 475: /* compression: '(' COMPRESSION ')'  */
-#line 720 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("compression")), OPT_COMPRESSION, NULL); }
-#line 6459 "parser.c"
-    break;
-
-  case 476: /* compression: '(' COMPRESSION nps ')'  */
-#line 721 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value of (compression) is ignored"); del((yyvsp[-1].e)); (yyval.e) = new_option(DBG_ALLOC(strdup("compression")), OPT_COMPRESSION, NULL); }
-#line 6465 "parser.c"
-    break;
-
-  case 477: /* confirm: '(' CONFIRM ps ')'  */
-#line 722 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("confirm")), OPT_CONFIRM, (yyvsp[-1].e)); }
-#line 6471 "parser.c"
-    break;
-
-  case 478: /* confirm: '(' CONFIRM ps opts ')'  */
-#line 723 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("confirm")), OPT_CONFIRM, push((yyvsp[-2].e), nest((yyvsp[-1].e)))); }
-#line 6477 "parser.c"
-    break;
-
-  case 479: /* confirm: '(' CONFIRM ')'  */
-#line 724 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("confirm")), OPT_CONFIRM, NULL); }
-#line 6483 "parser.c"
-    break;
-
-  case 480: /* default: '(' DEFAULT p ')'  */
-#line 725 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("default")), OPT_DEFAULT, push(new_contxt(), (yyvsp[-1].e))); }
-#line 6489 "parser.c"
-    break;
-
-  case 481: /* default: '(' DEFAULT p opts ')'  */
-#line 726 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("default")), OPT_DEFAULT, push(push(new_contxt(), (yyvsp[-2].e)), nest((yyvsp[-1].e)))); }
-#line 6495 "parser.c"
-    break;
-
-  case 482: /* delopts: '(' DELOPTS ps ')'  */
-#line 727 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, (yyvsp[-1].e)); }
-#line 6501 "parser.c"
-    break;
-
-  case 483: /* delopts: '(' DELOPTS ps opts ')'  */
-#line 728 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push((yyvsp[-2].e), nest((yyvsp[-1].e)))); }
-#line 6507 "parser.c"
-    break;
-
-  case 484: /* delopts: '(' DELOPTS ')'  */
-#line 729 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); }
-#line 6513 "parser.c"
-    break;
-
-  case 485: /* delopts: '(' DELOPTS opts ')'  */
-#line 730 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE)), nest((yyvsp[-1].e)))); }
-#line 6519 "parser.c"
-    break;
-
-  case 486: /* dest: '(' DEST p ')'  */
-#line 731 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("dest")), OPT_DEST, push(new_contxt(), (yyvsp[-1].e))); }
-#line 6525 "parser.c"
-    break;
-
-  case 487: /* dest: '(' DEST p opts ')'  */
-#line 732 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("dest")), OPT_DEST, push(push(new_contxt(), (yyvsp[-2].e)), nest((yyvsp[-1].e)))); }
-#line 6531 "parser.c"
-    break;
-
-  case 488: /* disk: '(' DISK ')'  */
-#line 733 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("disk")), OPT_DISK, NULL); }
-#line 6537 "parser.c"
-    break;
-
-  case 489: /* disk: '(' DISK nps ')'  */
-#line 734 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value of (disk) is ignored"); del((yyvsp[-1].e)); (yyval.e) = new_option(DBG_ALLOC(strdup("disk")), OPT_DISK, NULL); }
-#line 6543 "parser.c"
-    break;
-
-  case 490: /* dynopt: '(' IF p opts ')'  */
-#line 735 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("ifopt")), OPT_IFOPT, push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
-#line 6549 "parser.c"
-    break;
-
-  case 491: /* dynopt: '(' IF p opts opts ')'  */
-#line 736 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("ifopt")), OPT_IFOPT, push(push(push(new_contxt(), (yyvsp[-3].e)), (yyvsp[-2].e)), (yyvsp[-1].e))); }
-#line 6555 "parser.c"
-    break;
-
-  case 492: /* dynopt: '(' SELECT p opts ')'  */
-#line 737 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("selopt")), OPT_SELOPT, push(push(new_contxt(), (yyvsp[-2].e)), (yyvsp[-1].e))); }
-#line 6561 "parser.c"
-    break;
-
-  case 493: /* files: '(' FILES ')'  */
-#line 738 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("files")), OPT_FILES, NULL); }
-#line 6567 "parser.c"
-    break;
-
-  case 494: /* files: '(' FILES nps ')'  */
-#line 739 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value of (files) is ignored"); del((yyvsp[-1].e)); (yyval.e) = new_option(DBG_ALLOC(strdup("files")), OPT_FILES, NULL); }
-#line 6573 "parser.c"
-    break;
-
-  case 495: /* fonts: '(' FONTS ')'  */
-#line 740 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("fonts")), OPT_FONTS, NULL); }
-#line 6579 "parser.c"
-    break;
-
-  case 496: /* fonts: '(' FONTS nps ')'  */
-#line 741 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value of (fonts) is ignored"); del((yyvsp[-1].e)); (yyval.e) = new_option(DBG_ALLOC(strdup("fonts")), OPT_FONTS, NULL); }
-#line 6585 "parser.c"
-    break;
-
-  case 497: /* getdefaulttool: '(' GETDEFAULTTOOL p ')'  */
-#line 742 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("getdefaulttool")), OPT_GETDEFAULTTOOL, push(new_contxt(), (yyvsp[-1].e))); }
-#line 6591 "parser.c"
-    break;
-
-  case 498: /* getdefaulttool: '(' GETDEFAULTTOOL p opts ')'  */
-#line 743 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("getdefaulttool")), OPT_GETDEFAULTTOOL, push(push(new_contxt(), (yyvsp[-2].e)), nest((yyvsp[-1].e)))); }
-#line 6597 "parser.c"
-    break;
-
-  case 499: /* getposition: '(' GETPOSITION pp ')'  */
-#line 744 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("getposition")), OPT_GETPOSITION, (yyvsp[-1].e)); }
-#line 6603 "parser.c"
-    break;
-
-  case 500: /* getposition: '(' GETPOSITION pp opts ')'  */
-#line 745 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("getposition")), OPT_GETPOSITION, push((yyvsp[-2].e), nest((yyvsp[-1].e)))); }
-#line 6609 "parser.c"
-    break;
-
-  case 501: /* getstack: '(' GETSTACK p ')'  */
-#line 746 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("getstack")), OPT_GETSTACK, push(new_contxt(), (yyvsp[-1].e))); }
-#line 6615 "parser.c"
-    break;
-
-  case 502: /* getstack: '(' GETSTACK p opts ')'  */
-#line 747 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("getstack")), OPT_GETSTACK, push(push(new_contxt(), (yyvsp[-2].e)), nest((yyvsp[-1].e)))); }
-#line 6621 "parser.c"
-    break;
-
-  case 503: /* gettooltype: '(' GETTOOLTYPE pp ')'  */
-#line 748 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("gettooltype")), OPT_GETTOOLTYPE, (yyvsp[-1].e)); }
-#line 6627 "parser.c"
-    break;
-
-  case 504: /* gettooltype: '(' GETTOOLTYPE pp opts ')'  */
-#line 749 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("gettooltype")), OPT_GETTOOLTYPE, push((yyvsp[-2].e), nest((yyvsp[-1].e)))); }
-#line 6633 "parser.c"
-    break;
-
-  case 505: /* help: '(' HELP ps ')'  */
-#line 750 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("help")), OPT_HELP, (yyvsp[-1].e)); }
-#line 6639 "parser.c"
-    break;
-
-  case 506: /* help: '(' HELP ps opts ')'  */
-#line 751 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("help")), OPT_HELP, push((yyvsp[-2].e), nest((yyvsp[-1].e)))); }
-#line 6645 "parser.c"
-    break;
-
-  case 507: /* help: '(' HELP ')'  */
-#line 752 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("help")), OPT_HELP, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); }
-#line 6651 "parser.c"
-    break;
-
-  case 508: /* infos: '(' INFOS ')'  */
-#line 753 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("infos")), OPT_INFOS, NULL); }
-#line 6657 "parser.c"
-    break;
-
-  case 509: /* infos: '(' INFOS nps ')'  */
-#line 754 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value of (infos) is ignored"); del((yyvsp[-1].e)); (yyval.e) = new_option(DBG_ALLOC(strdup("infos")), OPT_INFOS, NULL); }
-#line 6663 "parser.c"
-    break;
-
-  case 510: /* include: '(' INCLUDE p ')'  */
-#line 755 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("include")), OPT_INCLUDE, push(new_contxt(), (yyvsp[-1].e))); }
-#line 6669 "parser.c"
-    break;
-
-  case 511: /* include: '(' INCLUDE p opts ')'  */
-#line 756 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("include")), OPT_INCLUDE, push(push(new_contxt(), (yyvsp[-2].e)), nest((yyvsp[-1].e)))); }
-#line 6675 "parser.c"
-    break;
-
-  case 512: /* newname: '(' NEWNAME p ')'  */
-#line 757 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("newname")), OPT_NEWNAME, push(new_contxt(), (yyvsp[-1].e))); }
-#line 6681 "parser.c"
-    break;
-
-  case 513: /* newname: '(' NEWNAME p opts ')'  */
-#line 758 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("newname")), OPT_NEWNAME, push(push(new_contxt(), (yyvsp[-2].e)), nest((yyvsp[-1].e)))); }
-#line 6687 "parser.c"
-    break;
-
-  case 514: /* newpath: '(' NEWPATH ')'  */
-#line 759 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("newpath")), OPT_NEWPATH, NULL); }
-#line 6693 "parser.c"
-    break;
-
-  case 515: /* newpath: '(' NEWPATH p ')'  */
-#line 760 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("newpath")), OPT_NEWPATH, push(new_contxt(), (yyvsp[-1].e))); }
-#line 6699 "parser.c"
-    break;
-
-  case 516: /* newpath: '(' NEWPATH p opts ')'  */
-#line 761 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("newpath")), OPT_NEWPATH, push(push(new_contxt(), (yyvsp[-2].e)), nest((yyvsp[-1].e)))); }
-#line 6705 "parser.c"
-    break;
-
-  case 517: /* nogauge: '(' NOGAUGE ')'  */
-#line 762 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("nogauge")), OPT_NOGAUGE, NULL); }
-#line 6711 "parser.c"
-    break;
-
-  case 518: /* nogauge: '(' NOGAUGE nps ')'  */
-#line 763 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value of (nogauge) is ignored"); del((yyvsp[-1].e)); (yyval.e) = new_option(DBG_ALLOC(strdup("nogauge")), OPT_NOGAUGE, NULL); }
-#line 6717 "parser.c"
-    break;
-
-  case 519: /* noposition: '(' NOPOSITION ')'  */
-#line 764 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("noposition")), OPT_NOPOSITION, NULL); }
-#line 6723 "parser.c"
-    break;
-
-  case 520: /* noposition: '(' NOPOSITION nps ')'  */
-#line 765 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value of (noposition) is ignored"); del((yyvsp[-1].e)); (yyval.e) = new_option(DBG_ALLOC(strdup("noposition")), OPT_NOPOSITION, NULL); }
-#line 6729 "parser.c"
-    break;
-
-  case 521: /* noreq: '(' NOREQ ')'  */
-#line 766 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("noreq")), OPT_NOREQ, NULL); }
-#line 6735 "parser.c"
-    break;
-
-  case 522: /* noreq: '(' NOREQ nps ')'  */
-#line 767 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value of (noreq) is ignored"); del((yyvsp[-1].e)); (yyval.e) = new_option(DBG_ALLOC(strdup("noreq")), OPT_NOREQ, NULL); }
-#line 6741 "parser.c"
-    break;
-
-  case 523: /* optional: '(' OPTIONAL ps ')'  */
-#line 768 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, (yyvsp[-1].e)); }
-#line 6747 "parser.c"
-    break;
-
-  case 524: /* optional: '(' OPTIONAL ps opts ')'  */
-#line 769 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, push((yyvsp[-2].e), nest((yyvsp[-1].e)))); }
-#line 6753 "parser.c"
-    break;
-
-  case 525: /* optional: '(' OPTIONAL ')'  */
-#line 770 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); }
-#line 6759 "parser.c"
-    break;
-
-  case 526: /* optional: '(' OPTIONAL opts ')'  */
-#line 771 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, push(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE)), nest((yyvsp[-1].e)))); }
-#line 6765 "parser.c"
-    break;
-
-  case 527: /* override: '(' OVERRIDE p ')'  */
-#line 772 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("override")), OPT_OVERRIDE, push(new_contxt(), (yyvsp[-1].e))); }
-#line 6771 "parser.c"
-    break;
-
-  case 528: /* override: '(' OVERRIDE p opts ')'  */
-#line 773 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("override")), OPT_OVERRIDE, push(push(new_contxt(), (yyvsp[-2].e)), nest((yyvsp[-1].e)))); }
-#line 6777 "parser.c"
-    break;
-
-  case 529: /* pattern: '(' PATTERN p ')'  */
-#line 774 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("pattern")), OPT_PATTERN, push(new_contxt(), (yyvsp[-1].e))); }
-#line 6783 "parser.c"
-    break;
-
-  case 530: /* pattern: '(' PATTERN p opts ')'  */
-#line 775 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("pattern")), OPT_PATTERN, push(push(new_contxt(), (yyvsp[-2].e)), nest((yyvsp[-1].e)))); }
-#line 6789 "parser.c"
-    break;
-
-  case 531: /* prompt: '(' PROMPT ps ')'  */
-#line 776 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("prompt")), OPT_PROMPT, (yyvsp[-1].e)); }
-#line 6795 "parser.c"
-    break;
-
-  case 532: /* prompt: '(' PROMPT ps opts ')'  */
-#line 777 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("prompt")), OPT_PROMPT, push((yyvsp[-2].e), nest((yyvsp[-1].e)))); }
-#line 6801 "parser.c"
-    break;
-
-  case 533: /* prompt: '(' PROMPT ')'  */
-#line 778 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("prompt")), OPT_PROMPT, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); }
-#line 6807 "parser.c"
-    break;
-
-  case 534: /* quiet: '(' QUIET ')'  */
-#line 779 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("quiet")), OPT_QUIET, NULL); }
-#line 6813 "parser.c"
-    break;
-
-  case 535: /* quiet: '(' QUIET nps ')'  */
-#line 780 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value of (quiet) is ignored"); del((yyvsp[-1].e)); (yyval.e) = new_option(DBG_ALLOC(strdup("quiet")), OPT_QUIET, NULL); }
-#line 6819 "parser.c"
-    break;
-
-  case 536: /* range: '(' RANGE pp ')'  */
-#line 781 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("range")), OPT_RANGE, (yyvsp[-1].e)); }
-#line 6825 "parser.c"
-    break;
-
-  case 537: /* range: '(' RANGE pp opts ')'  */
-#line 782 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("range")), OPT_RANGE, push((yyvsp[-2].e), nest((yyvsp[-1].e)))); }
-#line 6831 "parser.c"
-    break;
-
-  case 538: /* resident: '(' RESIDENT ')'  */
-#line 783 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("resident")), OPT_RESIDENT, NULL); }
-#line 6837 "parser.c"
-    break;
-
-  case 539: /* resident: '(' RESIDENT nps ')'  */
-#line 784 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value of (resident) is ignored"); del((yyvsp[-1].e)); (yyval.e) = new_option(DBG_ALLOC(strdup("resident")), OPT_RESIDENT, NULL); }
-#line 6843 "parser.c"
-    break;
-
-  case 540: /* safe: '(' SAFE ')'  */
-#line 785 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("safe")), OPT_SAFE, NULL); }
-#line 6849 "parser.c"
-    break;
-
-  case 541: /* safe: '(' SAFE nps ')'  */
-#line 786 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value of (safe) is ignored"); del((yyvsp[-1].e)); (yyval.e) = new_option(DBG_ALLOC(strdup("safe")), OPT_SAFE, NULL); }
-#line 6855 "parser.c"
-    break;
-
-  case 542: /* setdefaulttool: '(' SETDEFAULTTOOL p ')'  */
-#line 787 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("setdefaulttool")), OPT_SETDEFAULTTOOL, push(new_contxt(), (yyvsp[-1].e))); }
-#line 6861 "parser.c"
-    break;
-
-  case 543: /* setdefaulttool: '(' SETDEFAULTTOOL p opts ')'  */
-#line 788 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("setdefaulttool")), OPT_SETDEFAULTTOOL, push(push(new_contxt(), (yyvsp[-2].e)), nest((yyvsp[-1].e)))); }
-#line 6867 "parser.c"
-    break;
-
-  case 544: /* setposition: '(' SETPOSITION pp ')'  */
-#line 789 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("setposition")), OPT_SETPOSITION, (yyvsp[-1].e)); }
-#line 6873 "parser.c"
-    break;
-
-  case 545: /* setposition: '(' SETPOSITION pp opts ')'  */
-#line 790 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("setposition")), OPT_SETPOSITION, push((yyvsp[-2].e), nest((yyvsp[-1].e)))); }
-#line 6879 "parser.c"
-    break;
-
-  case 546: /* setstack: '(' SETSTACK p ')'  */
-#line 791 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("setstack")), OPT_SETSTACK, push(new_contxt(), (yyvsp[-1].e))); }
-#line 6885 "parser.c"
-    break;
-
-  case 547: /* setstack: '(' SETSTACK p opts ')'  */
-#line 792 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("setstack")), OPT_SETSTACK, push(push(new_contxt(), (yyvsp[-2].e)), nest((yyvsp[-1].e)))); }
-#line 6891 "parser.c"
-    break;
-
-  case 548: /* settooltype: '(' SETTOOLTYPE pp ')'  */
-#line 793 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("settooltype")), OPT_SETTOOLTYPE, (yyvsp[-1].e)); }
-#line 6897 "parser.c"
-    break;
-
-  case 549: /* settooltype: '(' SETTOOLTYPE pp opts ')'  */
-#line 794 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("settooltype")), OPT_SETTOOLTYPE, push((yyvsp[-2].e), nest((yyvsp[-1].e)))); }
-#line 6903 "parser.c"
-    break;
-
-  case 550: /* settooltype: '(' SETTOOLTYPE p ')'  */
-#line 795 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("settooltype")), OPT_SETTOOLTYPE, push(new_contxt(), (yyvsp[-1].e))); }
-#line 6909 "parser.c"
-    break;
-
-  case 551: /* settooltype: '(' SETTOOLTYPE p opts ')'  */
-#line 796 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("settooltype")), OPT_SETTOOLTYPE, push(push(new_contxt(), (yyvsp[-2].e)), nest((yyvsp[-1].e)))); }
-#line 6915 "parser.c"
-    break;
-
-  case 552: /* source: '(' SOURCE p ')'  */
-#line 797 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("source")), OPT_SOURCE, push(new_contxt(), (yyvsp[-1].e))); }
-#line 6921 "parser.c"
-    break;
-
-  case 553: /* source: '(' SOURCE p opts ')'  */
-#line 798 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("source")), OPT_SOURCE, push(push(new_contxt(), (yyvsp[-2].e)), nest((yyvsp[-1].e)))); }
-#line 6927 "parser.c"
-    break;
-
-  case 554: /* swapcolors: '(' SWAPCOLORS ')'  */
-#line 799 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("swapcolors")), OPT_SWAPCOLORS, NULL); }
-#line 6933 "parser.c"
-    break;
-
-  case 555: /* swapcolors: '(' SWAPCOLORS nps ')'  */
-#line 800 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, value of (swapcolors) is ignored"); del((yyvsp[-1].e)); (yyval.e) = new_option(DBG_ALLOC(strdup("swapcolors")), OPT_SWAPCOLORS, NULL); }
-#line 6939 "parser.c"
-    break;
-
-  case 556: /* unix: '(' UNIX ')'  */
-#line 801 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("unix")), OPT_UNIX, NULL); }
-#line 6945 "parser.c"
-    break;
-
-
-#line 6949 "parser.c"
+#line 5776 "parser.c"
 
       default: break;
     }
@@ -7170,7 +5997,7 @@ yyreturn:
   return yyresult;
 }
 
-#line 803 "../src/parser.y"
+#line 815 "../src/parser.y"
 
 
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/

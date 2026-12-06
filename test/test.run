@@ -24,7 +24,7 @@
 (run "echo script" x) ; "","Line 1: Undefined variable 'x' script 0",""
 (run (confirm) (help "h") "echo script" (prompt "p")); "","script 0",""
 (run (confirm) (prompt "p") (help "h") "echo script"); "","script 0",""
-(run) ; "","Line 1: syntax error, unexpected ')' ')'",""
+(run) ; "","Line 1: Too few arguments 'run' 0",""
 (set @strict 0) (run "echo script" (confirm) (help "h")); "","script 0",""
 (set @strict 0) (run "echo script" (confirm) (prompt "p")); "","script 0",""
 (set @strict 0) (run "echo script" (confirm)); "","script 0",""

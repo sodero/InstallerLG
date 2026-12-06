@@ -19,7 +19,7 @@
 (exists "_ex_" (noreq)) ; "touch _ex_","1","rm _ex_"
 (exists "_ex_" (noreq)) ; "mkdir _ex_","2","rmdir _ex_"
 (exists "_ex_" (quiet)) ; "mkdir _ex_","2","rmdir _ex_"
-(exists) ; "","Line 1: syntax error, unexpected ')' ')'",""
+(exists) ; "","Line 1: Too few arguments 'exists' 0",""
 (exists file err) ; "","Line 1: Too many arguments 'exists' 0",""
 (exists (tackon "." "_ne_" (noreq))) ; "rm -f _ne_","0",""
 (exists "_ne_" 1) ; "rm -f _ne_","Line 1: Too many arguments 'exists' 0",""

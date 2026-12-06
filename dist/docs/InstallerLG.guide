@@ -249,10 +249,20 @@ Russian translation.
   script, not in a condition, loop, (trap) or procedure: the CBM
   Installer stops there every time, and InstallerLG does in strict
   mode.
-- More argument mistakes are errors at run time, like in the CBM
-  Installer: (delete) or (makedir) without a name, "Too few arguments",
-  (makedir) with two, "Too many arguments", and (set) with a value
-  first, (set (x) 1), "Symbol name expected".
+- Any number of arguments is accepted in a script, as the CBM
+  Installer accepts it; the number is checked when the function is
+  executed. Functions that the CBM Installer checks, such as (tackon),
+  (exists), (substr), (makedir) and (rename), give "Too few arguments"
+  or "Too many arguments". For the others, such as (cat) or (delete)
+  without a value, or (copylib) without options, it is an error in
+  strict mode only. SYNTAX warns about them. (set) with a value first,
+  (set (x) 1), is "Symbol name expected" when executed.
+- (textfile), (tooltype), (iconinfo) and (copylib) ignore values among
+  their options, like (copyfiles).
+- (message) no longer shows the text of its (help) as part of the
+  message.
+- SYNTAX doesn't report (diskimage), a statement of the CBM Installer
+  that InstallerLG doesn't have, as a call of an unknown function.
 - With @strict off, the default, an empty clause, (if c () (x)), and
   an option given to (abort), (working) or a comparison, which take
   none, are accepted; the option is ignored. The CBM Installer rejects

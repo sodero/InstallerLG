@@ -94,3 +94,4 @@
 (procedure P_A (debug 1)) (P_A) ; "","1 1","printf '(if 0 (exit)) (tackon a b c)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
 (procedure P_A (debug 1)) (P_A) ; "","1 1","printf '(procedure P_E (exit)) (P_E) (P_X)' > _w && $prg _w SYNTAX 2> /dev/null && rm _w"
 (procedure P_A (debug 1)) (P_A) ; "","1 1","printf '(procedure P_E (debug 1)) (P_E) (P_X)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 10 && rm _w"
+(procedure P_A (debug 1)) (P_A) ; "","1 1","printf '(diskimage a)' > _w && $prg _w SYNTAX 2> /dev/null && rm _w"

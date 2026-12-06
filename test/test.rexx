@@ -1,4 +1,4 @@
-(rexx) ; "","Line 1: syntax error, unexpected ')' ')'",""
+(rexx) ; "","Line 1: Too few arguments 'rexx' 0",""
 (rexx "_rx_.rexx") ; "cp ../test/data.rexx.i1 _rx_.rexx","rx _rx_.rexx 0","rm _rx_.rexx"
 (rexx ("%s.%s" "_rx_" "rexx")) ; "cp ../test/data.rexx.i1 _rx_.rexx","rx _rx_.rexx 0","rm _rx_.rexx"
 (rexx "_rx_") ; "cp ../test/data.rexx.i2 _rx_.rexx","rx _rx_ 0","rm _rx_.rexx"
