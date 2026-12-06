@@ -202,6 +202,10 @@ Russian translation.
 - (onerror) accepts values in place of statements, (onerror cleanup), and
   ignores them like the CBM Installer: the procedure is not called.
   SYNTAX warns about them (DOpus patches, vokabi, AmiTCP patch).
+- A block of statements that ends in a value, ((...) (...) value), may
+  stand where statements go, e.g. as the body of a (procedure) or a
+  (while), like in the CBM Installer. The value is the value of the block
+  (7zip, LumiGram and the other Lumi* installers).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
