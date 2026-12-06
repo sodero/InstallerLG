@@ -73,7 +73,7 @@
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Token data types                                                                                                                                                                     */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-%type<e> /* all nodes    */ start s p pp ps ivp vp vps dynopt opt opts xpb xpbs np nps cp sps par c cv cvv add sub lt lte neq gt gte eq set cus dcl fmt if while until and or xor bitand
+%type<e> /* all nodes    */ start s p pp ps ivp vp vps sqv dynopt opt opts xpb xpbs np nps cp sps par c cv cvv add sub lt lte neq gt gte eq set cus dcl fmt if while until and or xor bitand
        /*                */ bitor bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk cat exists expandpath not
        /*                */ earlier fileonly getassign getdefaulttool getposition getstack gettooltype getdevice getdiskspace getenv getsize getsum getversion iconinfo querydisplay
        /*                */ pathonly patmatch div select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib database debug delete execute exit
@@ -89,7 +89,7 @@
 /* Primitive strings are freed like you would expect                                                                                                                                    */
 %destructor { free($$); }   SYM STR
 /* Complex types are freed using the del() function found in alloc.c                                                                                                                   */
-%destructor { del($$); }    s p pp ps ivp vp vps dynopt opt opts xpb xpbs np nps cp sps par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
+%destructor { del($$); }    s p pp ps ivp vp vps sqv dynopt opt opts xpb xpbs np nps cp sps par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
                             bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk exists expandpath earlier not
                             fileonly getassign pattern getdefaulttool getposition getstack gettooltype optional resident override source getdevice getdiskspace getenv getsize getsum
                             getversion iconinfo querydisplay pathonly patmatch select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib
@@ -109,7 +109,15 @@ s:              vps                              ;
 p:              vp                               |
                 np                               |
                 '(' vps ')'                      { $$ = $2; } |
-                '(' vps np ')'                   { $$ = push($2, $3); };
+                '(' vps np ')'                   { $$ = push($2, $3); } |
+                '(' sqv ')'                      { $$ = $2; } |
+                '(' sqv np ')'                   { $$ = push($2, $3); } |
+                '(' vps nps np ')'               { yywarn(scanner, $3->children[0], "warning, value among statements is ignored"); del($3); $$ = push($2, $4); } |
+                '(' sqv nps np ')'               { yywarn(scanner, $3->children[0], "warning, value among statements is ignored"); del($3); $$ = push($2, $4); };
+/* Values among the statements of a sequence, ((set a 1) b (set c 2)), are evaluated and thrown away by the CBM Installer, which only keeps the value of the last item. They have */
+/* no effect, so they are dropped here. Mostly they are mistakes, e.g. stray bytes or a misplaced parenthesis, so SYNTAX warns about them.                                          */
+sqv:            vps nps vps                      { yywarn(scanner, $2->children[0], "warning, value among statements is ignored"); del($2); $$ = merge($1, $3); } |
+                sqv nps vps                      { yywarn(scanner, $2->children[0], "warning, value among statements is ignored"); del($2); $$ = merge($1, $3); };
 pp:             p p                              { $$ = push(push(new_contxt(), $1), $2); };
 ps:             ps p                             { $$ = push($1, $2); } |
                 p                                { $$ = push(new_contxt(), $1); };
