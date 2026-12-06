@@ -167,6 +167,10 @@ Russian translation.
   file, like the CBM Installer (FAXX-dt).
 - (=) accepts extra arguments like the CBM Installer: they are evaluated
   but not compared. SYNTAX warns about them (SkyChat, SlotMachine).
+- 'back' and 'reboot', keywords added in V44, can be used as names of
+  variables and procedures like in the CBM Installer 43.3 (CyberGraphX,
+  JFIF DataType, FlatPapillon). (reboot) calls a procedure named reboot
+  if there is one.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

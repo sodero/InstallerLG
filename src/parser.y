@@ -39,7 +39,9 @@
 %define api.pure full
 %lex-param   { yyscan_t scanner }
 %parse-param { yyscan_t scanner }
-%expect 6
+%expect 10
+/* Four of these come from names in (set): in '(set a b c)' the parser can't tell if 'b' is the value of 'a' or the next name. Shifting reads it as the value. The same goes for the  */
+/* V44 keywords that can be names, BACK and REBOOT (sym).                                                                                                                            */
 /* Options are left associative, '(o1) (o2) (o3)' is '((o1) (o2)) (o3)'. Reducing 'opts opts' before shifting the next '(' keeps the parser in a state where that                      */
 /* '(' can start another option or something else, like the command in '(run (confirm) (prompt "p") (cat "c"))'. Only 'opts: opts opts' has a precedence.                              */
 %left '('
@@ -82,12 +84,14 @@
        /*                */ resident override setdefaulttool setposition setstack settooltype source swapcolors openwbobject showwbobject closewbobject trace retrace closemedia effect
        /*                */ setmedia showmedia astraw options asbraw asbeval eval unix
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+%type<s> /* names        */ sym
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Destruction                                                                                                                                                                          */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Use the destructor of the start symbol to set of the execution of the program.                                                                                                       */
 %destructor { run($$);  }   start
 /* Primitive strings are freed like you would expect                                                                                                                                    */
-%destructor { free($$); }   SYM STR
+%destructor { free($$); }   SYM STR sym
 /* Complex types are freed using the del() function found in alloc.c                                                                                                                   */
 %destructor { del($$); }    s p pp ps ivp vp vps dynopt opt opts xpb xpbs np nps cp sps par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
                             bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk exists expandpath earlier not
@@ -129,7 +133,7 @@ np:             INT                              { $$ = new_number($1); } |
                 HEX                              { $$ = new_number($1); } |
                 BIN                              { $$ = new_number($1); } |
                 STR                              { $$ = new_string($1); } |
-                SYM                              { $$ = new_symref($1, LINE); } |
+                sym                              { $$ = new_symref($1, LINE); } |
                 OOM                              { $$ = NULL; YYFPRINTF(stderr, "Out of memory in line %d\n", LINE); YYABORT; };
 nps:            nps np                           { $$ = push($1, $2); } |
                 np                               { $$ = push(new_contxt(), $1); };
@@ -137,10 +141,14 @@ cp:             INT                              { $$ = new_number($1); } |
                 HEX                              { $$ = new_number($1); } |
                 BIN                              { $$ = new_number($1); } |
                 STR                              { $$ = new_string($1); };
-sps:            sps SYM xpb                      { $$ = push(push($1, new_symbol($2)), $3) ; } |
-                SYM xpb                          { $$ = push(push(new_contxt(), new_symbol($1)), $2); } |
-                sps SYM                          { $$ = push($1, new_symbol($2)); } |
-                SYM                              { $$ = push(new_contxt(), new_symbol($1)); };
+sps:            sps sym xpb                      { $$ = push(push($1, new_symbol($2)), $3) ; } |
+                sym xpb                          { $$ = push(push(new_contxt(), new_symbol($1)), $2); } |
+                sps sym                          { $$ = push($1, new_symbol($2)); } |
+                sym                              { $$ = push(new_contxt(), new_symbol($1)); };
+/* Keywords added in V44 are plain symbols to the CBM Installer 43.3, and older scripts use them as names, e.g. (set back 1).                                                         */
+sym:            SYM                              |
+                BACK                             { $$ = DBG_ALLOC(strdup("back")); } |
+                REBOOT                           { $$ = DBG_ALLOC(strdup("reboot")); };
 par:            par SYM                          { $$ = push($1, new_symbol($2)); } |
                 SYM                              { $$ = push(new_contxt(), new_symbol($1)); };
 c:              p                                { $$ = push(new_contxt(), $1); };
@@ -479,14 +487,14 @@ querydisplay:   '(' QUERYDISPLAY pp ')'          { $$ = new_native(DBG_ALLOC(str
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* procedure.c|h                                                                                                                                                                        */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-dcl:            '(' DCL SYM par s ')'            { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, $4, $5)), NUMBER); } |
-                '(' DCL SYM par s np ')'         { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, $4, push($5, $6))), NUMBER); } |
-                '(' DCL SYM par cp ')'           { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, $4, push(new_contxt(), $5))), NUMBER); } |
-                '(' DCL SYM par ')'              { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, $4, NULL)), NUMBER); } |
-                '(' DCL SYM s ')'                { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, $4)), NUMBER); } |
-                '(' DCL SYM s np ')'             { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, push($4, $5))), NUMBER); } |
-                '(' DCL SYM cp ')'               { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, push(new_contxt(), $4))), NUMBER); } |
-                '(' DCL SYM ')'                  { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, NULL)), NUMBER); };
+dcl:            '(' DCL sym par s ')'            { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, $4, $5)), NUMBER); } |
+                '(' DCL sym par s np ')'         { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, $4, push($5, $6))), NUMBER); } |
+                '(' DCL sym par cp ')'           { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, $4, push(new_contxt(), $5))), NUMBER); } |
+                '(' DCL sym par ')'              { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, $4, NULL)), NUMBER); } |
+                '(' DCL sym s ')'                { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, $4)), NUMBER); } |
+                '(' DCL sym s np ')'             { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, push($4, $5))), NUMBER); } |
+                '(' DCL sym cp ')'               { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, push(new_contxt(), $4))), NUMBER); } |
+                '(' DCL sym ')'                  { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, NULL)), NUMBER); };
 cus:            '(' SYM ps ')'                   { $$ = new_cusref($2, LINE, $3); } |
                 '(' SYM ')'                      { $$ = new_cusref($2, LINE, NULL); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
