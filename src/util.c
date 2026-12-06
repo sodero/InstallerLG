@@ -787,8 +787,8 @@ char *get_optstr(entry_p contxt, opt_t type)
 
 //------------------------------------------------------------------------------
 // Name:        get_chlstr
-// Description: Concatenate the string representations of all non context
-//              children of a context.
+// Description: Concatenate the string representations of all children of a
+//              context that are neither contexts nor options.
 // Input:       entry_p contxt:  The context.
 //              bool pad:        Whitespace padding.
 // Return:      char *:          The concatenation of the string representations
@@ -806,10 +806,10 @@ char *get_chlstr(entry_p contxt, bool pad)
     // We might not have any children.
     if(child)
     {
-        // Count non context children.
+        // Count children that are neither contexts nor options.
         while(child && exists(*child))
         {
-            cnt += ((*child)->type != CONTXT) ? 1 : 0;
+            cnt += ((*child)->type != CONTXT && (*child)->type != OPTION) ? 1 : 0;
             child++;
         }
     }
@@ -842,8 +842,8 @@ char *get_chlstr(entry_p contxt, bool pad)
     {
         entry_p cur = *child;
 
-        // Ignore contexts.
-        if(cur->type == CONTXT)
+        // Ignore contexts and options, (message "a" (help "h")) shows "a".
+        if(cur->type == CONTXT || cur->type == OPTION)
         {
             continue;
         }

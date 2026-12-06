@@ -40,6 +40,6 @@
 (askfile (prompt "p") (help "h") 'newpath' (default "d")) ; "","phd000 d",""
 (askfile (prompt "p") (help "h") 'newpath' (default "d")) ; "","phd000 d","printf '(askfile (prompt 1) (help 1) 2 (default 1))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
 (askfile (prompt "p") (help "h") (default "d") (disk 1 "x" y)) ; "","phd010 d",""
-(askfile (prompt "p") (help "h") (default "d") (disk (set n 1))) ; "","Line 1: syntax error, unexpected '(' '('",""
+(askfile (prompt "p") (help "h") (default "d") (disk (set n 1))) ; "","Line 1: syntax error, unexpected '(', expecting ')' '('",""
 (askfile (prompt "p") (help "h") (default "d") (disk TRUE)) ; "","phd010 d","printf '(askfile (prompt 1) (help 1) (default 1) (disk TRUE))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
 (askfile (prompt "p") (help "h") (default "d") (disk TRUE)) ; "","phd010 d","printf '(askfile (prompt 1) (help 1) (default 1) (disk TRUE))' > _w && $prg _w SYNTAX 2>&1 | grep -q 'value of (disk) is ignored .TRUE.$' && rm _w"

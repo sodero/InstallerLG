@@ -30,4 +30,4 @@
 (set @strict 0) (message undef (all)) ; "","01",""
 (set @strict 0) (set def "1") (message def "" "" undef (all)) ; "","101",""
 (message (set a 1) (set b a)) ; "","1101",""
-(message (all) (help "h") (cat "a")) ; "","ha01",""
+(message (all) (help "h") (cat "a")) ; "","a01",""
