@@ -118,6 +118,26 @@ static int32_t h_cmp(entry_p lhs, entry_p rhs)
  }
 
 //------------------------------------------------------------------------------
+// Name:        h_extra
+// Description: Evaluate the arguments after the first two. The CBM
+//              implementation evaluates them without comparing them, e.g.
+//              (= (exists "x") 0 (makedir "x")) always runs (makedir).
+// Input:       entry_p contxt:  The execution context.
+//              int32_t res:     The result of the comparison.
+// Return:      int32_t:         The result of the comparison, unchanged.
+//------------------------------------------------------------------------------
+static int32_t h_extra(entry_p contxt, int32_t res)
+{
+    for(size_t i = 2; exists(C_ARG(2)) && exists(contxt->children[i]) &&
+                      NOT_ERR; i++)
+    {
+        resolve(contxt->children[i]);
+    }
+
+    return res;
+}
+
+//------------------------------------------------------------------------------
 // (= <expr1> <expr2>)
 //     equality test (returns 0 or 1)
 //
@@ -130,19 +150,10 @@ entry_p n_eq(entry_p contxt)
     // since it can be found in some broken scripts.
     C_SANE(1, NULL);
 
-    // Translate the result of h_cmp or return 'true' dummy value.
-    int32_t res = exists(C_ARG(2)) && h_cmp(C_ARG(1), C_ARG(2)) != 0 ?
-                  LG_FALSE : LG_TRUE;
-
-    // The CBM implementation evaluates extra arguments without comparing
-    // them, e.g. (= (exists "x") 0 (makedir "x")) always runs (makedir).
-    for(size_t i = 2; exists(C_ARG(2)) && exists(contxt->children[i]) &&
-                      NOT_ERR; i++)
-    {
-        resolve(contxt->children[i]);
-    }
-
-    R_NUM(res);
+    // Translate the result of h_cmp or return 'true' dummy value. Extra
+    // arguments are evaluated but not compared.
+    R_NUM(h_extra(contxt, exists(C_ARG(2)) && h_cmp(C_ARG(1), C_ARG(2)) != 0 ?
+                          LG_FALSE : LG_TRUE));
 }
 
 //------------------------------------------------------------------------------
@@ -158,9 +169,10 @@ entry_p n_gt(entry_p contxt)
     // since it can be found in some broken scripts.
     C_SANE(1, NULL);
 
-    // Translate the result of h_cmp or return 'true' dummy value.
-    R_NUM(exists(C_ARG(2)) && h_cmp(C_ARG(1), C_ARG(2)) <= 0 ? LG_FALSE :
-                                                               LG_TRUE);
+    // Translate the result of h_cmp or return 'true' dummy value. Extra
+    // arguments are evaluated but not compared.
+    R_NUM(h_extra(contxt, exists(C_ARG(2)) && h_cmp(C_ARG(1), C_ARG(2)) <= 0 ?
+                          LG_FALSE : LG_TRUE));
 }
 
 //------------------------------------------------------------------------------
@@ -176,9 +188,10 @@ entry_p n_gte(entry_p contxt)
     // since it can be found in some broken scripts.
     C_SANE(1, NULL);
 
-    // Translate the result of h_cmp or return 'true' dummy value.
-    R_NUM(exists(C_ARG(2)) && h_cmp(C_ARG(1), C_ARG(2)) < 0 ? LG_FALSE :
-                                                              LG_TRUE);
+    // Translate the result of h_cmp or return 'true' dummy value. Extra
+    // arguments are evaluated but not compared.
+    R_NUM(h_extra(contxt, exists(C_ARG(2)) && h_cmp(C_ARG(1), C_ARG(2)) < 0 ?
+                          LG_FALSE : LG_TRUE));
 }
 
 //------------------------------------------------------------------------------
@@ -194,9 +207,10 @@ entry_p n_lt(entry_p contxt)
     // since it can be found in some broken scripts.
     C_SANE(1, NULL);
 
-    // Translate the result of h_cmp or return 'true' dummy value.
-    R_NUM(exists(C_ARG(2)) && h_cmp(C_ARG(1), C_ARG(2)) >= 0 ? LG_FALSE :
-                                                               LG_TRUE);
+    // Translate the result of h_cmp or return 'true' dummy value. Extra
+    // arguments are evaluated but not compared.
+    R_NUM(h_extra(contxt, exists(C_ARG(2)) && h_cmp(C_ARG(1), C_ARG(2)) >= 0 ?
+                          LG_FALSE : LG_TRUE));
 }
 
 //------------------------------------------------------------------------------
@@ -212,9 +226,10 @@ entry_p n_lte(entry_p contxt)
     // since it can be found in some broken scripts.
     C_SANE(1, NULL);
 
-    // Translate the result of h_cmp or return 'true' dummy value.
-    R_NUM(exists(C_ARG(2)) && h_cmp(C_ARG(1), C_ARG(2)) > 0 ? LG_FALSE :
-                                                              LG_TRUE);
+    // Translate the result of h_cmp or return 'true' dummy value. Extra
+    // arguments are evaluated but not compared.
+    R_NUM(h_extra(contxt, exists(C_ARG(2)) && h_cmp(C_ARG(1), C_ARG(2)) > 0 ?
+                          LG_FALSE : LG_TRUE));
 }
 
 //------------------------------------------------------------------------------
@@ -230,7 +245,8 @@ entry_p n_neq(entry_p contxt)
     // since it can be found in some broken scripts.
     C_SANE(1, NULL);
 
-    // Translate the result of h_cmp or return 'false' dummy value.
-    R_NUM(exists(C_ARG(2)) && h_cmp(C_ARG(1), C_ARG(2)) != 0 ? LG_TRUE :
-                                                               LG_FALSE);
+    // Translate the result of h_cmp or return 'false' dummy value. Extra
+    // arguments are evaluated but not compared.
+    R_NUM(h_extra(contxt, exists(C_ARG(2)) && h_cmp(C_ARG(1), C_ARG(2)) != 0 ?
+                          LG_TRUE : LG_FALSE));
 }

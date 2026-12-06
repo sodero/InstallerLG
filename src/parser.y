@@ -331,15 +331,25 @@ eq:             '(' '=' pp ps ')'                { yywarn(scanner, $4 && $4->chi
                                                    $$ = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, merge($3, $4), NUMBER); } |
                 '(' '=' pp ')'                       { $$ = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, $3, NUMBER); } |
                 '(' '=' p ')'                    { $$ = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, push(new_contxt(), $3), NUMBER); };
-gt:             '(' '>' pp ')'                   { $$ = new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, $3, NUMBER); } |
+gt:             '(' '>' pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (>) is not compared");
+                                                   $$ = new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, merge($3, $4), NUMBER); } |
+                '(' '>' pp ')'                   { $$ = new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, $3, NUMBER); } |
                 '(' '>' p ')'                    { $$ = new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, push(new_contxt(), $3), NUMBER); };
-gte:            '(' GTE pp ')'                   { $$ = new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, $3, NUMBER); } |
+gte:            '(' GTE pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (>=) is not compared");
+                                                   $$ = new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, merge($3, $4), NUMBER); } |
+                '(' GTE pp ')'                   { $$ = new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, $3, NUMBER); } |
                 '(' GTE p ')'                    { $$ = new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, push(new_contxt(), $3), NUMBER); };
-lt:             '(' '<' pp ')'                   { $$ = new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, $3, NUMBER); } |
+lt:             '(' '<' pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (<) is not compared");
+                                                   $$ = new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, merge($3, $4), NUMBER); } |
+                '(' '<' pp ')'                   { $$ = new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, $3, NUMBER); } |
                 '(' '<' p ')'                    { $$ = new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, push(new_contxt(), $3), NUMBER); };
-lte:            '(' LTE pp ')'                   { $$ = new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, $3, NUMBER); } |
+lte:            '(' LTE pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (<=) is not compared");
+                                                   $$ = new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, merge($3, $4), NUMBER); } |
+                '(' LTE pp ')'                   { $$ = new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, $3, NUMBER); } |
                 '(' LTE p ')'                    { $$ = new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, push(new_contxt(), $3), NUMBER); };
-neq:            '(' NEQ pp ')'                   { $$ = new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, $3, NUMBER); } |
+neq:            '(' NEQ pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (<>) is not compared");
+                                                   $$ = new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, merge($3, $4), NUMBER); } |
+                '(' NEQ pp ')'                   { $$ = new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, $3, NUMBER); } |
                 '(' NEQ p ')'                    { $$ = new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, push(new_contxt(), $3), NUMBER); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* control.c|h                                                                                                                                                                          */
