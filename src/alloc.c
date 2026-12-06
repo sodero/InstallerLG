@@ -699,6 +699,208 @@ void del(entry_p entry)
 }
 
 //------------------------------------------------------------------------------
+// Name:        nest
+// Description: Wrap options found inside an option or a function, e.g. (safe)
+//              in (cat "a" (safe)), in an OPT_NESTED option. The CBM Installer
+//              applies such options to the closest enclosing command, refer to
+//              hoist().
+// Input:       entry_p opts:   A CONTXT with the options.
+// Return:      entry_p:        An OPT_NESTED OPTION on success, NULL otherwise.
+//------------------------------------------------------------------------------
+entry_p nest(entry_p opts)
+{
+    return new_option(DBG_ALLOC(strdup("nested")), OPT_NESTED, opts);
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_nested
+// Description: Detach the OPT_NESTED options found in the children of an entry,
+//              and in their children, and push them to a CONTXT. Conditional
+//              options and (back) are left as they are, they are resolved when
+//              the command runs, refer to opt().
+// Input:       entry_p entry:  The entry to search.
+//              entry_p found:  A CONTXT to hold the OPT_NESTED options found.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_nested(entry_p entry, entry_p found)
+{
+    // Skip conditional options, (back) and procedure definitions.
+    if(!entry->children || entry->type == CUSTOM || (entry->type == OPTION &&
+      (entry->id == OPT_IFOPT || entry->id == OPT_SELOPT ||
+       entry->id == OPT_BACK)))
+    {
+        return;
+    }
+
+    for(size_t i = 0; exists(entry->children[i]);)
+    {
+        entry_p cur = entry->children[i];
+
+        // Only search what we own.
+        if(cur->parent != entry)
+        {
+            i++;
+            continue;
+        }
+
+        // Search the children first, nested options may contain nested options.
+        h_nested(cur, found);
+
+        if(cur->type != OPTION || cur->id != OPT_NESTED)
+        {
+            i++;
+            continue;
+        }
+
+        // Detach and close the gap.
+        for(size_t j = i; exists(entry->children[j]); j++)
+        {
+            entry->children[j] = exists(entry->children[j + 1]) ?
+                                 entry->children[j + 1] : NULL;
+        }
+
+        push(found, cur);
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        hoist
+// Description: Move options nested in the arguments and options of a command to
+//              the command itself, e.g. (dest) in (copyfiles (source "a" (dest
+//              "b"))) and (infos) in (makedir (tackon "a" "b" (infos))). This is
+//              what the CBM Installer does. Commands are created bottom up, so
+//              nested commands have already taken the options nested in them.
+// Input:       entry_p contxt: The CONTXT that will become the command.
+//              bool sub:       Put the options in a CONTXT of their own among
+//                              the children, like (run) and (execute) use.
+// Return:      entry_p:        The context.
+//------------------------------------------------------------------------------
+entry_p hoist(entry_p contxt, bool sub)
+{
+    // Nothing to search?
+    if(!contxt || !contxt->children)
+    {
+        return contxt;
+    }
+
+    entry_p found = new_contxt();
+
+    if(!found)
+    {
+        return contxt;
+    }
+
+    h_nested(contxt, found);
+
+    // Options go to the command, or to the CONTXT holding its options.
+    entry_p dst = contxt;
+
+    if(sub && exists(found->children[0]))
+    {
+        dst = NULL;
+
+        // Use the first CONTXT, if there is one.
+        for(size_t i = 0; !dst && exists(contxt->children[i]); i++)
+        {
+            if(contxt->children[i]->type == CONTXT)
+            {
+                dst = contxt->children[i];
+            }
+        }
+
+        // Create one if there isn't.
+        if(!dst)
+        {
+            dst = new_contxt();
+
+            if(dst)
+            {
+                push(contxt, dst);
+            }
+            else
+            {
+                dst = contxt;
+            }
+        }
+    }
+
+    // Move the options out of their wrappers.
+    for(size_t i = 0; exists(found->children[i]); i++)
+    {
+        entry_p wrap = found->children[i];
+
+        for(size_t j = 0; wrap->children && exists(wrap->children[j]); j++)
+        {
+            push(dst, wrap->children[j]);
+        }
+    }
+
+    // Free the empty wrappers.
+    del(found);
+    return contxt;
+}
+
+//------------------------------------------------------------------------------
+// Name:        stray
+// Description: Find an option nested in a function that isn't part of any
+//              command, e.g. (safe) in (set x (cat "a" (safe))). The CBM
+//              Installer rejects this, "parameter outside of statement". What
+//              is inside an option is not searched, options are resolved when
+//              the command runs, refer to opt().
+// Input:       entry_p entry:  The entry to search.
+// Return:      entry_p:        The OPT_NESTED option found, or NULL.
+//------------------------------------------------------------------------------
+entry_p stray(entry_p entry)
+{
+    if(!entry)
+    {
+        return NULL;
+    }
+
+    // Procedure bodies are found among the symbols.
+    for(size_t i = 0; entry->symbols && exists(entry->symbols[i]); i++)
+    {
+        entry_p cur = entry->symbols[i];
+        entry_p found = cur->type == CUSTOM && cur->parent == entry ?
+                        stray(cur) : NULL;
+
+        if(found)
+        {
+            return found;
+        }
+    }
+
+    for(size_t i = 0; entry->children && exists(entry->children[i]); i++)
+    {
+        entry_p cur = entry->children[i];
+
+        if(cur->parent != entry)
+        {
+            continue;
+        }
+
+        if(cur->type == OPTION)
+        {
+            if(cur->id == OPT_NESTED)
+            {
+                return cur;
+            }
+
+            continue;
+        }
+
+        entry_p found = stray(cur);
+
+        if(found)
+        {
+            return found;
+        }
+    }
+
+    return NULL;
+}
+
+//------------------------------------------------------------------------------
 // Name:        end
 // Description: Get entry_p sentinel.
 // Input:       -

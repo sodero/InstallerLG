@@ -263,6 +263,7 @@ static void prune_opt(entry_p contxt, entry_p *cache)
 
 //------------------------------------------------------------------------------
 static void opt_fill_cache(entry_p contxt, entry_p *cache);
+static void opt_fill_nested(entry_p entry, entry_p *cache);
 //------------------------------------------------------------------------------
 // Name:        opt_push_cache
 // Description: Push OPTION to cache.
@@ -271,6 +272,13 @@ static void opt_fill_cache(entry_p contxt, entry_p *cache);
 //------------------------------------------------------------------------------
 static void opt_push_cache(entry_p option, entry_p *cache)
 {
+    // Nested options left in a conditional option, refer to hoist(). Only the
+    // options inside are cached.
+    if(option->id == OPT_NESTED)
+    {
+        return;
+    }
+
     // Transform fake options to real options.
     if(option->id == OPT_OPTIONAL || option->id == OPT_DELOPTS)
     {
@@ -300,6 +308,9 @@ static void opt_push_cache(entry_p option, entry_p *cache)
 
         // Resolved value is a real option.
         cache[res->id] = res;
+
+        // With options nested in its value, refer to hoist().
+        opt_fill_nested(res, cache);
     }
     // Don't trust the caller.
     else if(option->id >= 0 && option->id < OPT_LAST)
@@ -311,6 +322,31 @@ static void opt_push_cache(entry_p option, entry_p *cache)
     {
         // Broken caller / parser.
         PANIC(option);
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        opt_fill_nested
+// Description: Cache options nested in the functions of an option. These are
+//              moved to the command when parsing, refer to hoist(), except in
+//              conditional options.
+// Input:       entry_p entry:  The value of an option.
+// Return:      -
+//------------------------------------------------------------------------------
+static void opt_fill_nested(entry_p entry, entry_p *cache)
+{
+    for(size_t i = 0; entry->children && exists(entry->children[i]); i++)
+    {
+        entry_p cur = entry->children[i];
+
+        if(cur->type != OPTION)
+        {
+            opt_fill_nested(cur, cache);
+        }
+        else if(cur->id == OPT_NESTED)
+        {
+            opt_fill_cache(cur, cache);
+        }
     }
 }
 
@@ -343,6 +379,12 @@ static void opt_fill_cache(entry_p contxt, entry_p *cache)
         {
             // Cache current option + embedded, if any.
             opt_fill_cache(contxt->children[i], cache);
+        }
+        // Options nested in the value of an option that isn't conditional.
+        else if(contxt->type == OPTION && contxt->id != OPT_IFOPT &&
+                contxt->id != OPT_SELOPT && contxt->id != OPT_BACK)
+        {
+            opt_fill_nested(contxt->children[i], cache);
         }
     }
 }
