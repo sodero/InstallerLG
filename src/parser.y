@@ -386,7 +386,11 @@ rexx:           '(' REXX ps opts ')'             { $$ = new_native(DBG_ALLOC(str
                 '(' REXX opts ps ')'             { $$ = new_native(DBG_ALLOC(strdup("rexx")), LINE, n_rexx, hoist(push($4, $3), true), NUMBER); } |
                 '(' REXX opts ps opts ')'        { $$ = new_native(DBG_ALLOC(strdup("rexx")), LINE, n_rexx, hoist(push($4, merge($3, $5)), true), NUMBER); } |
                 '(' REXX ps ')'                  { $$ = new_native(DBG_ALLOC(strdup("rexx")), LINE, n_rexx, hoist($3, true), NUMBER); };
+/* The CBM Installer joins all values of (run) with spaces, wherever they are among the options, (run "cmd" (prompt "p") (help "h") "arg").                                             */
 run:            '(' RUN ps opts ')'              { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push($3, $4), true), NUMBER); } |
+                '(' RUN ps opts ps ')'           { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge($3, $5), $4), true), NUMBER); } |
+                '(' RUN ps opts ps opts ')'      { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge($3, $5), merge($4, $6)), true), NUMBER); } |
+                '(' RUN opts ps opts ps ')'      { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge($4, $6), merge($3, $5)), true), NUMBER); } |
                 '(' RUN opts ps ')'              { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push($4, $3), true), NUMBER); } |
                 '(' RUN opts ps opts ')'         { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push($4, merge($3, $5)), true), NUMBER); } |
                 '(' RUN ps ')'                   { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist($3, true), NUMBER); };
@@ -415,8 +419,10 @@ trap:           '(' TRAP nps vps ')'             { $$ = new_native(DBG_ALLOC(str
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* file.c|h                                                                                                                                                                             */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* The CBM Installer evaluates values among the options of (copyfiles) and ignores them, (copyfiles (source "s") (dest "d") nofail). See ovs.                                           */
 copyfiles:      '(' COPYFILES opts ')'           { $$ = new_native(DBG_ALLOC(strdup("copyfiles")), LINE, n_copyfiles, hoist($3, false), STRING); } |
-                '(' COPYFILES vps ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("copyfiles")), LINE, n_copyfiles, hoist($3, false), STRING), 0); };
+                '(' COPYFILES vps ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("copyfiles")), LINE, n_copyfiles, hoist($3, false), STRING), 0); } |
+                '(' COPYFILES ovs ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("copyfiles")), LINE, n_copyfiles, hoist($3, false), STRING), 0); };
 copylib:        '(' COPYLIB opts ')'             { $$ = new_native(DBG_ALLOC(strdup("copylib")), LINE, n_copylib, hoist($3, false), NUMBER); } |
                 '(' COPYLIB vps ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("copylib")), LINE, n_copylib, hoist($3, false), NUMBER), 0); };
 delete:         '(' DELETE ps opts')'            { $$ = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist(merge($3, $4), false), NUMBER); } |
@@ -446,7 +452,10 @@ protect:        '(' PROTECT pp opts ')'          { $$ = new_native(DBG_ALLOC(str
                 '(' PROTECT pp ')'               { $$ = new_native(DBG_ALLOC(strdup("protect")), LINE, n_protect, hoist($3, false), NUMBER); } |
                 '(' PROTECT p opts ')'           { $$ = new_native(DBG_ALLOC(strdup("protect")), LINE, n_protect, hoist(merge(push(new_contxt(), $3), $4), false), NUMBER); } |
                 '(' PROTECT p ')'                { $$ = new_native(DBG_ALLOC(strdup("protect")), LINE, n_protect, hoist(push(new_contxt(), $3), false), NUMBER); };
+/* The CBM Installer uses the first value of (startup) as the name of the application, and evaluates the other values and ignores them, (startup @app-name "" (command "c")).           */
+/* They have no effect, so they are dropped here. SYNTAX warns about them.                                                                                                              */
 startup:        '(' STARTUP p opts ')'           { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $3), $4), false), NUMBER); } |
+                '(' STARTUP p nps opts ')'       { yywarn(scanner, $4->children[0], "warning, extra value to (startup) is ignored"); del($4); $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $3), $5), false), NUMBER); } |
                 '(' STARTUP opts p ')'           { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $4), $3), false), NUMBER); } |
                 '(' STARTUP opts p opts ')'      { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $4), merge($3, $5)), false), NUMBER); } |
                 '(' STARTUP opts ')'             { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@app-name")), LINE)), $3), false), NUMBER); } |
