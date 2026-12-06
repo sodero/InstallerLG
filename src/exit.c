@@ -220,6 +220,16 @@ entry_p n_reboot(entry_p contxt)
     // All we need is a context.
     C_SANE(0, NULL);
 
+    // (reboot) was added in V44. Older scripts may have a procedure with that
+    // name, e.g. (procedure REBOOT ...) (REBOOT), and then it is called.
+    for(entry_p *cus = global(contxt)->symbols; cus && exists(*cus); cus++)
+    {
+        if((*cus)->type == CUSTOM && !strcasecmp((*cus)->name, "reboot"))
+        {
+            return n_gosub(contxt);
+        }
+    }
+
     // Don't reboot in pretend mode.
     if(get_num(contxt, "@pretend"))
     {

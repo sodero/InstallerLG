@@ -1,3 +1,7 @@
 (reboot) ; "","1",""
 (set @pretend 1) (reboot) ; "","0",""
 (reboot err) ; "","Line 1: syntax error, unexpected SYM, expecting ')' 'err'",""
+(procedure REBOOT (debug "p") 7) (REBOOT) ; "","p 7",""
+(procedure reboot (set x 5)) (reboot) (+ x 1) ; "","6",""
+(set @pretend 1) (procedure reboot (+ 3)) (reboot) ; "","3",""
+(set reboot 2) (reboot) ; "","1",""

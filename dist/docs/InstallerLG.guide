@@ -170,6 +170,10 @@ Russian translation.
 - (getversion (resident)) without a name returns the version of the OS,
   like (getversion), as in the CBM Installer (fda, PC2Amiga). (resident)
   may also come before the name.
+- 'back' and 'reboot', keywords added in V44, can be used as names of
+  variables and procedures like in the CBM Installer 43.3 (CyberGraphX,
+  JFIF DataType, FlatPapillon). (reboot) calls a procedure named reboot
+  if there is one.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
