@@ -176,6 +176,9 @@ Russian translation.
   if there is one.
 - (trap) can be used without trap flags, (trap ((...) (...))), like in
   the CBM Installer 43.3, which ignores them (ISEP, Homebank).
+- (include) inside (append) in (textfile) is written in place, before the
+  strings of that (append), as in the CBM Installer, and (append) may hold
+  only (include), e.g. (append (include "file")) (Evil's Doom).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

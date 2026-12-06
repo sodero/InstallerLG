@@ -562,7 +562,8 @@ closewbobject:  '(' CLOSEWBOBJECT p ')'          { $$ = new_native(DBG_ALLOC(str
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 all:            '(' ALL ')'                      { $$ = new_option(DBG_ALLOC(strdup("all")), OPT_ALL, NULL); };
 append:         '(' APPEND ps ')'                { $$ = new_option(DBG_ALLOC(strdup("append")), OPT_APPEND, $3); } |
-                '(' APPEND ps opts ')'           { $$ = new_option(DBG_ALLOC(strdup("append")), OPT_APPEND, push($3, nest($4))); };
+                '(' APPEND ps opts ')'           { $$ = new_option(DBG_ALLOC(strdup("append")), OPT_APPEND, keep($3, $4, OPT_INCLUDE)); } |
+                '(' APPEND opts ')'              { $$ = new_option(DBG_ALLOC(strdup("append")), OPT_APPEND, keep(new_contxt(), $3, OPT_INCLUDE)); };
 assigns:        '(' ASSIGNS ')'                  { $$ = new_option(DBG_ALLOC(strdup("assigns")), OPT_ASSIGNS, NULL); };
 back:           '(' BACK vps ')'                 { $$ = new_option(DBG_ALLOC(strdup("back")), OPT_BACK, $3); };
 choices:        '(' CHOICES ps ')'               { $$ = new_option(DBG_ALLOC(strdup("choices")), OPT_CHOICES, $3); } |

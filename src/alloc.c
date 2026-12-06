@@ -713,6 +713,51 @@ entry_p nest(entry_p opts)
 }
 
 //------------------------------------------------------------------------------
+// Name:        keep
+// Description: Move the options of one kind from the options nested in an
+//              option to the children of that option, where hoist() leaves
+//              them, and wrap the rest for hoist(). Used for (include) in
+//              (append), which the CBM Installer handles in place, e.g.
+//              (textfile (dest "f") (append "a=" (include "b")) (append "c")).
+// Input:       entry_p dst:    The children of the option, a CONTXT.
+//              entry_p opts:   A CONTXT with the nested options.
+//              int32_t id:     The kind of option to keep.
+// Return:      entry_p:        The children of the option.
+//------------------------------------------------------------------------------
+entry_p keep(entry_p dst, entry_p opts, int32_t id)
+{
+    for(size_t i = 0; dst && opts && opts->children &&
+                      exists(opts->children[i]);)
+    {
+        entry_p cur = opts->children[i];
+
+        if(cur->type != OPTION || cur->id != id)
+        {
+            i++;
+            continue;
+        }
+
+        // Detach and close the gap.
+        for(size_t j = i; exists(opts->children[j]); j++)
+        {
+            opts->children[j] = exists(opts->children[j + 1]) ?
+                                opts->children[j + 1] : NULL;
+        }
+
+        push(dst, cur);
+    }
+
+    // Wrap what is left, or free the empty CONTXT.
+    if(opts && opts->children && exists(opts->children[0]))
+    {
+        return push(dst, nest(opts));
+    }
+
+    del(opts);
+    return dst;
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_nested
 // Description: Detach the OPT_NESTED options found in the children of an entry,
 //              and in their children, and push them to a CONTXT. Conditional
