@@ -167,6 +167,8 @@ Russian translation.
   file, like the CBM Installer (FAXX-dt).
 - (=) accepts extra arguments like the CBM Installer: they are evaluated
   but not compared. SYNTAX warns about them (SkyChat, SlotMachine).
+- (back) may be empty, like (help) and (prompt). The Back button then
+  does nothing but leave the dialog. SYNTAX warns about it (NewHomer).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
