@@ -223,6 +223,9 @@ Russian translation.
   the installation, and a nested (trap) no longer ends trap mode for the
   rest of the outer one. As in the CBM Installer, all errors are trapped
   whatever the flags.
+- (if) inside a command may have one branch that is a block and one that
+  picks options only, (copyfiles ... (if c ((choices "a") (set x 1))
+  (choices "b"))), like in the CBM Installer (mpls_v1_4_demo).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
