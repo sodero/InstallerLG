@@ -31,3 +31,4 @@
 (set a 1) (set b 100) (until ((> a b)) ((set a (+ a 1)) (set b (- b 1)))) ; "","50",""
 (set a 1) (until (> a 1) (set a (+ a 1)) (set a (+ a 1)) ) ; "","3",""
 (set n 0) (until ((set n (+ n 1)) (= n 3))) (+ n) ; "","3",""
+(set x 0) (until (> x 1) ((set x (+ x 1)) x)) ; "","2",""

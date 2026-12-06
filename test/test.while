@@ -18,3 +18,4 @@
 (set i 0) (while (set f (select i "1" "2" "3" "")) ((set i (+ i 1)) (message f))); "","1020301",""
 (set a 0) (while (<= a 100) (set a (+ a 1)) (set a (+ a 1)) ) ; "","102",""
 (set i 0) (while ((set i (+ i 1)) (< i 5))) (+ i) ; "","5",""
+(set x 0) (while (< x 2) ((set x (+ x 1)) x)) ; "","2",""
