@@ -75,6 +75,17 @@ static const char *h_error_str(err_t err)
 }
 
 //------------------------------------------------------------------------------
+// Name:        error_str
+// Description: Translate error code to a human readable description.
+// Input:       err_t type:         Type of error.
+// Return:      const char *:       Error description.
+//------------------------------------------------------------------------------
+const char *error_str(err_t err)
+{
+    return h_error_str(err);
+}
+
+//------------------------------------------------------------------------------
 // Name:        error_code
 // Description: Translate an error to the code (trap) returns, like the CBM
 //              Installer: 1 abort, 2 out of memory, 3 error in the script, 4

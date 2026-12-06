@@ -51,4 +51,6 @@
 (tackon "a" "b" "c") ; "","Line 1: Too many arguments 'tackon' 0",""
 (if 0 (tackon "a" "b" "c")) (tackon "a" "b") ; "","a/b",""
 (set e (trap 1 (tackon "a" "b" "c"))) (debug e @error-msg) ; "","3 Too many arguments: tackon 1",""
-(tackon "a" "b") ; "","a/b","printf '(tackon a b c)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
+(tackon "a" "b") ; "","a/b","printf '(tackon a b c)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 10 && rm _w"
+(tackon "a" "b") ; "","a/b","printf '(if 0 (tackon a b c))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
+(tackon "a" "b") ; "","a/b","printf '(exit) (tackon a b c)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"

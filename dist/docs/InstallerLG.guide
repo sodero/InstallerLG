@@ -244,6 +244,11 @@ Russian translation.
   (set a 1 "b"), "Symbol name expected" (the pairs before it are set).
   SYNTAX warns about them. (delete) accepts statements among its options,
   like (copyfiles).
+- SYNTAX reports an error when such a mistake, or a call to a function
+  that is neither a procedure nor a variable, is at the top level of the
+  script, not in a condition, loop, (trap) or procedure: the CBM
+  Installer stops there every time, and InstallerLG does in strict
+  mode.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

@@ -311,6 +311,39 @@ int yystray(yyscan_t scanner, entry_p nest)
 }
 
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* yytop                                                                                                                                                                                */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+int yytop(yyscan_t scanner, entry_p top)
+{
+    // Syntax checks only. Executing the script stops at the statement, like
+    // the Commodore Installer does. Refer to top_error().
+    err_t type = ERR_NONE;
+    entry_p ent = arg_get(ARG_SYNTAX) ? top_error(top, &type) : NULL;
+
+    if(!ent)
+    {
+        return 0;
+    }
+
+    int line = ent->id > 0 ? (int) ent->id : yyget_lineno(scanner);
+    char err[128];
+
+    (void) snprintf(err, sizeof(err), "%s, at the top level so always executed", error_str(type));
+
+    // Same as yyerror().
+    if(arg_argc(-1))
+    {
+        fprintf(stderr, tr(S_SYNT), line, err, ent->name ? ent->name : "");
+    }
+    else
+    {
+        error(NULL, line, ERR_PARSE, err);
+    }
+
+    return line;
+}
+
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* yywarn                                                                                                                                                                               */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 // Number of warnings so far. Refer to main().

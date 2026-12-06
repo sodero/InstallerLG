@@ -23,4 +23,5 @@
 (exists file err) ; "","Line 1: Too many arguments 'exists' 0",""
 (exists (tackon "." "_ne_" (noreq))) ; "rm -f _ne_","0",""
 (exists "_ne_" 1) ; "rm -f _ne_","Line 1: Too many arguments 'exists' 0",""
-(if 0 (exists "_ne_" 1)) (exists "_ne_") ; "rm -f _ne_","0","printf '(exists a 1)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
+(if 0 (exists "_ne_" 1)) (exists "_ne_") ; "rm -f _ne_","0","printf '(exists a 1)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 10 && rm _w"
+(exists "_ne_") ; "rm -f _ne_","0","printf '(procedure P_A (exists a 1))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"

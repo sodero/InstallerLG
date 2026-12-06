@@ -81,5 +81,6 @@ typedef enum
 //------------------------------------------------------------------------------
 err_t error(entry_p contxt, int32_t line, err_t type, const char *info);
 int32_t error_code(err_t err);
+const char *error_str(err_t err);
 
 #endif

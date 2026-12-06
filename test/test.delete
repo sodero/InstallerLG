@@ -239,3 +239,7 @@
 (set @pretend 1) (textfile (dest "_dl_") (append "_") (safe)) (delete "_dl_" (optional (safe))) (exists "_dl_") ; "rm -f _dl_","0","test ! -f _dl_"
 (delete "_dl_" (help "h") (debug "stmt") (infos)) ; "touch _dl_","stmt 1","test ! -f _dl_"
 (delete "_dl_" (help "h") (force) (infos)) ; "touch _dl_","Line 1: Undefined function 'force' 0","test -f _dl_ && rm _dl_"
+(delete "_dl_") ; "touch _dl_","1","printf '(delete x (help h) (force) (infos))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 10 && rm _w"
+(delete "_dl_") ; "touch _dl_","1","printf '(if 0 (delete x (help h) (force) (infos)))' > _w && $prg _w SYNTAX 2> /dev/null && rm _w"
+(delete "_dl_") ; "touch _dl_","1","printf '(set force 1) (delete x (help h) (force) (infos))' > _w && $prg _w SYNTAX 2> /dev/null && rm _w"
+(delete "_dl_") ; "touch _dl_","1","printf '(delete x (help h) (@pretend) (infos))' > _w && $prg _w SYNTAX 2> /dev/null && rm _w"

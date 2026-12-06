@@ -11,6 +11,9 @@
 #include "debug.h"
 #include "error.h"
 #include "eval.h"
+#include "exit.h"
+#include "procedure.h"
+#include "symbol.h"
 #include "util.h"
 #include <limits.h>
 #include <stdarg.h>
@@ -1342,4 +1345,244 @@ int32_t str_to_userlevel(const char *user, int32_t def)
 
     // Not a userlevel. Return default user.
     return def;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_defined
+// Description: Is there a procedure or a variable with this name in this part
+//              of the script? (name ..) with a variable is a format string
+//              expression, refer to n_gosub().
+// Input:       entry_p contxt:  The script, or a part of it.
+//              const char *name: The name.
+// Return:      bool:            True if there is, false otherwise.
+//------------------------------------------------------------------------------
+static bool h_defined(entry_p contxt, const char *name)
+{
+    if(!contxt || !name)
+    {
+        return false;
+    }
+
+    if((contxt->type == CUSTOM || contxt->type == SYMBOL) && contxt->name &&
+       !strcasecmp(contxt->name, name))
+    {
+        return true;
+    }
+
+    for(entry_p *cur = contxt->children; cur && exists(*cur); cur++)
+    {
+        if(h_defined(*cur, name))
+        {
+            return true;
+        }
+    }
+
+    for(entry_p *cur = contxt->symbols; cur && exists(*cur); cur++)
+    {
+        if(h_defined(*cur, name))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_callable
+// Description: Can the Commodore Installer execute (name ..)? Yes if there is
+//              a procedure or a variable with this name in the script, or if
+//              it might be one of the variables the Commodore Installer
+//              predefines, @default-dest and the others, TRUE and FALSE. Not
+//              the ones InstallerLG adds for (optional), such as 'force':
+//              (force) fails there. When in doubt, yes: a syntax check must
+//              never be stricter than the Commodore Installer. With (symbolset)
+//              in the script, any name might be a variable.
+// Input:       entry_p top:     The script.
+//              const char *name: The name.
+// Return:      bool:            True if it can, false otherwise.
+//------------------------------------------------------------------------------
+static bool h_callable(entry_p top, const char *name)
+{
+    for(entry_p *cur = top->children; cur && exists(*cur); cur++)
+    {
+        if(h_defined(*cur, name))
+        {
+            return true;
+        }
+    }
+
+    return !name || *name == '@' || !strcasecmp(name, "true") ||
+           !strcasecmp(name, "false") || native_exists(top, n_symbolset);
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_calls
+// Description: Is there a call to a procedure in this part of the script?
+// Input:       entry_p contxt:  A part of the script.
+// Return:      bool:            True if there is, false otherwise.
+//------------------------------------------------------------------------------
+static bool h_calls(entry_p contxt)
+{
+    if(contxt && contxt->type == CUSREF)
+    {
+        return true;
+    }
+
+    for(entry_p *cur = contxt ? contxt->children : NULL; cur && exists(*cur); cur++)
+    {
+        if(h_calls(*cur))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_ending
+// Description: Is there a procedure with an (exit) or an (abort) in this part
+//              of the script?
+// Input:       entry_p contxt:  A part of the script.
+// Return:      bool:            True if there is, false otherwise.
+//------------------------------------------------------------------------------
+static bool h_ending(entry_p contxt)
+{
+    if(contxt && contxt->type == NATIVE && contxt->call == n_procedure &&
+       (native_exists(contxt, n_exit) || native_exists(contxt, n_abort)))
+    {
+        return true;
+    }
+
+    for(entry_p *cur = contxt ? contxt->children : NULL; cur && exists(*cur); cur++)
+    {
+        if(h_ending(*cur))
+        {
+            return true;
+        }
+    }
+
+    for(entry_p *cur = contxt ? contxt->symbols : NULL; cur && exists(*cur); cur++)
+    {
+        if(h_ending(*cur))
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_may_end
+// Description: Might the script end with this statement? If it has an (exit)
+//              or an (abort), even in a condition, or calls a procedure while
+//              some procedure has one, what follows might never run.
+// Input:       entry_p ent:     A statement.
+//              entry_p top:     The script.
+// Return:      bool:            True if it might, false otherwise.
+//------------------------------------------------------------------------------
+static bool h_may_end(entry_p ent, entry_p top)
+{
+    if(ent->type == NATIVE && (ent->call == n_exit || ent->call == n_abort))
+    {
+        return true;
+    }
+
+    if(native_exists(ent, n_exit) || native_exists(ent, n_abort))
+    {
+        return true;
+    }
+
+    if(!h_calls(ent))
+    {
+        return false;
+    }
+
+    return h_ending(top);
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_top_error
+// Description: Refer to top_error(). Walk a sequence of statements.
+// Input:       entry_p contxt:  A sequence of statements.
+//              entry_p top:     The script.
+//              bool *done:      Set when the script ends here, (exit).
+// Return:      entry_p:         The failing statement, or NULL.
+//------------------------------------------------------------------------------
+static entry_p h_top_error(entry_p contxt, entry_p top, bool *done)
+{
+    for(entry_p *cur = contxt->children; cur && exists(*cur); cur++)
+    {
+        entry_p ent = *cur;
+
+        // A block of statements, or statements moved out of the options of
+        // a command by lift(), run in order.
+        if(ent->type == CONTXT)
+        {
+            entry_p err = h_top_error(ent, top, done);
+
+            if(err || *done)
+            {
+                return err;
+            }
+
+            continue;
+        }
+
+        // A CBM run-time error that the parser let through, or a call to a
+        // procedure that doesn't exist.
+        if((ent->type == NATIVE && ent->call == n_deferred) ||
+           (ent->type == CUSREF && !h_callable(top, ent->name)))
+        {
+            return ent;
+        }
+
+        // A procedure definition runs nothing.
+        if(ent->type == NATIVE && ent->call == n_procedure)
+        {
+            continue;
+        }
+
+        // What follows might never run if the script can end here.
+        if(h_may_end(ent, top))
+        {
+            *done = true;
+            return NULL;
+        }
+    }
+
+    return NULL;
+}
+
+//------------------------------------------------------------------------------
+// Name:        top_error
+// Description: Find a statement that fails whenever the script is executed:
+//              one at the top level of the script, not in a condition, loop,
+//              (trap) or procedure, that the Commodore Installer only reports
+//              when executing it, such as (tackon) with three arguments, a
+//              value where (set) needs a variable name or a call to a function
+//              that doesn't exist. Such a script can never be installed. Only
+//              if nothing before it might end the script, refer to h_may_end():
+//              a syntax check must never be stricter than the Commodore
+//              Installer.
+// Input:       entry_p contxt:  The script.
+//              err_t *type:     The error the statement gives.
+// Return:      entry_p:         The statement, or NULL if there is none.
+//------------------------------------------------------------------------------
+entry_p top_error(entry_p contxt, err_t *type)
+{
+    bool done = false;
+    entry_p ent = contxt ? h_top_error(contxt, contxt, &done) : NULL;
+
+    if(ent && type)
+    {
+        // The error type is the argument of n_deferred().
+        *type = ent->type == CUSREF ? ERR_UNDEF_FNC :
+                ent->children && exists(ent->children[0]) ?
+                (err_t) ent->children[0]->id : ERR_VAL_INVALID;
+    }
+
+    return ent;
 }

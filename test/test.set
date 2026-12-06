@@ -83,4 +83,6 @@
 (onerror (debug a)) (set a 1 "b" 2) ; "","Line 1: Symbol name expected 'b' 1 1",""
 (set a 1 b 2 (cat "c") 3) ; "","Line 1: Symbol name expected 'cat' 0",""
 (set e (trap 1 (set a 1 "b"))) (debug e a) ; "","3 1 1",""
-(set a 1 b) (debug a b) ; "","1 <NIL> 1","printf '(set a 1 2)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
+(set a 1 b) (debug a b) ; "","1 <NIL> 1","printf '(set a 1 2)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 10 && rm _w"
+(set a 1) ; "","1","printf '((set a 1 2))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 10 && rm _w"
+(set a 1) ; "","1","printf '(while 0 (set a 1 2))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"

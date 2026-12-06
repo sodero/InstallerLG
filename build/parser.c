@@ -4383,7 +4383,7 @@ yyreduce:
     {
   case 2: /* start: s  */
 #line 130 "../src/parser.y"
-                                                 { if(stray((yyvsp[0].e))) { yystray(scanner, stray((yyvsp[0].e))); del((yyvsp[0].e)); YYABORT; } (yyval.e) = init((yyvsp[0].e)); }
+                                                 { if(stray((yyvsp[0].e))) { yystray(scanner, stray((yyvsp[0].e))); del((yyvsp[0].e)); YYABORT; } (yyval.e) = init((yyvsp[0].e)); if(yytop(scanner, (yyval.e))) { del((yyval.e)); YYABORT; } }
 #line 4388 "parser.c"
     break;
 
