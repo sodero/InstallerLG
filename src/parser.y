@@ -46,7 +46,32 @@ static entry_p h_badname(yyscan_t scanner, entry_p pairs, entry_p bad, entry_p r
     entry_p err = h_deferred(bad->name && *bad->name ? bad->name : "set", line, ERR_NOT_A_SYMBOL, NUMBER);
     del(bad);
     del(rest);
+
+    // A value first, (set (x) 1): nothing is set.
+    if(!pairs)
+    {
+        return err;
+    }
+
     return push(push(new_contxt(), new_native(DBG_ALLOC(strdup("set")), line, n_set, pairs, DANGLE)), err);
+}
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* What the CBM Installer rejects when parsing is accepted unless @strict is set, refer to n_strict(): an empty clause, and an option given to a function that takes none, which  */
+/* is dropped. SYNTAX warns about them.                                                                                                                                              */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+static entry_p h_strict(const char *name, int line, err_t err)
+{
+    return new_native(DBG_ALLOC(strdup(name)), line, n_strict, push(new_contxt(), new_number(err)), NUMBER);
+}
+static entry_p h_noopts(yyscan_t scanner, entry_p native, entry_p opts, int line)
+{
+    entry_p opt = opts && opts->children && exists(opts->children[0]) ? opts->children[0] : NULL;
+    char msg[96];
+    (void) snprintf(msg, sizeof(msg), "warning, option ignored, (%s) takes none; an error in strict mode", native && native->name ? native->name : "");
+    yywarn(scanner, opts, msg);
+    entry_p err = h_strict(opt && opt->name ? opt->name : "option", line, ERR_BAD_OPTION);
+    del(opts);
+    return push(push(new_contxt(), err), native);
 }
 %}
 
@@ -136,6 +161,7 @@ p:              vp                               |
                 np                               |
                 '(' vps ')'                      { $$ = $2; } |
                 '(' vps np ')'                   { $$ = push($2, $3); } |
+                '(' ')'                          { yywarn(scanner, NULL, "warning, empty clause (), an error in strict mode"); $$ = h_strict("()", LINE, ERR_EMPTY_CLAUSE); } |
                 '(' sqv ')'                      { $$ = $2; } |
                 '(' sqv np ')'                   { $$ = push($2, $3); } |
                 '(' vps nps np ')'               { yywarn(scanner, $3->children[0], "warning, value among statements is ignored"); del($3); $$ = push($2, $4); } |
@@ -356,27 +382,39 @@ sub:            '(' '-' ps ')'                   { $$ = new_native(DBG_ALLOC(str
 eq:             '(' '=' pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (=) is not compared");
                                                    $$ = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, merge($3, $4), NUMBER); } |
                 '(' '=' pp ')'                       { $$ = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, $3, NUMBER); } |
-                '(' '=' p ')'                    { $$ = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, push(new_contxt(), $3), NUMBER); };
+                '(' '=' p ')'                    { $$ = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, push(new_contxt(), $3), NUMBER); } |
+                '(' '=' p opts ')'       { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, push(new_contxt(), $3), NUMBER), $4, LINE); } |
+                '(' '=' pp opts ')'      { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, $3, NUMBER), $4, LINE); };
 gt:             '(' '>' pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (>) is not compared");
                                                    $$ = new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, merge($3, $4), NUMBER); } |
                 '(' '>' pp ')'                   { $$ = new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, $3, NUMBER); } |
-                '(' '>' p ')'                    { $$ = new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, push(new_contxt(), $3), NUMBER); };
+                '(' '>' p ')'                    { $$ = new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, push(new_contxt(), $3), NUMBER); } |
+                '(' '>' p opts ')'       { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, push(new_contxt(), $3), NUMBER), $4, LINE); } |
+                '(' '>' pp opts ')'      { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, $3, NUMBER), $4, LINE); };
 gte:            '(' GTE pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (>=) is not compared");
                                                    $$ = new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, merge($3, $4), NUMBER); } |
                 '(' GTE pp ')'                   { $$ = new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, $3, NUMBER); } |
-                '(' GTE p ')'                    { $$ = new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, push(new_contxt(), $3), NUMBER); };
+                '(' GTE p ')'                    { $$ = new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, push(new_contxt(), $3), NUMBER); } |
+                '(' GTE p opts ')'       { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, push(new_contxt(), $3), NUMBER), $4, LINE); } |
+                '(' GTE pp opts ')'      { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup(">=")), LINE, n_gte, $3, NUMBER), $4, LINE); };
 lt:             '(' '<' pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (<) is not compared");
                                                    $$ = new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, merge($3, $4), NUMBER); } |
                 '(' '<' pp ')'                   { $$ = new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, $3, NUMBER); } |
-                '(' '<' p ')'                    { $$ = new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, push(new_contxt(), $3), NUMBER); };
+                '(' '<' p ')'                    { $$ = new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, push(new_contxt(), $3), NUMBER); } |
+                '(' '<' p opts ')'       { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, push(new_contxt(), $3), NUMBER), $4, LINE); } |
+                '(' '<' pp opts ')'      { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<")), LINE, n_lt, $3, NUMBER), $4, LINE); };
 lte:            '(' LTE pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (<=) is not compared");
                                                    $$ = new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, merge($3, $4), NUMBER); } |
                 '(' LTE pp ')'                   { $$ = new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, $3, NUMBER); } |
-                '(' LTE p ')'                    { $$ = new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, push(new_contxt(), $3), NUMBER); };
+                '(' LTE p ')'                    { $$ = new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, push(new_contxt(), $3), NUMBER); } |
+                '(' LTE p opts ')'       { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, push(new_contxt(), $3), NUMBER), $4, LINE); } |
+                '(' LTE pp opts ')'      { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<=")), LINE, n_lte, $3, NUMBER), $4, LINE); };
 neq:            '(' NEQ pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (<>) is not compared");
                                                    $$ = new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, merge($3, $4), NUMBER); } |
                 '(' NEQ pp ')'                   { $$ = new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, $3, NUMBER); } |
-                '(' NEQ p ')'                    { $$ = new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, push(new_contxt(), $3), NUMBER); };
+                '(' NEQ p ')'                    { $$ = new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, push(new_contxt(), $3), NUMBER); } |
+                '(' NEQ p opts ')'       { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, push(new_contxt(), $3), NUMBER), $4, LINE); } |
+                '(' NEQ pp opts ')'      { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("<>")), LINE, n_neq, $3, NUMBER), $4, LINE); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* control.c|h                                                                                                                                                                          */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
@@ -427,7 +465,9 @@ run:            '(' RUN ps opts ')'              { $$ = new_native(DBG_ALLOC(str
 /* exit.c|h                                                                                                                                                                             */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 abort:          '(' ABORT ps ')'                 { $$ = new_native(DBG_ALLOC(strdup("abort")), LINE, n_abort, $3, NUMBER); } |
-                '(' ABORT ')'                    { $$ = new_native(DBG_ALLOC(strdup("abort")), LINE, n_abort, NULL, NUMBER); };
+                '(' ABORT ')'                    { $$ = new_native(DBG_ALLOC(strdup("abort")), LINE, n_abort, NULL, NUMBER); } |
+                '(' ABORT ps opts ')'            { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("abort")), LINE, n_abort, $3, NUMBER), $4, LINE); } |
+                '(' ABORT opts ')'               { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("abort")), LINE, n_abort, NULL, NUMBER), $3, LINE); };
 exit:           '(' EXIT ps quiet ')'            { $$ = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist(push($3, $4), false), NUMBER); } |
                 '(' EXIT quiet ps ')'            { $$ = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist(push($4, $3), false), NUMBER); } |
                 '(' EXIT quiet')'                { $$ = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist(push(new_contxt(), $3), false), NUMBER); } |
@@ -458,6 +498,7 @@ delete:         '(' DELETE ps opts')'            { $$ = new_native(DBG_ALLOC(str
                 '(' DELETE opts ps')'            { $$ = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist(merge($4, $3), false), NUMBER); } |
                 '(' DELETE opts ps opts ')'      { $$ = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist(merge($4, merge($3, $5)), false), NUMBER); } |
                 '(' DELETE ps ')'                { $$ = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist($3, false), NUMBER); } |
+                '(' DELETE opts ')'              { yywarn(scanner, $3, "warning, (delete) without a file name, an error when executed"); del($3); $$ = h_deferred("delete", LINE, ERR_MIN_ARGS, NUMBER); } |
                 '(' DELETE ps opts ps opts ')'   { size_t n = 0; while(exists($3->children[n])) { n++; }
                                                    $$ = lift(new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist(merge($3, merge($4, merge($5, $6))), false), NUMBER), n); };
 exists:         '(' EXISTS p ')'                 { $$ = new_native(DBG_ALLOC(strdup("exists")), LINE, n_exists, hoist(push(new_contxt(), $3), false), NUMBER); } |
@@ -480,7 +521,10 @@ makeassign:     '(' MAKEASSIGN pp safe ')'       { $$ = new_native(DBG_ALLOC(str
 makedir:        '(' MAKEDIR p opts')'            { $$ = new_native(DBG_ALLOC(strdup("makedir")), LINE, n_makedir, hoist(merge(push(new_contxt(), $3), $4), false), NUMBER); } |
                 '(' MAKEDIR opts p ')'           { $$ = new_native(DBG_ALLOC(strdup("makedir")), LINE, n_makedir, hoist(merge(push(new_contxt(), $4), $3), false), NUMBER); } |
                 '(' MAKEDIR opts p opts ')'      { $$ = new_native(DBG_ALLOC(strdup("makedir")), LINE, n_makedir, hoist(merge(push(new_contxt(), $4), merge($3, $5)), false), NUMBER); } |
-                '(' MAKEDIR p ')'                { $$ = new_native(DBG_ALLOC(strdup("makedir")), LINE, n_makedir, hoist(push(new_contxt(), $3), false), NUMBER); };
+                '(' MAKEDIR p ')'                { $$ = new_native(DBG_ALLOC(strdup("makedir")), LINE, n_makedir, hoist(push(new_contxt(), $3), false), NUMBER); } |
+                '(' MAKEDIR opts ')'             { yywarn(scanner, $3, "warning, (makedir) without a directory name, an error when executed"); del($3); $$ = h_deferred("makedir", LINE, ERR_MIN_ARGS, NUMBER); } |
+                '(' MAKEDIR p ps ')'             { yywarn(scanner, $4, "warning, too many arguments to (makedir), an error when executed"); del($3); del($4); $$ = h_deferred("makedir", LINE, ERR_MAX_ARGS, NUMBER); } |
+                '(' MAKEDIR p ps opts ')'        { yywarn(scanner, $4, "warning, too many arguments to (makedir), an error when executed"); del($3); del($4); del($5); $$ = h_deferred("makedir", LINE, ERR_MAX_ARGS, NUMBER); };
 protect:        '(' PROTECT pp opts ')'          { $$ = new_native(DBG_ALLOC(strdup("protect")), LINE, n_protect, hoist(merge($3, $4), false), NUMBER); } |
                 '(' PROTECT pp ')'               { $$ = new_native(DBG_ALLOC(strdup("protect")), LINE, n_protect, hoist($3, false), NUMBER); } |
                 '(' PROTECT p opts ')'           { $$ = new_native(DBG_ALLOC(strdup("protect")), LINE, n_protect, hoist(merge(push(new_contxt(), $3), $4), false), NUMBER); } |
@@ -515,7 +559,9 @@ user:           '(' USER p ')'                   { $$ = new_native(DBG_ALLOC(str
 welcome:        '(' WELCOME ps ')'               { $$ = new_native(DBG_ALLOC(strdup("welcome")), LINE, n_welcome, $3, NUMBER); } |
                 '(' WELCOME ')'                  { $$ = new_native(DBG_ALLOC(strdup("welcome")), LINE, n_welcome, NULL, NUMBER); };
 working:        '(' WORKING ps ')'               { $$ = new_native(DBG_ALLOC(strdup("working")), LINE, n_working, $3, NUMBER); } |
-                '(' WORKING ')'                  { $$ = new_native(DBG_ALLOC(strdup("working")), LINE, n_working, NULL, NUMBER); };
+                '(' WORKING ')'                  { $$ = new_native(DBG_ALLOC(strdup("working")), LINE, n_working, NULL, NUMBER); } |
+                '(' WORKING ps opts ')'          { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("working")), LINE, n_working, $3, NUMBER), $4, LINE); } |
+                '(' WORKING opts ')'             { $$ = h_noopts(scanner, new_native(DBG_ALLOC(strdup("working")), LINE, n_working, NULL, NUMBER), $3, LINE); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* logic.c|h                                                                                                                                                                            */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
@@ -635,6 +681,10 @@ set:            '(' SET sargs ')'                { $$ = $3; } |
 /* A value where a name should be, (set a 1 "b") or (set a 1 (cat ..)), is an error when executed, see h_badname(). Both forms of (set) share these rules to keep the parser   */
 /* states, and their conflicts, the same as without them.                                                                                                                          */
 sargs:          sps                              { $$ = new_native(DBG_ALLOC(strdup("set")), LINE, n_set, $1, DANGLE); } |
+                cp                               { $$ = h_badname(scanner, NULL, $1, NULL, LINE); } |
+                cp ps                            { $$ = h_badname(scanner, NULL, $1, $2, LINE); } |
+                vp                               { $$ = h_badname(scanner, NULL, $1, NULL, LINE); } |
+                vp ps                            { $$ = h_badname(scanner, NULL, $1, $2, LINE); } |
                 spsx cp                          { $$ = h_badname(scanner, $1, $2, NULL, LINE); } |
                 spsx cp ps                       { $$ = h_badname(scanner, $1, $2, $3, LINE); } |
                 spsx vp                          { $$ = h_badname(scanner, $1, $2, NULL, LINE); } |

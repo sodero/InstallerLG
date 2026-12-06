@@ -73,7 +73,10 @@ typedef enum
     ERR_OPTION_MUTEX,           // 36
     ERR_MAX_ARGS,               // 37
     ERR_NOT_A_SYMBOL,           // 38
-    ERR_VAL_INVALID             // 39
+    ERR_MIN_ARGS,               // 39
+    ERR_EMPTY_CLAUSE,           // 40
+    ERR_BAD_OPTION,             // 41
+    ERR_VAL_INVALID             // 42
 } err_t;
 
 //------------------------------------------------------------------------------

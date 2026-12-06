@@ -9,3 +9,5 @@
 (set with nothing) (set variables "2") (working "doing" "things" with variables) ; "","Line 1: Undefined variable 'nothing' 0",""
 (set @strict 0) (working "doing" "things" with variables) ; "","Working on installation... doingthings1",""
 (set @strict 0) (set with nothing) (set variables "2") (working "doing" "things" with variables) ; "","Working on installation... doingthings21",""
+(working (prompt "p")) ; "","Line 1: Invalid parameter for statement 'prompt' 0",""
+(set @strict 0) (working "w" (help "h")) (debug "x") ; "","Working on installation... wx 1",""

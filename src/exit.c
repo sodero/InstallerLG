@@ -280,3 +280,23 @@ entry_p n_deferred(entry_p contxt)
     ERR((err_t) num(C_ARG(1)), contxt->name);
     return end();
 }
+
+//------------------------------------------------------------------------------
+// What the CBM Installer rejects when parsing but InstallerLG accepts unless
+// @strict is set: an empty clause, (if c () (x)), or an option given to a
+// function that takes none, (abort "a" (all)). With @strict set, the error is
+// reported when the statement is executed, otherwise it does nothing. The only
+// argument is the error type; the name of the node is shown with the error.
+//------------------------------------------------------------------------------
+entry_p n_strict(entry_p contxt)
+{
+    // One argument, the error type.
+    C_SANE(1, NULL);
+
+    if(get_num(contxt, "@strict"))
+    {
+        ERR((err_t) num(C_ARG(1)), contxt->name);
+    }
+
+    return end();
+}

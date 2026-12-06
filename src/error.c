@@ -68,6 +68,9 @@ static const char *h_error_str(err_t err)
         "Options are mutually exclusive",        // ERR_OPTION_MUTEX
         "Too many arguments",                    // ERR_MAX_ARGS
         "Symbol name expected",                  // ERR_NOT_A_SYMBOL
+        "Too few arguments",                     // ERR_MIN_ARGS
+        "Empty clause not allowed",              // ERR_EMPTY_CLAUSE
+        "Invalid parameter for statement",       // ERR_BAD_OPTION
         "Invalid value"                          // ERR_VAL_INVALID
     };
 
