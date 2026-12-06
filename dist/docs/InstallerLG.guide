@@ -81,8 +81,8 @@ line numbers. Code that is valid but most likely a mistake, such as
 extra arguments to (if) that are ignored or to (=) and the other
 comparisons that are not compared, values among statements or among the
 options of (copyfiles), (askchoice) and the other (ask...) functions,
-extra values to (startup), or values given to flag options like (infos),
-is reported as a warning.
+extra values to (startup), values given to flag options like (infos), or
+C-style comments (an InstallerNG extension), is reported as a warning.
 The return code is 0 (OK) if the script is valid, 5 (WARN) if it is
 valid but there are warnings, 10 (ERROR) on syntax errors and 20
 (FAIL) if the script can't be read.
@@ -226,6 +226,10 @@ Russian translation.
 - (if) inside a command may have one branch that is a block and one that
   picks options only, (copyfiles ... (if c ((choices "a") (set x 1))
   (choices "b"))), like in the CBM Installer (mpls_v1_4_demo).
+- C-style comments, /* ... */, an extension of InstallerNG, are accepted
+  so that scripts written for InstallerNG work (InstallerNG's own
+  installer). SYNTAX warns about them, as the CBM Installer doesn't have
+  them.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

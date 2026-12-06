@@ -75,3 +75,7 @@
 (set a 1) (+ a -5) ; "","-4",""
 (+ (* 2 3) (/ 6 3) (- 4 1)) ; "","11",""
 (set *exit 1 *lan 2) (+ *exit *lan) ; "","3",""
+/* c */ (set a 1) /**** d ****/ (+ a 1) ; "","2","printf '/* c */ (set a 1)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
+/* c */ (set a 1) (+ a 1) ; "","2","printf '/* c */ (set a 1)' > _w && $prg _w SYNTAX 2>&1 | grep -q 'C-style comment, an InstallerNG extension' && rm _w"
+(set /*a 1) (+ /*a 1) ; "","2",""
+(set a 1) (+ a 1) ; "","2","(echo '/*' && echo && echo '*/ (/ 1 0)') > _w && $prg _w 2>&1 | grep -q 'Line 3: Division by zero' && rm _w"

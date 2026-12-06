@@ -219,6 +219,24 @@ static char *strduptr(const char *str);
 }
 
     /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+    /* C-style comments                                                                                                                                                                 */
+    /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+    /* C-style comments are an extension of InstallerNG, not part of the CBM Installer, where they would be symbols. They are accepted for scripts written for InstallerNG, and SYNTAX  */
+    /* warns about it. The whole comment is one token, so that it wins over the symbol rule below, and only a comment that is closed is one.                                            */
+"/*"([^*]|\*+[^*/])*\*+"/"  {
+    yywarn(yyscanner, NULL, "warning, C-style comment, an InstallerNG extension");
+
+    // Count the lines of the comment.
+    for(const char *chr = yytext; *chr; chr++)
+    {
+        if(*chr == '\n' || (*chr == '\r' && chr[1] != '\n'))
+        {
+            yylineno++;
+        }
+    }
+}
+
+    /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
     /* Symbols                                                                                                                                                                          */
     /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
     /* Like in the CBM Installer, a symbol may start with any character that can't start something else, e.g. *name, +a or //. A lone +, -, * or / is an operator, see above.           */
