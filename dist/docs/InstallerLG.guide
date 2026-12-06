@@ -167,6 +167,8 @@ Russian translation.
   file, like the CBM Installer (FAXX-dt).
 - (=) accepts extra arguments like the CBM Installer: they are evaluated
   but not compared. SYNTAX warns about them (SkyChat, SlotMachine).
+- (trap) can be used without trap flags, (trap ((...) (...))), like in
+  the CBM Installer 43.3, which ignores them (ISEP, Homebank).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
