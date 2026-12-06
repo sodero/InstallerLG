@@ -66,6 +66,8 @@ static const char *h_error_str(err_t err)
         "Invalid name of volume",                // ERR_INVALID_VOLUME
         "Invalid assign",                        // ERR_INVALID_ASSIGN
         "Options are mutually exclusive",        // ERR_OPTION_MUTEX
+        "Too many arguments",                    // ERR_MAX_ARGS
+        "Symbol name expected",                  // ERR_NOT_A_SYMBOL
         "Invalid value"                          // ERR_VAL_INVALID
     };
 

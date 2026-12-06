@@ -16,6 +16,7 @@ entry_p n_abort(entry_p contxt);
 entry_p n_exit(entry_p contxt);
 entry_p n_onerror(entry_p contxt);
 entry_p n_trap(entry_p contxt);
+entry_p n_deferred(entry_p contxt);
 entry_p n_reboot(entry_p contxt);
 
 #endif

@@ -79,3 +79,8 @@
 /* c */ (set a 1) (+ a 1) ; "","2","printf '/* c */ (set a 1)' > _w && $prg _w SYNTAX 2>&1 | grep -q 'C-style comment, an InstallerNG extension' && rm _w"
 (set /*a 1) (+ /*a 1) ; "","2",""
 (set a 1) (+ a 1) ; "","2","(echo '/*' && echo && echo '*/ (/ 1 0)') > _w && $prg _w 2>&1 | grep -q 'Line 3: Division by zero' && rm _w"
+(set a 1 "b") ; "","Line 1: Symbol name expected 'b' 0",""
+(onerror (debug a)) (set a 1 "b" 2) ; "","Line 1: Symbol name expected 'b' 1 1",""
+(set a 1 b 2 (cat "c") 3) ; "","Line 1: Symbol name expected 'cat' 0",""
+(set e (trap 1 (set a 1 "b"))) (debug e a) ; "","3 1 1",""
+(set a 1 b) (debug a b) ; "","1 <NIL> 1","printf '(set a 1 2)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"

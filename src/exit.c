@@ -264,3 +264,19 @@ entry_p n_reboot(entry_p contxt)
     // Always succeed in test mode.
     R_NUM(LG_TRUE);
 }
+
+//------------------------------------------------------------------------------
+// An error found by the parser that the CBM Installer only reports when the
+// statement is executed, e.g. (tackon "a" "b" "c"), "Too many arguments", or
+// (set a 1 "b"), "Symbol name expected". The script runs until it gets there,
+// which it may never do. The only argument is the error type; the name of the
+// node is shown with the error.
+//------------------------------------------------------------------------------
+entry_p n_deferred(entry_p contxt)
+{
+    // One argument, the error type.
+    C_SANE(1, NULL);
+
+    ERR((err_t) num(C_ARG(1)), contxt->name);
+    return end();
+}

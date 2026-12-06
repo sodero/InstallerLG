@@ -10,6 +10,7 @@
 
 #include "all.h"
 #include "alloc.h"
+#include "error.h"
 #include "eval.h"
 #include "init.h"
 #include "lexer.h"
@@ -26,6 +27,27 @@
 /* Always debug.                                                                                                                                                                        */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 #define YYDEBUG 1
+
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* Errors the CBM Installer only finds when a statement is executed, such as too many arguments to a function, become a node that reports the error then (n_deferred).                  */
+/* The script runs until it gets there, which it may never do. The arguments are not used: the CBM Installer counts them before it evaluates any.                                       */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+static entry_p h_deferred(const char *name, int line, err_t err, type_t type)
+{
+    return new_native(DBG_ALLOC(strdup(name)), line, n_deferred, push(new_contxt(), new_number(err)), type);
+}
+
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* (set a 1 "b" ...): the CBM Installer sets the pairs before the value where a name should be, then stops with "Symbol name expected".                                                 */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+static entry_p h_badname(yyscan_t scanner, entry_p pairs, entry_p bad, entry_p rest, int line)
+{
+    yywarn(scanner, bad, "warning, value where (set) needs a variable name, an error when executed");
+    entry_p err = h_deferred(bad->name && *bad->name ? bad->name : "set", line, ERR_NOT_A_SYMBOL, NUMBER);
+    del(bad);
+    del(rest);
+    return push(push(new_contxt(), new_native(DBG_ALLOC(strdup("set")), line, n_set, pairs, DANGLE)), err);
+}
 %}
 
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
@@ -75,7 +97,7 @@
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Token data types                                                                                                                                                                     */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-%type<e> /* all nodes    */ start s p pp ps ivp vp vps sqv ovs dynopt opt opts xpb xpbs np nps cp sps par c cv cvv add sub lt lte neq gt gte eq set cus dcl fmt if while until and or xor bitand
+%type<e> /* all nodes    */ start s p pp ps ivp vp vps sqv ovs dynopt opt opts xpb xpbs np nps cp sps spsx sargs par c cv cvv add sub lt lte neq gt gte eq set cus dcl fmt if while until and or xor bitand
        /*                */ bitor bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk cat exists expandpath not
        /*                */ earlier fileonly getassign getdefaulttool getposition getstack gettooltype getdevice getdiskspace getenv getsize getsum getversion iconinfo querydisplay
        /*                */ pathonly patmatch div select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib database debug delete execute exit
@@ -93,7 +115,7 @@
 /* Primitive strings are freed like you would expect                                                                                                                                    */
 %destructor { free($$); }   SYM STR sym
 /* Complex types are freed using the del() function found in alloc.c                                                                                                                   */
-%destructor { del($$); }    s p pp ps ivp vp vps sqv ovs dynopt opt opts xpb xpbs np nps cp sps par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
+%destructor { del($$); }    s p pp ps ivp vp vps sqv ovs dynopt opt opts xpb xpbs np nps cp sps spsx sargs par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
                             bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk exists expandpath earlier not
                             fileonly getassign pattern getdefaulttool getposition getstack gettooltype optional resident override source getdevice getdiskspace getenv getsize getsum
                             getversion iconinfo querydisplay pathonly patmatch select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib
@@ -162,6 +184,9 @@ sps:            sps sym xpb                      { $$ = push(push($1, new_symbol
                 sym xpb                          { $$ = push(push(new_contxt(), new_symbol($1)), $2); } |
                 sps sym                          { $$ = push($1, new_symbol($2)); } |
                 sym                              { $$ = push(new_contxt(), new_symbol($1)); };
+/* Pairs ending in a value, followed by a value where a name should be, (set a 1 "b"). See set.                                                                                     */
+spsx:           sps sym xpb                      { $$ = push(push($1, new_symbol($2)), $3) ; } |
+                sym xpb                          { $$ = push(push(new_contxt(), new_symbol($1)), $2); };
 /* Keywords added in V44 are plain symbols to the CBM Installer 43.3, and older scripts use them as names, e.g. (set back 1).                                                         */
 sym:            SYM                              |
                 BACK                             { $$ = DBG_ALLOC(strdup("back")); } |
@@ -432,10 +457,14 @@ copylib:        '(' COPYLIB opts ')'             { $$ = new_native(DBG_ALLOC(str
 delete:         '(' DELETE ps opts')'            { $$ = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist(merge($3, $4), false), NUMBER); } |
                 '(' DELETE opts ps')'            { $$ = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist(merge($4, $3), false), NUMBER); } |
                 '(' DELETE opts ps opts ')'      { $$ = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist(merge($4, merge($3, $5)), false), NUMBER); } |
-                '(' DELETE ps ')'                { $$ = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist($3, false), NUMBER); };
+                '(' DELETE ps ')'                { $$ = new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist($3, false), NUMBER); } |
+                '(' DELETE ps opts ps opts ')'   { size_t n = 0; while(exists($3->children[n])) { n++; }
+                                                   $$ = lift(new_native(DBG_ALLOC(strdup("delete")), LINE, n_delete, hoist(merge($3, merge($4, merge($5, $6))), false), NUMBER), n); };
 exists:         '(' EXISTS p ')'                 { $$ = new_native(DBG_ALLOC(strdup("exists")), LINE, n_exists, hoist(push(new_contxt(), $3), false), NUMBER); } |
                 '(' EXISTS p opts ')'            { $$ = new_native(DBG_ALLOC(strdup("exists")), LINE, n_exists, hoist(merge(push(new_contxt(), $3), $4), false), NUMBER); } |
-                '(' EXISTS opts p ')'            { $$ = new_native(DBG_ALLOC(strdup("exists")), LINE, n_exists, hoist(merge(push(new_contxt(), $4), $3), false), NUMBER); };
+                '(' EXISTS opts p ')'            { $$ = new_native(DBG_ALLOC(strdup("exists")), LINE, n_exists, hoist(merge(push(new_contxt(), $4), $3), false), NUMBER); } |
+                '(' EXISTS p ps ')'              { yywarn(scanner, $4->children[0], "warning, too many arguments to (exists), an error when executed"); del($3); del($4);
+                                                   $$ = h_deferred("exists", LINE, ERR_MAX_ARGS, NUMBER); };
 expandpath:     '(' EXPANDPATH p ')'             { $$ = new_native(DBG_ALLOC(strdup("expandpath")), LINE, n_expandpath, hoist(push(new_contxt(), $3), false), STRING); } |
                 '(' EXPANDPATH p opts ')'        { $$ = new_native(DBG_ALLOC(strdup("expandpath")), LINE, n_expandpath, hoist(merge(push(new_contxt(), $3), $4), false), STRING); } |
                 '(' EXPANDPATH opts p ')'        { $$ = new_native(DBG_ALLOC(strdup("expandpath")), LINE, n_expandpath, hoist(merge(push(new_contxt(), $4), $3), false), STRING); };
@@ -595,12 +624,21 @@ strlen:         '(' STRLEN p ')'                 { $$ = new_native(DBG_ALLOC(str
 substr:         '(' SUBSTR pp ')'                { $$ = new_native(DBG_ALLOC(strdup("substr")), LINE, n_substr, $3, STRING); } |
                 '(' SUBSTR pp p ')'              { $$ = new_native(DBG_ALLOC(strdup("substr")), LINE, n_substr, push($3, $4), STRING); };
 tackon:         '(' TACKON pp ')'                { $$ = new_native(DBG_ALLOC(strdup("tackon")), LINE, n_tackon, $3, STRING); } |
-                '(' TACKON pp opts ')'           { $$ = new_native(DBG_ALLOC(strdup("tackon")), LINE, n_tackon, push($3, nest($4)), STRING); };
+                '(' TACKON pp opts ')'           { $$ = new_native(DBG_ALLOC(strdup("tackon")), LINE, n_tackon, push($3, nest($4)), STRING); } |
+                '(' TACKON pp ps ')'             { yywarn(scanner, $4->children[0], "warning, too many arguments to (tackon), an error when executed"); del($3); del($4);
+                                                   $$ = h_deferred("tackon", LINE, ERR_MAX_ARGS, STRING); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* symbol.c|h                                                                                                                                                                           */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-set:            '(' SET sps ')'                  { $$ = new_native(DBG_ALLOC(strdup("set")), LINE, n_set, $3, DANGLE); } |
-                '(' SET DEFAULT sps ')'          { $$ = new_native(DBG_ALLOC(strdup("set")), LINE, n_set, $4, DANGLE); };
+set:            '(' SET sargs ')'                { $$ = $3; } |
+                '(' SET DEFAULT sargs ')'        { $$ = $4; };
+/* A value where a name should be, (set a 1 "b") or (set a 1 (cat ..)), is an error when executed, see h_badname(). Both forms of (set) share these rules to keep the parser   */
+/* states, and their conflicts, the same as without them.                                                                                                                          */
+sargs:          sps                              { $$ = new_native(DBG_ALLOC(strdup("set")), LINE, n_set, $1, DANGLE); } |
+                spsx cp                          { $$ = h_badname(scanner, $1, $2, NULL, LINE); } |
+                spsx cp ps                       { $$ = h_badname(scanner, $1, $2, $3, LINE); } |
+                spsx vp                          { $$ = h_badname(scanner, $1, $2, NULL, LINE); } |
+                spsx vp ps                       { $$ = h_badname(scanner, $1, $2, $3, LINE); };
 symbolset:      '(' SYMBOLSET ps ')'             { $$ = new_native(DBG_ALLOC(strdup("symbolset")), LINE, n_symbolset, $3, DANGLE); };
 symbolval:      '(' SYMBOLVAL p ')'              { $$ = new_native(DBG_ALLOC(strdup("symbolval")), LINE, n_symbolval, push(new_contxt(), $3), NUMBER); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
