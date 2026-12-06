@@ -300,7 +300,9 @@ sub:            '(' '-' ps ')'                   { $$ = new_native(DBG_ALLOC(str
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* comparison.c|h                                                                                                                                                                       */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-eq:             '(' '=' pp ')'                   { $$ = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, $3, NUMBER); } |
+eq:             '(' '=' pp ps ')'                { yywarn(scanner, $4 && $4->children ? *$4->children : NULL, "warning, extra argument to (=) is not compared");
+                                                   $$ = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, merge($3, $4), NUMBER); } |
+                '(' '=' pp ')'                       { $$ = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, $3, NUMBER); } |
                 '(' '=' p ')'                    { $$ = new_native(DBG_ALLOC(strdup("=")), LINE, n_eq, push(new_contxt(), $3), NUMBER); };
 gt:             '(' '>' pp ')'                   { $$ = new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, $3, NUMBER); } |
                 '(' '>' p ')'                    { $$ = new_native(DBG_ALLOC(strdup(">")), LINE, n_gt, push(new_contxt(), $3), NUMBER); };
