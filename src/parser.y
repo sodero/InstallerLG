@@ -75,7 +75,7 @@
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Token data types                                                                                                                                                                     */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-%type<e> /* all nodes    */ start s p pp ps ivp vp vps sqv dynopt opt opts xpb xpbs np nps cp sps par c cv cvv add sub lt lte neq gt gte eq set cus dcl fmt if while until and or xor bitand
+%type<e> /* all nodes    */ start s p pp ps ivp vp vps sqv ovs dynopt opt opts xpb xpbs np nps cp sps par c cv cvv add sub lt lte neq gt gte eq set cus dcl fmt if while until and or xor bitand
        /*                */ bitor bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk cat exists expandpath not
        /*                */ earlier fileonly getassign getdefaulttool getposition getstack gettooltype getdevice getdiskspace getenv getsize getsum getversion iconinfo querydisplay
        /*                */ pathonly patmatch div select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib database debug delete execute exit
@@ -93,7 +93,7 @@
 /* Primitive strings are freed like you would expect                                                                                                                                    */
 %destructor { free($$); }   SYM STR sym
 /* Complex types are freed using the del() function found in alloc.c                                                                                                                   */
-%destructor { del($$); }    s p pp ps ivp vp vps sqv dynopt opt opts xpb xpbs np nps cp sps par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
+%destructor { del($$); }    s p pp ps ivp vp vps sqv ovs dynopt opt opts xpb xpbs np nps cp sps par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
                             bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk exists expandpath earlier not
                             fileonly getassign pattern getdefaulttool getposition getstack gettooltype optional resident override source getdevice getdiskspace getenv getsize getsum
                             getversion iconinfo querydisplay pathonly patmatch select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib
@@ -134,6 +134,14 @@ vps:            vps vps                          { $$ = merge($1, $2); } |
 opts:           opts opts %prec '('              { $$ = merge($1, $2); } |
                 opt                              { $$ = push(new_contxt(), $1); } |
                 '(' opts ')'                     { $$ = $2; };
+/* The CBM Installer evaluates values found among the options of (askchoice) etc. and throws them away, (askfile (prompt "p") (help "h") 'x' (default "d")). They have no effect, */
+/* so they are dropped here. Mostly they are mistakes, so SYNTAX warns about them.                                                                                                  */
+ovs:            opts np                          { yywarn(scanner, $2, "warning, value among options is ignored"); del($2); $$ = $1; } |
+                vps np                           { yywarn(scanner, $2, "warning, value among options is ignored"); del($2); $$ = $1; } |
+                np                               { yywarn(scanner, $1, "warning, value among options is ignored"); del($1); $$ = new_contxt(); } |
+                ovs np                           { yywarn(scanner, $2, "warning, value among options is ignored"); del($2); $$ = $1; } |
+                ovs opt                          { $$ = push($1, $2); } |
+                ovs vp                           { $$ = push($1, $2); };
 xpb:            p                                { $$ = $1->type == CONTXT ? $1 : push(new_contxt(), $1); };
 xpbs:           xpb                              { $$ = push(new_contxt(), $1); }|
                 xpbs xpb                         { $$ = push($1, $2); };
@@ -513,25 +521,33 @@ cus:            '(' SYM ps ')'                   { $$ = new_cusref($2, LINE, $3)
 /* prompt.c|h                                                                                                                                                                           */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 askbool:        '(' ASKBOOL ')'                  { $$ = new_native(DBG_ALLOC(strdup("askbool")), LINE, n_askbool, NULL, NUMBER); } |
-                '(' ASKBOOL vps ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("askbool")), LINE, n_askbool, hoist($3, false), NUMBER), 0); };
+                '(' ASKBOOL vps ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("askbool")), LINE, n_askbool, hoist($3, false), NUMBER), 0); } |
+                '(' ASKBOOL ovs ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("askbool")), LINE, n_askbool, hoist($3, false), NUMBER), 0); };
 askbool:        '(' ASKBOOL opts ')'             { $$ = new_native(DBG_ALLOC(strdup("askbool")), LINE, n_askbool, hoist($3, false), NUMBER); };
 askchoice:      '(' ASKCHOICE opts ')'           { $$ = new_native(DBG_ALLOC(strdup("askchoice")), LINE, n_askchoice, hoist($3, false), NUMBER); } |
-                '(' ASKCHOICE vps ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("askchoice")), LINE, n_askchoice, hoist($3, false), NUMBER), 0); };
+                '(' ASKCHOICE vps ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("askchoice")), LINE, n_askchoice, hoist($3, false), NUMBER), 0); } |
+                '(' ASKCHOICE ovs ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("askchoice")), LINE, n_askchoice, hoist($3, false), NUMBER), 0); };
 askdir:         '(' ASKDIR ')'                   { $$ = new_native(DBG_ALLOC(strdup("askdir")), LINE, n_askdir, NULL, STRING); } |
-                '(' ASKDIR vps ')'               { $$ = lift(new_native(DBG_ALLOC(strdup("askdir")), LINE, n_askdir, hoist($3, false), STRING), 0); };
+                '(' ASKDIR vps ')'               { $$ = lift(new_native(DBG_ALLOC(strdup("askdir")), LINE, n_askdir, hoist($3, false), STRING), 0); } |
+                '(' ASKDIR ovs ')'               { $$ = lift(new_native(DBG_ALLOC(strdup("askdir")), LINE, n_askdir, hoist($3, false), STRING), 0); };
 askdir:         '(' ASKDIR opts ')'              { $$ = new_native(DBG_ALLOC(strdup("askdir")), LINE, n_askdir, hoist($3, false), STRING); };
 askdisk:        '(' ASKDISK opts ')'             { $$ = new_native(DBG_ALLOC(strdup("askdisk")), LINE, n_askdisk, hoist($3, false), NUMBER); } |
-                '(' ASKDISK vps ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("askdisk")), LINE, n_askdisk, hoist($3, false), NUMBER), 0); };
+                '(' ASKDISK vps ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("askdisk")), LINE, n_askdisk, hoist($3, false), NUMBER), 0); } |
+                '(' ASKDISK ovs ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("askdisk")), LINE, n_askdisk, hoist($3, false), NUMBER), 0); };
 askfile:        '(' ASKFILE ')'                  { $$ = new_native(DBG_ALLOC(strdup("askfile")), LINE, n_askfile, NULL, STRING); } |
-                '(' ASKFILE vps ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("askfile")), LINE, n_askfile, hoist($3, false), STRING), 0); };
+                '(' ASKFILE vps ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("askfile")), LINE, n_askfile, hoist($3, false), STRING), 0); } |
+                '(' ASKFILE ovs ')'              { $$ = lift(new_native(DBG_ALLOC(strdup("askfile")), LINE, n_askfile, hoist($3, false), STRING), 0); };
 askfile:        '(' ASKFILE opts ')'             { $$ = new_native(DBG_ALLOC(strdup("askfile")), LINE, n_askfile, hoist($3, false), STRING); };
 asknumber:      '(' ASKNUMBER ')'                { $$ = new_native(DBG_ALLOC(strdup("asknumber")), LINE, n_asknumber, NULL, NUMBER); } |
-                '(' ASKNUMBER vps ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("asknumber")), LINE, n_asknumber, hoist($3, false), NUMBER), 0); };
+                '(' ASKNUMBER vps ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("asknumber")), LINE, n_asknumber, hoist($3, false), NUMBER), 0); } |
+                '(' ASKNUMBER ovs ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("asknumber")), LINE, n_asknumber, hoist($3, false), NUMBER), 0); };
 asknumber:      '(' ASKNUMBER opts ')'           { $$ = new_native(DBG_ALLOC(strdup("asknumber")), LINE, n_asknumber, hoist($3, false), NUMBER); };
 askoptions:     '(' ASKOPTIONS opts ')'          { $$ = new_native(DBG_ALLOC(strdup("askoptions")), LINE, n_askoptions, hoist($3, false), NUMBER); } |
-                '(' ASKOPTIONS vps ')'           { $$ = lift(new_native(DBG_ALLOC(strdup("askoptions")), LINE, n_askoptions, hoist($3, false), NUMBER), 0); };
+                '(' ASKOPTIONS vps ')'           { $$ = lift(new_native(DBG_ALLOC(strdup("askoptions")), LINE, n_askoptions, hoist($3, false), NUMBER), 0); } |
+                '(' ASKOPTIONS ovs ')'           { $$ = lift(new_native(DBG_ALLOC(strdup("askoptions")), LINE, n_askoptions, hoist($3, false), NUMBER), 0); };
 askstring:      '(' ASKSTRING ')'                { $$ = new_native(DBG_ALLOC(strdup("askstring")), LINE, n_askstring, NULL, STRING); } |
-                '(' ASKSTRING vps ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("askstring")), LINE, n_askstring, hoist($3, false), STRING), 0); };
+                '(' ASKSTRING vps ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("askstring")), LINE, n_askstring, hoist($3, false), STRING), 0); } |
+                '(' ASKSTRING ovs ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("askstring")), LINE, n_askstring, hoist($3, false), STRING), 0); };
 askstring:      '(' ASKSTRING opts ')'           { $$ = new_native(DBG_ALLOC(strdup("askstring")), LINE, n_askstring, hoist($3, false), STRING); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* strop.c|h                                                                                                                                                                            */

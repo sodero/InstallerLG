@@ -79,7 +79,8 @@ using the SYNTAX switch, e.g. 'Installer MyScript SYNTAX'. Nothing is
 installed and no GUI is shown. Syntax errors are printed with their
 line numbers. Code that is valid but most likely a mistake, such as
 extra arguments to (if) that are ignored or to (=) that are not
-compared, or values among statements, is reported as a warning.
+compared, or values among statements or among the options of (askchoice)
+and the other (ask...) functions, is reported as a warning.
 The return code is 0 (OK) if the script is valid, 5 (WARN) if it is
 valid but there are warnings, 10 (ERROR) on syntax errors and 20
 (FAIL) if the script can't be read.
@@ -183,6 +184,9 @@ Russian translation.
   ignored like in the CBM Installer, and SYNTAX warns about them. They are
   mostly stray bytes or misplaced parentheses (YAM 2.0, SearchGuide,
   JinxChoice, ONline_Check, CxXref).
+- Values among the options of (askchoice) and the other (ask...)
+  functions are ignored like in the CBM Installer, and SYNTAX warns about
+  them (Backup/Restore, ReadCDDA, JST).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
