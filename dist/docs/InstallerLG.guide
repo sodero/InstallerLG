@@ -167,6 +167,9 @@ Russian translation.
   file, like the CBM Installer (FAXX-dt).
 - (=) accepts extra arguments like the CBM Installer: they are evaluated
   but not compared. SYNTAX warns about them (SkyChat, SlotMachine).
+- (include) inside (append) in (textfile) is written in place, before the
+  strings of that (append), as in the CBM Installer, and (append) may hold
+  only (include), e.g. (append (include "file")) (Evil's Doom).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

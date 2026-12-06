@@ -3584,10 +3584,14 @@ static void h_textfile_append(entry_p *all, FILE *dst)
     // Validate input.
     LG_ASSERT(all && dst, LG_VOID);
 
-    // Resolve all children and append string value to file.
+    // Resolve all children and append string value to file. Options, that is
+    // (include) in (append), have been handled already.
     for(entry_p *cur = all; NOT_ERR && exists(*cur); cur++)
     {
-        fputs(str(*cur), dst);
+        if((*cur)->type != OPTION)
+        {
+            fputs(str(*cur), dst);
+        }
     }
 }
 
@@ -3689,6 +3693,18 @@ static int32_t h_textfile(entry_p contxt)
 
         if(cur->id == OPT_APPEND)
         {
+            // Files included in (append) come first, as in the CBM Installer,
+            // where (include) adds its file while the strings of the (append)
+            // are evaluated.
+            for(entry_p *inc = cur->children; inc && NOT_ERR && exists(*inc);
+                inc++)
+            {
+                if((*inc)->type == OPTION && (*inc)->id == OPT_INCLUDE)
+                {
+                    h_textfile_include(contxt, (*inc)->children, tmp);
+                }
+            }
+
             // Append strings to temp file.
             h_textfile_append(cur->children, tmp);
         }
