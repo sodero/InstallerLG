@@ -167,6 +167,9 @@ Russian translation.
   file, like the CBM Installer (FAXX-dt).
 - (=) accepts extra arguments like the CBM Installer: they are evaluated
   but not compared. SYNTAX warns about them (SkyChat, SlotMachine).
+- (getversion (resident)) without a name returns the version of the OS,
+  like (getversion), as in the CBM Installer (fda, PC2Amiga). (resident)
+  may also come before the name.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
