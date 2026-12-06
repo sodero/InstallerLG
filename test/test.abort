@@ -8,3 +8,6 @@
 (abort (abort "!") 1 2) ; "","!0",""
 (procedure die (die)) (onerror (die)) (abort "!"); "","!Line 1: Max recursion depth exceeded 'die'",""
 (+ 1) (abort "!"); "","!0",""
+(abort "a" (all)) ; "","Line 1: Invalid parameter for statement 'all' 0",""
+(set @strict 0) (if 0 (abort "a" (all))) (abort "b" (quiet)) ; "","b0",""
+(set @strict 0) (if 0 (abort "a" (all))) ; "","","printf '(if 0 (abort a (all)))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"

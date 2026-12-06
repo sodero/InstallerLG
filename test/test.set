@@ -86,3 +86,6 @@
 (set a 1 b) (debug a b) ; "","1 <NIL> 1","printf '(set a 1 2)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 10 && rm _w"
 (set a 1) ; "","1","printf '((set a 1 2))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 10 && rm _w"
 (set a 1) ; "","1","printf '(while 0 (set a 1 2))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
+(set (cat "a") 1) ; "","Line 1: Symbol name expected 'cat' 0",""
+(set "a" 1) ; "","Line 1: Symbol name expected 'a' 0",""
+(if 0 (set (a, -1))) ; "","","printf '(if 0 (set (a, -1)))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"

@@ -249,6 +249,16 @@ Russian translation.
   script, not in a condition, loop, (trap) or procedure: the CBM
   Installer stops there every time, and InstallerLG does in strict
   mode.
+- More argument mistakes are errors at run time, like in the CBM
+  Installer: (delete) or (makedir) without a name, "Too few arguments",
+  (makedir) with two, "Too many arguments", and (set) with a value
+  first, (set (x) 1), "Symbol name expected".
+- With @strict off, the default, an empty clause, (if c () (x)), and
+  an option given to (abort), (working) or a comparison, which take
+  none, are accepted; the option is ignored. The CBM Installer rejects
+  them. With @strict set they are errors when executed, "Empty clause
+  not allowed" and "Invalid parameter for statement". SYNTAX warns
+  about them.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
