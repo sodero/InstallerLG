@@ -206,6 +206,10 @@ Russian translation.
   stand where statements go, e.g. as the body of a (procedure) or a
   (while), like in the CBM Installer. The value is the value of the block
   (7zip, LumiGram and the other Lumi* installers).
+- Symbols may start with +, * and /, e.g. *name, like in the CBM Installer
+  (LK, QuickDOS). A lone +, -, * or / is still an operator, and +5 is a
+  symbol, as in the CBM Installer. The shorthand (+a) for (+ a) is gone:
+  (+a) calls a procedure named +a.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
