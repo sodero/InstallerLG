@@ -80,3 +80,4 @@
 (if 1 2 3) ; "","2","printf '(if 1 2 3)' > _w && $prg _w SYNTAX && rm _w"
 (if 1 2 3 4) ; "","2","printf '(if 1 2 3 4)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
 (if ((set a 0) (= a 1)) "y" "n") ; "","n",""
+(if 1 2 3 ((set a 1))) ; "","2","printf '(if 1 2 3 ((set a 1)))' > _w && $prg _w SYNTAX 2>&1 | grep -q 'to (if) .set.$' && rm _w"

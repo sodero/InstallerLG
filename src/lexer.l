@@ -281,6 +281,13 @@ void yywarn(yyscan_t scanner, entry_p arg, const char *err)
     // script is not affected.
     if(arg_get(ARG_SYNTAX))
     {
+        // Show the first statement of a sequence, ((...) (...)).
+        while(arg && arg->type == CONTXT && arg->children &&
+              exists(arg->children[0]))
+        {
+            arg = arg->children[0];
+        }
+
         // Use the line number of the offending argument if there is one.
         int line = yyget_lineno(scanner);
         const char *info = arg && arg->name ? arg->name : "";
