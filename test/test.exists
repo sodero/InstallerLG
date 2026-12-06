@@ -21,3 +21,4 @@
 (exists "_ex_" (quiet)) ; "mkdir _ex_","2","rmdir _ex_"
 (exists) ; "","Line 1: syntax error, unexpected ')' ')'",""
 (exists file err) ; "","Line 1: syntax error, unexpected SYM, expecting '(' or ')' 'err'",""
+(exists (tackon "." "_ne_" (noreq))) ; "rm -f _ne_","0",""

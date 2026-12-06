@@ -236,3 +236,4 @@
 (delete "_dl_" (prompt "p") (help "h") (confirm) (optional "force")) ; "touch _dl_","1","[ ! -e _dl_ ] && rm -f _dl_"
 (user 2) (delete "_dl_" (prompt "p") (help "h") (confirm) (optional "askuser")) ; "touch _dl_","ph0 1","test ! -f _dl_"
 (delete "_dl_" (prompt "p") (help "h") (confirm) (optional "askuser")) ; "touch _dl_","1","test ! -f _dl_"
+(set @pretend 1) (textfile (dest "_dl_") (append "_") (safe)) (delete "_dl_" (optional (safe))) (exists "_dl_") ; "rm -f _dl_","0","test ! -f _dl_"

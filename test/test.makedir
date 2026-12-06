@@ -38,3 +38,4 @@
 (user 1) (makedir "_md_" (confirm 1) (prompt "p") (help "h")) ; "rm -Rf _md_","ph0 1","test -d _md_ && rm -Rf _md_"
 (user 1) (makedir "_md_" (confirm 2) (prompt "p") (help "h")) ; "rm -Rf _md_","1","test -d _md_ && rm -Rf _md_"
 (user 1) (makedir "_md_" (confirm "EXPERT") (prompt "p") (help "h")) ; "rm -Rf _md_","1","test -d _md_ && rm -Rf _md_"
+(makedir (tackon "." "_md_" (infos))) ; "rm -Rf _md_ _md_.info && mkdir _md_","1","test -f _md_.info && rm -Rf _md_ _md_.info"

@@ -145,6 +145,12 @@ Russian translation.
   (procedure P (set x 1) x).
 - (run), (execute), (rexx) and (message) accept two or more options
   before a command that is a function call, e.g. (cat ...).
+- Options nested in the arguments or options of a command apply to the
+  command, like in the CBM Installer, e.g. (copyfiles (source "a"
+  (dest "b"))), (makedir (tackon "a" "b" (infos))) and (askoptions
+  (choices "a" "b" (prompt "p") (help "h"))) (Picasso96, CyberGraphX,
+  the ak datatypes and others). An option without a command around it,
+  e.g. (set x (cat "a" (safe))), is a syntax error.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

@@ -38,7 +38,7 @@
 (tackon "dh0:dir/" "file") ; "","dh0:dir/file",""
 (tackon "dh0:dir/sub" "file") ; "","dh0:dir/sub/file",""
 (tackon "dir" "/file") ; "","dir//file",""
-(tackon "dir" "file" err) ; "","Line 1: syntax error, unexpected SYM, expecting ')' 'err'",""
+(tackon "dir" "file" err) ; "","Line 1: syntax error, unexpected SYM, expecting '(' or ')' 'err'",""
 (tackon "dir" "file") ; "","dir/file",""
 (tackon "dir" "file/") ; "","Line 1: Not a file 'file/' 0",""
 (tackon "dir" "file:") ; "","Line 1: Not a file 'file:' 0",""
