@@ -216,6 +216,13 @@ Russian translation.
   spaces (Trekkie). Values among the options of (copyfiles) and values
   after the application name in (startup) are ignored, as the CBM
   Installer does, and SYNTAX warns about them (mcdplay, pine, TragicWB).
+- (trap) returns the code of the error it caught, like the CBM Installer:
+  1 (abort), 2 out of memory, 3 error in the script, 4 DOS error, 5 bad
+  parameter data, and 0 if there was none. It returned 0 always. A
+  trapped (abort) doesn't show its message, (exit) inside (trap) now ends
+  the installation, and a nested (trap) no longer ends trap mode for the
+  rest of the outer one. As in the CBM Installer, all errors are trapped
+  whatever the flags.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
