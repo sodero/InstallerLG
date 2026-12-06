@@ -1,4 +1,4 @@
-(+) ; "","Line 1: syntax error, unexpected ')' ')'",""
+(+) ; "","Line 1: Too few arguments '+' 0",""
 (+ 1) ; "","1",""
 (+ 1 (safe)) ; "","Line 1: syntax error, unexpected SAFE 'safe'",""
 (+ 1 1) ; "","2",""

@@ -19,7 +19,7 @@
 (user 0) (set @user-startup "_st_") (startup "app" (prompt "p") (help "h") (command "Pomperi\\npossa\\n")) ; "cp ../test/data.startup.i1 _st_","1","cmp _st_ ../test/data.startup.o19 && rm -f _st_"
 (user 0) (set @user-startup "_st_") (startup "app" (prompt "p") (help "h") (command "Pomperi\\n" "possa\\n")) ; "cp ../test/data.startup.i1 _st_","1","cmp _st_ ../test/data.startup.o19 && rm -f _st_"
 (user 0) (set @user-startup "_st_") (startup "app" (prompt "p") (help "h") (command "Pomperi\\n") (command "possa\\n")) ; "cp ../test/data.startup.i1 _st_","1","cmp _st_ ../test/data.startup.o19 && rm -f _st_"
-(startup) ; "","Line 1: syntax error, unexpected ')' ')'",""
+(startup) ; "","Line 1: Too few arguments 'startup' 0",""
 (startup (safe)) ; "","Line 1: Missing option 'command' 0",""
 (startup "app" safe) ; "","Line 1: syntax error, unexpected SAFE 'safe'",""
 (startup "app" (safe)) ; "","Line 1: Missing option 'command' 0",""

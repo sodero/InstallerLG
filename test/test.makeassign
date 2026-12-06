@@ -1,5 +1,5 @@
-(makeassign) ; "","Line 1: syntax error, unexpected ')' ')'",""
-(makeassign "_ma_" "ram:" 1) ; "","Line 1: syntax error, unexpected INT, expecting '(' or ')' '1'",""
+(makeassign) ; "","Line 1: Too few arguments 'makeassign' 0",""
+(makeassign "_ma_" "ram:" 1) ; "","Line 1: Too many arguments 'makeassign' 0",""
 (makeassign "_ma_" "ram:" (safe) (quiet)) ; "","Line 1: syntax error, unexpected '(', expecting ')' '('",""
 (makeassign "_ma_" (safe) (quiet)) ; "","Line 1: syntax error, unexpected '(', expecting ')' '('",""
 (makeassign "_ma_" (safe) err) ; "","Line 1: syntax error, unexpected SYM, expecting ')' 'err'",""

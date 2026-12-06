@@ -2,5 +2,5 @@
 (if (not (database "os" "Unknown OS")) (run "unsetenv _ge_")) (getenv "_ge_") ; "","",""
 (if (not (database "os" "Unknown OS")) (run "unsetenv _ge_")) (= "" (getenv "_ge_")) ; "","1",""
 (if (not (database "os" "Unknown OS")) (run "unsetenv _ge_")) (= 0 (getenv "_ge_")) ; "","0",""
-(getenv "EDITOR" (safe)) ; "","Line 1: syntax error, unexpected '(', expecting ')' '('",""
-(getenv) ; "","Line 1: syntax error, unexpected ')' ')'",""
+(getenv "EDITOR" (safe)) ; "","Line 1: syntax error, unexpected SAFE 'safe'",""
+(getenv) ; "","Line 1: Too few arguments 'getenv' 0",""

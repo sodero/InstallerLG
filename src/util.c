@@ -1412,8 +1412,11 @@ static bool h_callable(entry_p top, const char *name)
         }
     }
 
+    // (diskimage) is a statement of the Commodore Installer 43.3 that
+    // InstallerLG doesn't have.
     return !name || *name == '@' || !strcasecmp(name, "true") ||
-           !strcasecmp(name, "false") || native_exists(top, n_symbolset);
+           !strcasecmp(name, "false") || !strcasecmp(name, "diskimage") ||
+           native_exists(top, n_symbolset);
 }
 
 //------------------------------------------------------------------------------

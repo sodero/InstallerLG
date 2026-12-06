@@ -1,6 +1,6 @@
-(database) ; "","Line 1: syntax error, unexpected ')' ')'",""
+(database) ; "","Line 1: Too few arguments 'database' 0",""
 (database (safe)) ; "","Line 1: syntax error, unexpected SAFE 'safe'",""
-(database "cpu" "68000" err) ; "","Line 1: syntax error, unexpected SYM, expecting ')' 'err'",""
+(database "cpu" "68000" err) ; "","Line 1: Too many arguments 'database' 0",""
 (database "cpu" (safe)) ; "","Line 1: syntax error, unexpected SAFE 'safe'",""
 (database "cpu") ; "","Unknown CPU",""
 (database "Cpu") ; "","Unknown CPU",""

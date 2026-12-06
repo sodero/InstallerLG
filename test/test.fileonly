@@ -14,5 +14,5 @@
 (set @strict 0) (= "" (fileonly "dh0:")) ; "","1",""
 (set @strict 0) (= 0 (fileonly "dh0:")) ; "","0",""
 (fileonly "") ; "","Line 1: Not a file '' 0",""
-(fileonly) ; "","Line 1: syntax error, unexpected ')' ')'",""
-(fileonly "file" err) ; "","Line 1: syntax error, unexpected SYM, expecting ')' 'err'",""
+(fileonly) ; "","Line 1: Too few arguments 'fileonly' 0",""
+(fileonly "file" err) ; "","Line 1: Too many arguments 'fileonly' 0",""
