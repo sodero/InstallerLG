@@ -294,6 +294,15 @@ Russian translation.
   point went through mathieeesingbas.library. It no longer reads past
   its color table or draws above the window, and the backdrop window
   has the size of the screen.
+- (copylib) decides like the CBM installer: it copies only a newer
+  version. An unknown version counts as 0, like a file that is not
+  there, so an equal version, or a file without a version where none
+  is installed, is neither copied nor asked about. A file without a
+  version string gets its version from the ID string of its RomTag,
+  in the first hunk of AmigaOS 3 files, as in the CBM installer, and
+  in ELF files on AmigaOS 4, AROS and MorphOS. Libraries are no longer
+  opened for it, which gave the version of the library in memory, not
+  that of the file.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

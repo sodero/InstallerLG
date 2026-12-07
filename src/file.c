@@ -2014,37 +2014,6 @@ entry_p n_copyfiles(entry_p contxt)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_copylib_unknown_none
-// Description: Prompt and copy without overwriting anything. Source version is
-//              unknown. Options must be validated before calling this function.
-//              Used by h_copylib_none.
-//
-// Prompt example:
-//
-// Version to install: Unknown version
-// There is no currently installed version
-//
-// Input:       entry_p contxt:     The execution context.
-//              const char *src:    Source file.
-//              const char *dst:    Destination file.
-// Return:      inp_t:              G_TRUE / G_FALSE / G_ABORT / G_ERR.
-//------------------------------------------------------------------------------
-static inp_t h_copylib_unknown_none(entry_p contxt, const char *src,
-    const char *dst)
-{
-    if(!h_confirm(contxt, "", "%s\n\n%s: %s\n%s\n\n%s: %s",
-       str(opt(contxt, OPT_PROMPT)), tr(S_VINS), tr(S_VUNK), tr(S_NINS),
-       tr(S_DDRW), str(opt(contxt, OPT_DEST))))
-    {
-        // No confirmation.
-        return G_FALSE;
-    }
-
-    // User confirmed. Go ahead and copy file.
-    return h_copyfile(contxt, src, dst, false, true);
-}
-
-//------------------------------------------------------------------------------
 // Name:        h_copylib_known_none
 // Description: Prompt and copy without overwriting anything. Source version is
 //              known. Options must be validated before calling this function.
@@ -2082,9 +2051,9 @@ static inp_t h_copylib_known_none(entry_p contxt, const char *src,
 
 //------------------------------------------------------------------------------
 // Name:        h_copylib_none
-// Description: Prompt and copy without overwriting anything. Source version
-//              can be either known or unknown. Options must be validated before
-//              calling this function.
+// Description: Prompt and copy without overwriting anything, if the source
+//              version is known. Options must be validated before calling this
+//              function.
 //
 // Input:       entry_p contxt:     The execution context.
 //              const char *src:    Source file.
@@ -2093,54 +2062,24 @@ static inp_t h_copylib_known_none(entry_p contxt, const char *src,
 //------------------------------------------------------------------------------
 static inp_t h_copylib_none(entry_p contxt, const char *src, const char *dst)
 {
+    // Get source file version.
+    int32_t ver = h_getversion_file(src);
+
+    if(ver == LG_NOVER || !ver)
+    {
+        // Like the CBM installer, count an unknown version as 0, the version
+        // of a file that isn't there. Nothing to do, and nothing to ask.
+        return G_FALSE;
+    }
+
     if(!opt(contxt, OPT_CONFIRM))
     {
         // No confirmation needed.
         return h_copyfile(contxt, src, dst, false, true);
     }
 
-    // Get source file version.
-    int32_t ver = h_getversion_file(src);
-
-    if(ver == LG_NOVER)
-    {
-        // Unknown source version.
-        return h_copylib_unknown_none(contxt, src, dst);
-    }
-
     // Source version is known.
     return h_copylib_known_none(contxt, src, dst, ver);
-}
-
-//------------------------------------------------------------------------------
-// Name:        h_copylib_unknown_unknown
-// Description: Prompt and copy with file overwrite. Both destination and
-//              source version are unknown. Options must be validated before
-//              calling this function.
-//
-// Prompt example:
-//
-// Version to install: Unknown version
-// Version currently installed: Unknown version
-//
-// Input:       entry_p contxt:     The execution context.
-//              const char *src:    Source file.
-//              const char *dst:    Destination file.
-// Return:      inp_t:              G_TRUE / G_FALSE / G_ABORT / G_ERR.
-//------------------------------------------------------------------------------
-static inp_t h_copylib_unknown_unknown(entry_p contxt, const char *src,
-    const char *dst)
-{
-    if(!h_confirm(contxt, "", "%s\n\n%s: %s\n%s: %s\n\n%s: %s",
-       str(opt(contxt, OPT_PROMPT)), tr(S_VINS), tr(S_VUNK), tr(S_VCUR),
-       tr(S_VUNK), tr(S_DDRW), str(opt(contxt, OPT_DEST))))
-    {
-        // No confirmation.
-        return G_FALSE;
-    }
-
-    // User confirmed. Go ahead and copy file.
-    return h_copyfile(contxt, src, dst, false, true);
 }
 
 //------------------------------------------------------------------------------
@@ -2267,18 +2206,20 @@ static inp_t h_copylib_file(entry_p contxt, const char *src,
     const char *dst)
 {
     // Get version of source and destination file.
-    int32_t old = h_getversion_file(dst), new = h_getversion_file(src);
+    int32_t old = h_getversion_file(dst), new = h_getversion_file(src),
+    // Like the CBM installer, count unknown versions as 0.
+            onm = old == LG_NOVER ? 0 : old, nnm = new == LG_NOVER ? 0 : new;
+
+    if(nnm == onm)
+    {
+        // Same version, or both unknown. Nothing to do, and nothing to ask.
+        return G_FALSE;
+    }
 
     if(!opt(contxt, OPT_CONFIRM))
     {
-        // No confirmation. Copy file unless it's older than the destination.
-        return new >= old ? h_copyfile(contxt, src, dst, false, true) : G_FALSE;
-    }
-
-    if(new == old && new == LG_NOVER)
-    {
-        // Both source and destination versions are unknown.
-        return h_copylib_unknown_unknown(contxt, src, dst);
+        // No confirmation. Copy file if it's newer than the destination.
+        return nnm > onm ? h_copyfile(contxt, src, dst, false, true) : G_FALSE;
     }
 
     if(new == LG_NOVER)

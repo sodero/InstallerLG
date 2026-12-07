@@ -14,6 +14,7 @@
 #include "gui.h"
 #include "probe.h"
 #include "util.h"
+#include <ctype.h>
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
@@ -1021,38 +1022,16 @@ static int32_t h_getversion_lib(const char *name)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_getversion_file
-// Description: Helper for n_getversion. Get file version.
-// Input:       char *name: Filename.
-// Return:      int32_t:    File version.
+// Name:        h_getversion_key
+// Description: Helper for h_getversion_file. Get file version from its version
+//              string, '$VER: name version.revision'.
+// Input:       FILE *file: Open file.
+// Return:      int32_t:    File version or LG_NOVER.
 //------------------------------------------------------------------------------
-int32_t h_getversion_file(const char *name)
+static int32_t h_getversion_key(FILE *file)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
-    struct Process *pro = (struct Process *) FindTask(NULL);
-    // Save the current window ptr.
-    APTR win = pro->pr_WindowPtr;
-
-    // Disable auto request.
-    pro->pr_WindowPtr = (APTR) -1L;
-#endif
-
-    // Attempt to open file.
-    FILE *file = DBG_FOPEN(h_fopen(end(), name, "r", false));
-
-#if defined(AMIGA) && !defined(LG_TEST)
-    // Restore auto request.
-    pro->pr_WindowPtr = win;
-#endif
-
     // Invalid version.
     int32_t ver = LG_NOVER;
-
-    if(!file)
-    {
-        // Failure.
-        return ver;
-    }
 
     // Version key string.
     const int key[] = {'$','V','E','R',':',' ', 0};
@@ -1091,12 +1070,691 @@ int32_t h_getversion_file(const char *name)
         }
     }
 
+    // Valid version or LG_NOVER.
+    return ver;
+}
+
+// Hunk file reader, used by h_getversion_hunk.
+struct hunk_t
+{
+    const unsigned char *dat;   // File contents.
+    size_t len;                 // File size.
+    size_t pos;                 // Read position.
+    bool err;                   // Read past the end or invalid hunk.
+};
+
+//------------------------------------------------------------------------------
+// Name:        h_hunk_get
+// Description: Helper for h_getversion_hunk. Read a big endian word or long.
+// Input:       struct hunk_t *hnk: Hunk file reader.
+//              size_t num:         Size, 2 or 4.
+// Return:      uint32_t:           Value or 0 on read past the end.
+//------------------------------------------------------------------------------
+static uint32_t h_hunk_get(struct hunk_t *hnk, size_t num)
+{
+    uint32_t val = 0;
+
+    // Fail on read past the end.
+    if(hnk->err || num > hnk->len - hnk->pos)
+    {
+        hnk->err = true;
+        return 0;
+    }
+
+    // Big endian word or long.
+    while(num--)
+    {
+        val = (val << 8) | hnk->dat[hnk->pos++];
+    }
+
+    return val;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_hunk_skip
+// Description: Helper for h_getversion_hunk. Skip longs.
+// Input:       struct hunk_t *hnk: Hunk file reader.
+//              uint32_t num:       Number of longs.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_hunk_skip(struct hunk_t *hnk, uint32_t num)
+{
+    // Fail on skip past the end.
+    if(hnk->err || num > (hnk->len - hnk->pos) / 4)
+    {
+        hnk->err = true;
+        return;
+    }
+
+    hnk->pos += (size_t) num * 4;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_hunk_walk
+// Description: Helper for h_getversion_hunk. Read the blocks of one hunk, up to
+//              and including its HUNK_END. Get the position and size of its
+//              contents and, if asked, the hunk that a 32 bit relocation at a
+//              given offset refers to.
+// Input:       struct hunk_t *hnk: Hunk file reader, at the start of the hunk.
+//              size_t *pos:        Position of the contents.
+//              size_t *siz:        Size of the contents.
+//              uint32_t off:       Offset of the relocation to look for.
+//              uint32_t *tgt:      Hunk the relocation refers to, UINT32_MAX
+//                                  if there is none at 'off'.
+// Return:      bool:               'true' on success, 'false' on error.
+//------------------------------------------------------------------------------
+static bool h_hunk_walk(struct hunk_t *hnk, size_t *pos, size_t *siz,
+                        uint32_t off, uint32_t *tgt)
+{
+    *pos = *siz = 0;
+    *tgt = UINT32_MAX;
+
+    while(!hnk->err)
+    {
+        // Block type without memory flags.
+        uint32_t typ = h_hunk_get(hnk, 4) & 0x3fffffff, num, hnk_n;
+
+        switch(typ)
+        {
+            // HUNK_NAME, HUNK_DEBUG.
+            case 0x3e8:
+            case 0x3f1:
+                h_hunk_skip(hnk, h_hunk_get(hnk, 4));
+                break;
+
+            // HUNK_CODE, HUNK_DATA.
+            case 0x3e9:
+            case 0x3ea:
+                num = h_hunk_get(hnk, 4) & 0x3fffffff;
+                *pos = hnk->pos;
+                h_hunk_skip(hnk, num);
+                *siz = hnk->err ? 0 : (size_t) num * 4;
+                break;
+
+            // HUNK_BSS, no contents.
+            case 0x3eb:
+                (void) h_hunk_get(hnk, 4);
+                break;
+
+            // HUNK_RELOC32: count, hunk and offsets as longs.
+            case 0x3ec:
+                for(num = h_hunk_get(hnk, 4); num && !hnk->err;
+                    num = h_hunk_get(hnk, 4))
+                {
+                    for(hnk_n = h_hunk_get(hnk, 4); num-- && !hnk->err;)
+                    {
+                        *tgt = h_hunk_get(hnk, 4) == off ? hnk_n : *tgt;
+                    }
+                }
+                break;
+
+            // HUNK_DREL32 (as LoadSeg reads it), HUNK_RELOC32SHORT: count,
+            // hunk and offsets as words, padded to a long.
+            case 0x3f7:
+            case 0x3fc:
+                for(num = h_hunk_get(hnk, 2); num && !hnk->err;
+                    num = h_hunk_get(hnk, 2))
+                {
+                    for(hnk_n = h_hunk_get(hnk, 2); num-- && !hnk->err;)
+                    {
+                        *tgt = h_hunk_get(hnk, 2) == off ? hnk_n : *tgt;
+                    }
+                }
+                (void) ((hnk->pos & 2) ? h_hunk_get(hnk, 2) : 0);
+                break;
+
+            // HUNK_SYMBOL: name length, name and value.
+            case 0x3f0:
+                for(num = h_hunk_get(hnk, 4); num && !hnk->err;
+                    num = h_hunk_get(hnk, 4))
+                {
+                    h_hunk_skip(hnk, num);
+                    h_hunk_skip(hnk, 1);
+                }
+                break;
+
+            // HUNK_END.
+            case 0x3f2:
+                return true;
+
+            // Anything else is not supported.
+            default:
+                hnk->err = true;
+        }
+    }
+
+    return false;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_getversion_ids
+// Description: Helper for h_getversion_hunk and h_getversion_elf. Get the
+//              version from a RomTag ID string, as the CBM installer does it:
+//              from the end, skipping text in parentheses, find the last
+//              'version.revision'.
+// Input:       const char *ids:    ID string.
+//              size_t max:         Size of the buffer it is in.
+// Return:      int32_t:            Version or LG_NOVER.
+//------------------------------------------------------------------------------
+static int32_t h_getversion_ids(const char *ids, size_t max)
+{
+    const char *end = memchr(ids, '\0', max);
+
+    // The string must end inside the buffer.
+    if(!end)
+    {
+        return LG_NOVER;
+    }
+
+    // Look from the end, the first character is never looked at.
+    for(size_t ndx = (size_t) (end - ids); ndx-- > 1;)
+    {
+        if(ids[ndx] == ')')
+        {
+            // Skip to '(' and the character before it.
+            while(ndx > 0 && ids[ndx] != '(')
+            {
+                ndx--;
+            }
+
+            if(ndx < 2)
+            {
+                break;
+            }
+
+            ndx--;
+        }
+        else if(ids[ndx] == '.' && isdigit((unsigned char) ids[ndx + 1]) &&
+                isdigit((unsigned char) ids[ndx - 1]))
+        {
+            // Beginning of the version.
+            size_t maj = ndx - 1;
+
+            while(maj > 0 && isdigit((unsigned char) ids[maj - 1]))
+            {
+                maj--;
+            }
+
+            uint32_t ver = (uint32_t) strtoul(ids + maj, NULL, 10),
+                     rev = (uint32_t) strtoul(ids + ndx + 1, NULL, 10);
+
+            return (int32_t) (((ver & 0xffff) << 16) | (rev & 0xffff));
+        }
+    }
+
+    // No version.
+    return LG_NOVER;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_getversion_hunk
+// Description: Helper for h_getversion_seg. Get the version of a hunk file
+//              (AmigaOS 3) from the ID string of the RomTag (struct Resident)
+//              in its first hunk, as the CBM installer does it for files
+//              without a version string.
+// Input:       const unsigned char *dat:   File contents.
+//              size_t len:                 File size.
+// Return:      int32_t:                    Version or LG_NOVER.
+//------------------------------------------------------------------------------
+static int32_t h_getversion_hunk(const unsigned char *dat, size_t len)
+{
+    struct hunk_t hnk = { dat, len, 0, false };
+
+    // Executables begin with a HUNK_HEADER.
+    if(h_hunk_get(&hnk, 4) != 0x3f3)
+    {
+        return LG_NOVER;
+    }
+
+    // Skip resident library names.
+    for(uint32_t num = h_hunk_get(&hnk, 4); num && !hnk.err;
+        num = h_hunk_get(&hnk, 4))
+    {
+        h_hunk_skip(&hnk, num);
+    }
+
+    // Table size, first and last hunk.
+    (void) h_hunk_get(&hnk, 4);
+    uint32_t fst = h_hunk_get(&hnk, 4), lst = h_hunk_get(&hnk, 4);
+
+    if(hnk.err || lst < fst)
+    {
+        return LG_NOVER;
+    }
+
+    // Skip the hunk sizes. Both memory flags set means an extra long.
+    for(uint32_t ndx = fst; !hnk.err; ndx++)
+    {
+        if((h_hunk_get(&hnk, 4) >> 30) == 3)
+        {
+            (void) h_hunk_get(&hnk, 4);
+        }
+
+        if(ndx == lst)
+        {
+            break;
+        }
+    }
+
+    // The hunks begin here.
+    size_t top = hnk.pos, pos, siz, rel_p, rel_s;
+    uint32_t tgt;
+
+    // Get the contents of the first hunk.
+    if(!h_hunk_walk(&hnk, &pos, &siz, UINT32_MAX, &tgt))
+    {
+        return LG_NOVER;
+    }
+
+    // Find the first RomTag, a struct Resident that points to itself.
+    for(uint32_t off = 0; (size_t) off + 26 <= siz; off += 2)
+    {
+        const unsigned char *rtp = dat + pos + off;
+
+        // rt_MatchWord and rt_MatchTag.
+        if(rtp[0] != 0x4a || rtp[1] != 0xfc || (((uint32_t) rtp[2] << 24) |
+           ((uint32_t) rtp[3] << 16) | ((uint32_t) rtp[4] << 8) | rtp[5]) != off)
+        {
+            continue;
+        }
+
+        // rt_MatchTag must be relocated to the first hunk.
+        hnk.pos = top;
+
+        if(!h_hunk_walk(&hnk, &rel_p, &rel_s, off + 2, &tgt) || tgt != fst)
+        {
+            continue;
+        }
+
+        // rt_IdString, an offset in the hunk it is relocated to.
+        uint32_t ids = ((uint32_t) rtp[18] << 24) | ((uint32_t) rtp[19] << 16) |
+                       ((uint32_t) rtp[20] << 8) | rtp[21];
+
+        hnk.pos = top;
+
+        if(!h_hunk_walk(&hnk, &rel_p, &rel_s, off + 18, &tgt) || tgt < fst ||
+           tgt > lst)
+        {
+            // No ID string. The CBM installer then initialises the library
+            // base from rt_Init, which is not done here.
+            return LG_NOVER;
+        }
+
+        // Find the hunk of the ID string.
+        hnk.pos = top;
+
+        for(uint32_t ndx = fst, non; ndx <= tgt; ndx++)
+        {
+            if(!h_hunk_walk(&hnk, &rel_p, &rel_s, UINT32_MAX, &non))
+            {
+                return LG_NOVER;
+            }
+        }
+
+        // The ID string must be inside the hunk.
+        return ids < rel_s ? h_getversion_ids((const char *) dat + rel_p + ids,
+               rel_s - ids) : LG_NOVER;
+    }
+
+    // No RomTag.
+    return LG_NOVER;
+}
+
+// ELF file reader, used by h_getversion_elf.
+struct elf_t
+{
+    const unsigned char *dat;   // File contents.
+    size_t len;                 // File size.
+    bool big;                   // Big endian.
+    bool wide;                  // 64 bit.
+    bool rel;                   // Relocatable object (ET_REL).
+    uint64_t shoff;             // Section header table.
+    uint64_t shentsize;         // Section header size.
+    uint64_t shnum;             // Number of sections.
+    bool err;                   // Read past the end or invalid file.
+};
+
+// Section header fields used by h_getversion_elf.
+enum { ELF_TYPE, ELF_FLAGS, ELF_ADDR, ELF_OFFSET, ELF_SIZE, ELF_LINK, ELF_INFO };
+
+//------------------------------------------------------------------------------
+// Name:        h_elf_get
+// Description: Helper for h_getversion_elf. Read a number in the byte order of
+//              the file.
+// Input:       struct elf_t *elf:  ELF file reader.
+//              uint64_t pos:       File position.
+//              size_t num:         Size, 1 - 8.
+// Return:      uint64_t:           Value or 0 on read past the end.
+//------------------------------------------------------------------------------
+static uint64_t h_elf_get(struct elf_t *elf, uint64_t pos, size_t num)
+{
+    uint64_t val = 0;
+
+    // Fail on read past the end.
+    if(elf->err || pos > elf->len || num > elf->len - pos)
+    {
+        elf->err = true;
+        return 0;
+    }
+
+    // Big or little endian.
+    for(size_t ndx = 0; ndx < num; ndx++)
+    {
+        val = (val << 8) | elf->dat[pos + (elf->big ? ndx : num - 1 - ndx)];
+    }
+
+    return val;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_elf_shdr
+// Description: Helper for h_getversion_elf. Read a section header field.
+// Input:       struct elf_t *elf:  ELF file reader.
+//              uint64_t sec:       Section index.
+//              int fld:            ELF_TYPE, ELF_FLAGS, ... ELF_INFO.
+// Return:      uint64_t:           Value or 0 on error.
+//------------------------------------------------------------------------------
+static uint64_t h_elf_shdr(struct elf_t *elf, uint64_t sec, int fld)
+{
+    // Field offsets and sizes in 32 and 64 bit files.
+    static const unsigned char off[2][7] = {{ 4, 8, 12, 16, 20, 24, 28 },
+                                            { 4, 8, 16, 24, 32, 40, 44 }},
+                               siz[2][7] = {{ 4, 4, 4, 4, 4, 4, 4 },
+                                            { 4, 8, 8, 8, 8, 4, 4 }};
+
+    // Fail on invalid section index.
+    if(sec >= elf->shnum)
+    {
+        elf->err = true;
+        return 0;
+    }
+
+    return h_elf_get(elf, elf->shoff + sec * elf->shentsize +
+                     off[elf->wide][fld], siz[elf->wide][fld]);
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_elf_ptr
+// Description: Helper for h_getversion_elf. Find out where a pointer in a
+//              section points to. In executables the pointer is an address, in
+//              relocatable objects it is given by its relocation.
+// Input:       struct elf_t *elf:  ELF file reader.
+//              uint64_t sec:       Section of the pointer.
+//              uint64_t off:       Offset of the pointer in the section.
+//              uint64_t *tsc:      Section it points to.
+//              uint64_t *tof:      Offset in that section.
+// Return:      bool:               'true' if found, 'false' otherwise.
+//------------------------------------------------------------------------------
+static bool h_elf_ptr(struct elf_t *elf, uint64_t sec, uint64_t off,
+                      uint64_t *tsc, uint64_t *tof)
+{
+    size_t psz = elf->wide ? 8 : 4;
+    uint64_t siz = h_elf_shdr(elf, sec, ELF_SIZE);
+
+    // The pointer must be inside the section.
+    if(siz < psz || off > siz - psz)
+    {
+        return false;
+    }
+
+    // An address in executables, the addend of SHT_REL relocations.
+    uint64_t val = h_elf_get(elf, h_elf_shdr(elf, sec, ELF_OFFSET) + off, psz);
+
+    if(!elf->rel)
+    {
+        // Find the loaded section (SHF_ALLOC, not SHT_NOBITS) it is in.
+        for(uint64_t ndx = 1; ndx < elf->shnum && !elf->err; ndx++)
+        {
+            uint64_t adr = h_elf_shdr(elf, ndx, ELF_ADDR);
+
+            if((h_elf_shdr(elf, ndx, ELF_FLAGS) & 2) &&
+               h_elf_shdr(elf, ndx, ELF_TYPE) != 8 && val >= adr &&
+               val - adr < h_elf_shdr(elf, ndx, ELF_SIZE))
+            {
+                *tsc = ndx;
+                *tof = val - adr;
+                return !elf->err;
+            }
+        }
+
+        return false;
+    }
+
+    // Find the relocation of the pointer in SHT_RELA or SHT_REL sections.
+    for(uint64_t rsc = 1; rsc < elf->shnum && !elf->err; rsc++)
+    {
+        uint64_t typ = h_elf_shdr(elf, rsc, ELF_TYPE),
+                 rof = h_elf_shdr(elf, rsc, ELF_OFFSET),
+                 rsz = h_elf_shdr(elf, rsc, ELF_SIZE);
+        size_t esz = 2 * psz + (typ == 4 ? psz : 0);
+
+        // Relocations of this section, inside the file.
+        if((typ != 4 && typ != 9) || h_elf_shdr(elf, rsc, ELF_INFO) != sec ||
+           rof > elf->len || rsz > elf->len - rof)
+        {
+            continue;
+        }
+
+        for(uint64_t pos = rof; rof + rsz - pos >= esz && !elf->err;
+            pos += esz)
+        {
+            // Look for r_offset.
+            if(h_elf_get(elf, pos, psz) != off)
+            {
+                continue;
+            }
+
+            // Symbol from r_info, addend from r_addend or the section.
+            uint64_t inf = h_elf_get(elf, pos + psz, psz),
+                     add = typ == 4 ? h_elf_get(elf, pos + 2 * psz, psz) : val,
+                     idx = elf->wide ? inf >> 32 : inf >> 8,
+                     lnk = h_elf_shdr(elf, rsc, ELF_LINK);
+            size_t ssz = elf->wide ? 24 : 16;
+
+            // The symbol must be in the symbol table.
+            if(idx >= h_elf_shdr(elf, lnk, ELF_SIZE) / ssz)
+            {
+                return false;
+            }
+
+            // st_shndx and st_value.
+            uint64_t sym = h_elf_shdr(elf, lnk, ELF_OFFSET) + idx * ssz,
+                     shn = h_elf_get(elf, sym + (elf->wide ? 6 : 14), 2),
+                     sva = h_elf_get(elf, sym + (elf->wide ? 8 : 4), psz);
+
+            // Defined in a section, not undefined, absolute or common.
+            if(elf->err || !shn || shn >= 0xff00 || shn >= elf->shnum)
+            {
+                return false;
+            }
+
+            *tsc = shn;
+            *tof = elf->wide ? sva + add : (sva + add) & 0xffffffff;
+            return true;
+        }
+    }
+
+    // No relocation.
+    return false;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_getversion_elf
+// Description: Helper for h_getversion_seg. Get the version of an ELF file
+//              (AmigaOS 4, AROS, MorphOS) from the ID string of the first
+//              RomTag in its loaded sections, as for hunk files. The CBM
+//              installer, AmigaOS 3 only, knows hunk files only.
+// Input:       const unsigned char *dat:   File contents.
+//              size_t len:                 File size.
+// Return:      int32_t:                    Version or LG_NOVER.
+//------------------------------------------------------------------------------
+static int32_t h_getversion_elf(const unsigned char *dat, size_t len)
+{
+    struct elf_t elf = { dat, len, false, false, false, 0, 0, 0, false };
+
+    // ELF, 32 or 64 bit, little or big endian.
+    if(len < 64 || memcmp(dat, "\177ELF", 4) || (dat[4] != 1 && dat[4] != 2) ||
+       (dat[5] != 1 && dat[5] != 2))
+    {
+        return LG_NOVER;
+    }
+
+    elf.wide = dat[4] == 2;
+    elf.big = dat[5] == 2;
+
+    // Relocatable object (ET_REL) or executable.
+    elf.rel = h_elf_get(&elf, 16, 2) == 1;
+
+    // Section header table, which must be inside the file.
+    elf.shoff = h_elf_get(&elf, elf.wide ? 40 : 32, elf.wide ? 8 : 4);
+    elf.shentsize = h_elf_get(&elf, elf.wide ? 58 : 46, 2);
+    elf.shnum = h_elf_get(&elf, elf.wide ? 60 : 48, 2);
+
+    if(elf.err || elf.shentsize < (elf.wide ? 64U : 40U) || elf.shoff > len ||
+       elf.shnum * elf.shentsize > len - elf.shoff)
+    {
+        return LG_NOVER;
+    }
+
+    size_t psz = elf.wide ? 8 : 4;
+
+    // Look in loaded sections with contents (SHF_ALLOC, SHT_PROGBITS).
+    for(uint64_t sec = 1; sec < elf.shnum && !elf.err; sec++)
+    {
+        uint64_t pos = h_elf_shdr(&elf, sec, ELF_OFFSET),
+                 siz = h_elf_shdr(&elf, sec, ELF_SIZE);
+
+        if(!(h_elf_shdr(&elf, sec, ELF_FLAGS) & 2) ||
+           h_elf_shdr(&elf, sec, ELF_TYPE) != 1 || pos > len ||
+           siz > len - pos)
+        {
+            continue;
+        }
+
+        for(uint64_t off = 0; off + 2 <= siz && !elf.err; off += 2)
+        {
+            // rt_MatchWord.
+            if(h_elf_get(&elf, pos + off, 2) != 0x4afc)
+            {
+                continue;
+            }
+
+            // A struct Resident is packed on AmigaOS 4 and MorphOS, as on
+            // AmigaOS 3, and aligned to the pointer size on AROS.
+            for(size_t lay = 0; lay < 2; lay++)
+            {
+                // Offsets of rt_MatchTag, rt_Name and rt_IdString.
+                size_t aln = lay ? psz : 2, mtg = aln,
+                       nam = mtg + 2 * psz + 4 + (aln - (mtg + 2 * psz + 4) %
+                             aln) % aln, ids = nam + psz;
+                uint64_t tsc = 0, tof = 0;
+
+                // rt_MatchTag points to the struct itself.
+                if(!h_elf_ptr(&elf, sec, off + mtg, &tsc, &tof) ||
+                   tsc != sec || tof != off)
+                {
+                    continue;
+                }
+
+                // Where rt_IdString points to, not in SHT_NOBITS.
+                if(!h_elf_ptr(&elf, sec, off + ids, &tsc, &tof) ||
+                   h_elf_shdr(&elf, tsc, ELF_TYPE) == 8)
+                {
+                    return LG_NOVER;
+                }
+
+                uint64_t spo = h_elf_shdr(&elf, tsc, ELF_OFFSET),
+                         ssz = h_elf_shdr(&elf, tsc, ELF_SIZE);
+
+                // The ID string must be inside the section and the file.
+                return !elf.err && spo <= len && ssz <= len - spo &&
+                       tof < ssz ? h_getversion_ids((const char *) dat + spo +
+                       tof, (size_t) (ssz - tof)) : LG_NOVER;
+            }
+        }
+    }
+
+    // No RomTag.
+    return LG_NOVER;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_getversion_seg
+// Description: Helper for h_getversion_file. Read file and get the version
+//              from its RomTag.
+// Input:       FILE *file: Open file.
+// Return:      int32_t:    File version or LG_NOVER.
+//------------------------------------------------------------------------------
+static int32_t h_getversion_seg(FILE *file)
+{
+    // Get file size.
+    long len = fseek(file, 0L, SEEK_END) ? -1L : ftell(file);
+
+    // Skip files too small to have a RomTag and very large ones.
+    if(len < 64L || len > 0x1000000L || fseek(file, 0L, SEEK_SET))
+    {
+        return LG_NOVER;
+    }
+
+    unsigned char *dat = DBG_ALLOC(malloc((size_t) len));
+    int32_t ver = LG_NOVER;
+
+    // Unknown version on OOM.
+    if(dat)
+    {
+        if(fread(dat, 1, (size_t) len, file) == (size_t) len)
+        {
+            // Hunk file (AmigaOS 3) or ELF (AmigaOS 4, AROS, MorphOS).
+            ver = h_getversion_hunk(dat, (size_t) len);
+            ver = ver == LG_NOVER ? h_getversion_elf(dat, (size_t) len) : ver;
+        }
+
+        free(dat);
+    }
+
+    return ver;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_getversion_file
+// Description: Get file version from its version string, '$VER: ...', or, if
+//              it has none, from the ID string of its RomTag, the way the CBM
+//              installer does it. Libraries are not opened.
+// Input:       char *name: Filename.
+// Return:      int32_t:    File version or LG_NOVER.
+//------------------------------------------------------------------------------
+int32_t h_getversion_file(const char *name)
+{
+#if defined(AMIGA) && !defined(LG_TEST)
+    struct Process *pro = (struct Process *) FindTask(NULL);
+    // Save the current window ptr.
+    APTR win = pro->pr_WindowPtr;
+
+    // Disable auto request.
+    pro->pr_WindowPtr = (APTR) -1L;
+#endif
+
+    // Attempt to open file.
+    FILE *file = DBG_FOPEN(h_fopen(end(), name, "r", false));
+
+#if defined(AMIGA) && !defined(LG_TEST)
+    // Restore auto request.
+    pro->pr_WindowPtr = win;
+#endif
+
+    if(!file)
+    {
+        // Failure.
+        return LG_NOVER;
+    }
+
+    // Version string first, then RomTag.
+    int32_t ver = h_getversion_key(file);
+    ver = ver == LG_NOVER ? h_getversion_seg(file) : ver;
+
     // We're done.
     h_fclose(&file);
-
-    // If we have a valid version return that. Otherwise the file might be a
-    // library, try to get the library version and return that instead.
-    return ver == LG_NOVER ? h_getversion_lib(name) : ver;
+    return ver;
 }
 
 //------------------------------------------------------------------------------
@@ -1137,6 +1795,10 @@ entry_p n_getversion(entry_p contxt)
 
         // Get file version.
         ver = h_getversion_file(name);
+
+        // Without a version in the file, the file might be a library, try to
+        // get the library version and use that instead.
+        ver = ver == LG_NOVER ? h_getversion_lib(name) : ver;
 
         // Only attempt to open library / device if file doesn't exist.
         if(h_exists(file) == LG_NONE)
