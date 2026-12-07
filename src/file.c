@@ -593,14 +593,13 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
         {
             const struct dirent *entry = DBG_ADDR(readdir(dir));
 
-            // The type of the first element is known; it's a directory.
+            // The type of the first element is known; it's a directory. The
+            // icon of the directory itself isn't copied, only its contents,
+            // like in the CBM installer: a new destination gets a default
+            // icon (h_makedir_dest) and an existing one keeps its own.
             node->name = DBG_ALLOC(strdup(src));
             node->copy = DBG_ALLOC(strdup(dst));
             node->type = LG_DIR;
-
-            // Create .info node if necessary. No need to check node pointer.
-            // Bounce and PANIC in h_suffix_append.
-            node = infos ? h_suffix_append(node, "info") : node;
 
             // Iterate over all entries in the source directory.
             while(entry)

@@ -276,6 +276,11 @@ Russian translation.
   current directory instead. (makedir) of a volume or assign makes no
   icon, and default drawer icons get no position, as in the CBM
   Installer.
+- (copyfiles) of a drawer with (infos) copies the drawer's contents but
+  not the drawer's own icon, like the CBM Installer. A new destination
+  gets a default drawer icon and an existing one keeps its own;
+  InstallerLG replaced it with the source drawer's icon, e.g. SYS:Prefs
+  with the icon of a package's Source drawer.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
