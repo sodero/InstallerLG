@@ -34,6 +34,7 @@
 # endif
 #include <proto/dos.h>
 #include <proto/exec.h>
+#include <proto/graphics.h>
 #include <proto/icon.h>
 #include <workbench/workbench.h>
 #endif
@@ -197,9 +198,9 @@ static cpu_t h_cpu_id(void)
 //------------------------------------------------------------------------------
 static const char *h_cpu_name(void)
 {
-    const char *cpu[X86_64 + 1] = { "Unknown CPU", "PowerPC", "ARM", "M68000",
-                                    "M68010", "M68020", "M68030", "M68040",
-                                    "M68060", "X86", "X86_64"};
+    const char *cpu[X86_64 + 1] = { "Unknown CPU", "PowerPC", "ARM", "68000",
+                                    "68010", "68020", "68030", "68040",
+                                    "68060", "X86", "X86_64"};
     // Trans ID to string.
     return cpu[h_cpu_id()];
 }
@@ -229,6 +230,80 @@ static char *h_os_name(void)
     return "AmigaOS";
 #else
     return "Unknown OS";
+#endif
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_fpu_name
+// Description: Helper for n_database. Get FPU type.
+// Input:       ---
+// Return:      char *: FPU type.
+//------------------------------------------------------------------------------
+static char *h_fpu_name(void)
+{
+#if defined(__amigaos3__) && !defined(LG_TEST)
+    UWORD flags = SysBase->AttnFlags;
+
+    if(flags & AFF_FPU40)
+    {
+        return "FPU40";
+    }
+
+    if(flags & AFF_68882)
+    {
+        return "68882";
+    }
+
+    if(flags & AFF_68881)
+    {
+        return "68881";
+    }
+
+    return "NOFPU";
+#else
+    return "Unknown";
+#endif
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_vblank
+// Description: Helper for n_database. Get vblank frequency.
+// Input:       ---
+// Return:      int: vblank frequency.
+//------------------------------------------------------------------------------
+static int h_vblank(void)
+{
+#if defined(__amigaos3__) && !defined(LG_TEST)
+    return SysBase->VBlankFrequency;
+#else
+    return 50;
+#endif
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_chiprev
+// Description: Helper for n_database. Get chipset.
+// Input:       ---
+// Return:      char *: FPU type.
+//------------------------------------------------------------------------------
+static char *h_chiprev(void)
+{
+#if defined(__amigaos3__) && !defined(LG_TEST)
+    UBYTE rev = GfxBase->ChipRevBits0;
+
+    if(rev & GFXF_AA_ALICE)
+    {
+        return "AA";
+    }
+
+    if(rev & GFXF_HR_AGNUS)
+    {
+        return "ECS";
+    }
+
+    return "AGNUS";
+#else
+    return "Unknown";
 #endif
 }
 
@@ -302,10 +377,25 @@ entry_p n_database(entry_p contxt)
         // Get free fast + chipmem.
         snprintf(buf_get(B_KEY), buf_len(), "%d", (int) h_totalmem());
     }
+    else if(strcasecmp(feat, "fpu") == 0)
+    {
+        // Get host FPU name.
+        snprintf(buf_get(B_KEY), buf_len(), "%s", h_fpu_name());
+    }
+    else if(strcasecmp(feat, "vblank") == 0)
+    {
+        // Get host vblank frequency.
+        snprintf(buf_get(B_KEY), buf_len(), "%d", (int) h_vblank());
+    }
+    else if(strcasecmp(feat, "chiprev") == 0)
+    {
+        // Get host graphics chip.
+        snprintf(buf_get(B_KEY), buf_len(), "%s", h_chiprev());
+    }
     else
     {
-        // Missing: 'vblank', 'fpu' and 'chiprev'.
-        snprintf(buf_get(B_KEY), buf_len(), "%s", "Unknown");
+        // Invalid key.
+        snprintf(buf_get(B_KEY), buf_len(), "%s", "unknown");
     }
 
     // Are we testing for a specific value?
