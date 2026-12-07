@@ -1427,21 +1427,38 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     // Are we going to copy the icon as well?
     if(opt(contxt, OPT_INFOS))
     {
-        // The source icon.
-        static char icon[PATH_MAX];
-        snprintf(icon, sizeof(icon), "%s.info", src);
+        // The source icon. Not in a static buffer: the recursive call below
+        // builds its own names, and with a shared buffer it went on with
+        // X.info.info and skipped the protection bits and comment of X.info.
+        size_t len = strlen(src) + sizeof(".info");
+        char *icon = DBG_ALLOC(malloc(len));
+
+        if(!icon && PANIC(contxt))
+        {
+            return G_ERR;
+        }
+
+        snprintf(icon, len, "%s.info", src);
 
         // Only if it exists, it's not an error if it's missing.
         if(h_exists(icon) == LG_FILE)
         {
-            static char copy[PATH_MAX];
-
             // The destination icon.
-            snprintf(copy, sizeof(copy), "%s.info", dst);
+            len = strlen(dst) + sizeof(".info");
+            char *copy = DBG_ALLOC(malloc(len));
+
+            if(!copy && PANIC(contxt))
+            {
+                free(icon);
+                return G_ERR;
+            }
+
+            snprintf(copy, len, "%s.info", dst);
 
             // Recur to copy icon. If info.[...].info exist, they will all be
             // copied as well.
             grc = h_copyfile(contxt, icon, copy, bck, sln);
+            free(copy);
 
             // Reset icon position?
             if(grc == G_TRUE && opt(contxt, OPT_NOPOSITION))
@@ -1449,6 +1466,8 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
                 grc = h_copyfile_reset(dst);
             }
         }
+
+        free(icon);
     }
 
     // Preserve file permissions and comment.

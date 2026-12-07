@@ -284,6 +284,8 @@ Russian translation.
 - (copyfiles) with (infos) gives only its destination drawer a default
   icon, like the CBM Installer. Copied subdrawers get the icons the
   source has; InstallerLG gave the ones without an icon a default one.
+- Icons copied with (infos) keep their protection bits and comment, as
+  the files they belong to always did.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
