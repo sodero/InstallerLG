@@ -14,6 +14,7 @@
 #include "gui.h"
 #include "probe.h"
 #include "util.h"
+#include <ctype.h>
 #include <limits.h>
 #include <stdio.h>
 #include <string.h>
@@ -1021,38 +1022,16 @@ static int32_t h_getversion_lib(const char *name)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_getversion_file
-// Description: Helper for n_getversion. Get file version.
-// Input:       char *name: Filename.
-// Return:      int32_t:    File version.
+// Name:        h_getversion_key
+// Description: Helper for h_getversion_file. Get file version from its version
+//              string, '$VER: name version.revision'.
+// Input:       FILE *file: Open file.
+// Return:      int32_t:    File version or LG_NOVER.
 //------------------------------------------------------------------------------
-int32_t h_getversion_file(const char *name)
+static int32_t h_getversion_key(FILE *file)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
-    struct Process *pro = (struct Process *) FindTask(NULL);
-    // Save the current window ptr.
-    APTR win = pro->pr_WindowPtr;
-
-    // Disable auto request.
-    pro->pr_WindowPtr = (APTR) -1L;
-#endif
-
-    // Attempt to open file.
-    FILE *file = DBG_FOPEN(h_fopen(end(), name, "r", false));
-
-#if defined(AMIGA) && !defined(LG_TEST)
-    // Restore auto request.
-    pro->pr_WindowPtr = win;
-#endif
-
     // Invalid version.
     int32_t ver = LG_NOVER;
-
-    if(!file)
-    {
-        // Failure.
-        return ver;
-    }
 
     // Version key string.
     const int key[] = {'$','V','E','R',':',' ', 0};
@@ -1091,12 +1070,410 @@ int32_t h_getversion_file(const char *name)
         }
     }
 
+    // Valid version or LG_NOVER.
+    return ver;
+}
+
+// Hunk file reader, used by h_getversion_tag.
+struct hunk_t
+{
+    const unsigned char *dat;   // File contents.
+    size_t len;                 // File size.
+    size_t pos;                 // Read position.
+    bool err;                   // Read past the end or invalid hunk.
+};
+
+//------------------------------------------------------------------------------
+// Name:        h_hunk_get
+// Description: Helper for h_getversion_tag. Read a big endian word or long.
+// Input:       struct hunk_t *hnk: Hunk file reader.
+//              size_t num:         Size, 2 or 4.
+// Return:      uint32_t:           Value or 0 on read past the end.
+//------------------------------------------------------------------------------
+static uint32_t h_hunk_get(struct hunk_t *hnk, size_t num)
+{
+    uint32_t val = 0;
+
+    // Fail on read past the end.
+    if(hnk->err || num > hnk->len - hnk->pos)
+    {
+        hnk->err = true;
+        return 0;
+    }
+
+    // Big endian word or long.
+    while(num--)
+    {
+        val = (val << 8) | hnk->dat[hnk->pos++];
+    }
+
+    return val;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_hunk_skip
+// Description: Helper for h_getversion_tag. Skip longs.
+// Input:       struct hunk_t *hnk: Hunk file reader.
+//              uint32_t num:       Number of longs.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_hunk_skip(struct hunk_t *hnk, uint32_t num)
+{
+    // Fail on skip past the end.
+    if(hnk->err || num > (hnk->len - hnk->pos) / 4)
+    {
+        hnk->err = true;
+        return;
+    }
+
+    hnk->pos += (size_t) num * 4;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_hunk_walk
+// Description: Helper for h_getversion_tag. Read the blocks of one hunk, up to
+//              and including its HUNK_END. Get the position and size of its
+//              contents and, if asked, the hunk that a 32 bit relocation at a
+//              given offset refers to.
+// Input:       struct hunk_t *hnk: Hunk file reader, at the start of the hunk.
+//              size_t *pos:        Position of the contents.
+//              size_t *siz:        Size of the contents.
+//              uint32_t off:       Offset of the relocation to look for.
+//              uint32_t *tgt:      Hunk the relocation refers to, UINT32_MAX
+//                                  if there is none at 'off'.
+// Return:      bool:               'true' on success, 'false' on error.
+//------------------------------------------------------------------------------
+static bool h_hunk_walk(struct hunk_t *hnk, size_t *pos, size_t *siz,
+                        uint32_t off, uint32_t *tgt)
+{
+    *pos = *siz = 0;
+    *tgt = UINT32_MAX;
+
+    while(!hnk->err)
+    {
+        // Block type without memory flags.
+        uint32_t typ = h_hunk_get(hnk, 4) & 0x3fffffff, num, hnk_n;
+
+        switch(typ)
+        {
+            // HUNK_NAME, HUNK_DEBUG.
+            case 0x3e8:
+            case 0x3f1:
+                h_hunk_skip(hnk, h_hunk_get(hnk, 4));
+                break;
+
+            // HUNK_CODE, HUNK_DATA.
+            case 0x3e9:
+            case 0x3ea:
+                num = h_hunk_get(hnk, 4) & 0x3fffffff;
+                *pos = hnk->pos;
+                h_hunk_skip(hnk, num);
+                *siz = hnk->err ? 0 : (size_t) num * 4;
+                break;
+
+            // HUNK_BSS, no contents.
+            case 0x3eb:
+                (void) h_hunk_get(hnk, 4);
+                break;
+
+            // HUNK_RELOC32: count, hunk and offsets as longs.
+            case 0x3ec:
+                for(num = h_hunk_get(hnk, 4); num && !hnk->err;
+                    num = h_hunk_get(hnk, 4))
+                {
+                    for(hnk_n = h_hunk_get(hnk, 4); num-- && !hnk->err;)
+                    {
+                        *tgt = h_hunk_get(hnk, 4) == off ? hnk_n : *tgt;
+                    }
+                }
+                break;
+
+            // HUNK_DREL32 (as LoadSeg reads it), HUNK_RELOC32SHORT: count,
+            // hunk and offsets as words, padded to a long.
+            case 0x3f7:
+            case 0x3fc:
+                for(num = h_hunk_get(hnk, 2); num && !hnk->err;
+                    num = h_hunk_get(hnk, 2))
+                {
+                    for(hnk_n = h_hunk_get(hnk, 2); num-- && !hnk->err;)
+                    {
+                        *tgt = h_hunk_get(hnk, 2) == off ? hnk_n : *tgt;
+                    }
+                }
+                (void) ((hnk->pos & 2) ? h_hunk_get(hnk, 2) : 0);
+                break;
+
+            // HUNK_SYMBOL: name length, name and value.
+            case 0x3f0:
+                for(num = h_hunk_get(hnk, 4); num && !hnk->err;
+                    num = h_hunk_get(hnk, 4))
+                {
+                    h_hunk_skip(hnk, num);
+                    h_hunk_skip(hnk, 1);
+                }
+                break;
+
+            // HUNK_END.
+            case 0x3f2:
+                return true;
+
+            // Anything else is not supported.
+            default:
+                hnk->err = true;
+        }
+    }
+
+    return false;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_getversion_ids
+// Description: Helper for h_getversion_tag. Get the version from a RomTag ID
+//              string, as the CBM installer does it: from the end, skipping
+//              text in parentheses, find the last 'version.revision'.
+// Input:       const char *ids:    ID string.
+//              size_t max:         Size of the buffer it is in.
+// Return:      int32_t:            Version or LG_NOVER.
+//------------------------------------------------------------------------------
+static int32_t h_getversion_ids(const char *ids, size_t max)
+{
+    const char *end = memchr(ids, '\0', max);
+
+    // The string must end inside the buffer.
+    if(!end)
+    {
+        return LG_NOVER;
+    }
+
+    // Look from the end, the first character is never looked at.
+    for(size_t ndx = (size_t) (end - ids); ndx-- > 1;)
+    {
+        if(ids[ndx] == ')')
+        {
+            // Skip to '(' and the character before it.
+            while(ndx > 0 && ids[ndx] != '(')
+            {
+                ndx--;
+            }
+
+            if(ndx < 2)
+            {
+                break;
+            }
+
+            ndx--;
+        }
+        else if(ids[ndx] == '.' && isdigit((unsigned char) ids[ndx + 1]) &&
+                isdigit((unsigned char) ids[ndx - 1]))
+        {
+            // Beginning of the version.
+            size_t maj = ndx - 1;
+
+            while(maj > 0 && isdigit((unsigned char) ids[maj - 1]))
+            {
+                maj--;
+            }
+
+            uint32_t ver = (uint32_t) strtoul(ids + maj, NULL, 10),
+                     rev = (uint32_t) strtoul(ids + ndx + 1, NULL, 10);
+
+            return (int32_t) (((ver & 0xffff) << 16) | (rev & 0xffff));
+        }
+    }
+
+    // No version.
+    return LG_NOVER;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_getversion_tag
+// Description: Helper for h_getversion_file. Get the version of an executable
+//              from the ID string of the RomTag (struct Resident) in its first
+//              hunk, as the CBM installer does it for files without a version
+//              string.
+// Input:       const unsigned char *dat:   File contents.
+//              size_t len:                 File size.
+// Return:      int32_t:                    Version or LG_NOVER.
+//------------------------------------------------------------------------------
+static int32_t h_getversion_tag(const unsigned char *dat, size_t len)
+{
+    struct hunk_t hnk = { dat, len, 0, false };
+
+    // Executables begin with a HUNK_HEADER.
+    if(h_hunk_get(&hnk, 4) != 0x3f3)
+    {
+        return LG_NOVER;
+    }
+
+    // Skip resident library names.
+    for(uint32_t num = h_hunk_get(&hnk, 4); num && !hnk.err;
+        num = h_hunk_get(&hnk, 4))
+    {
+        h_hunk_skip(&hnk, num);
+    }
+
+    // Table size, first and last hunk.
+    (void) h_hunk_get(&hnk, 4);
+    uint32_t fst = h_hunk_get(&hnk, 4), lst = h_hunk_get(&hnk, 4);
+
+    if(hnk.err || lst < fst)
+    {
+        return LG_NOVER;
+    }
+
+    // Skip the hunk sizes. Both memory flags set means an extra long.
+    for(uint32_t ndx = fst; !hnk.err; ndx++)
+    {
+        if((h_hunk_get(&hnk, 4) >> 30) == 3)
+        {
+            (void) h_hunk_get(&hnk, 4);
+        }
+
+        if(ndx == lst)
+        {
+            break;
+        }
+    }
+
+    // The hunks begin here.
+    size_t top = hnk.pos, pos, siz, rel_p, rel_s;
+    uint32_t tgt;
+
+    // Get the contents of the first hunk.
+    if(!h_hunk_walk(&hnk, &pos, &siz, UINT32_MAX, &tgt))
+    {
+        return LG_NOVER;
+    }
+
+    // Find the first RomTag, a struct Resident that points to itself.
+    for(uint32_t off = 0; (size_t) off + 26 <= siz; off += 2)
+    {
+        const unsigned char *rtp = dat + pos + off;
+
+        // rt_MatchWord and rt_MatchTag.
+        if(rtp[0] != 0x4a || rtp[1] != 0xfc || (((uint32_t) rtp[2] << 24) |
+           ((uint32_t) rtp[3] << 16) | ((uint32_t) rtp[4] << 8) | rtp[5]) != off)
+        {
+            continue;
+        }
+
+        // rt_MatchTag must be relocated to the first hunk.
+        hnk.pos = top;
+
+        if(!h_hunk_walk(&hnk, &rel_p, &rel_s, off + 2, &tgt) || tgt != fst)
+        {
+            continue;
+        }
+
+        // rt_IdString, an offset in the hunk it is relocated to.
+        uint32_t ids = ((uint32_t) rtp[18] << 24) | ((uint32_t) rtp[19] << 16) |
+                       ((uint32_t) rtp[20] << 8) | rtp[21];
+
+        hnk.pos = top;
+
+        if(!h_hunk_walk(&hnk, &rel_p, &rel_s, off + 18, &tgt) || tgt < fst ||
+           tgt > lst)
+        {
+            // No ID string. The CBM installer then initialises the library
+            // base from rt_Init, which is not done here.
+            return LG_NOVER;
+        }
+
+        // Find the hunk of the ID string.
+        hnk.pos = top;
+
+        for(uint32_t ndx = fst, non; ndx <= tgt; ndx++)
+        {
+            if(!h_hunk_walk(&hnk, &rel_p, &rel_s, UINT32_MAX, &non))
+            {
+                return LG_NOVER;
+            }
+        }
+
+        // The ID string must be inside the hunk.
+        return ids < rel_s ? h_getversion_ids((const char *) dat + rel_p + ids,
+               rel_s - ids) : LG_NOVER;
+    }
+
+    // No RomTag.
+    return LG_NOVER;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_getversion_seg
+// Description: Helper for h_getversion_file. Read file and get the version
+//              from its RomTag.
+// Input:       FILE *file: Open file.
+// Return:      int32_t:    File version or LG_NOVER.
+//------------------------------------------------------------------------------
+static int32_t h_getversion_seg(FILE *file)
+{
+    // Get file size.
+    long len = fseek(file, 0L, SEEK_END) ? -1L : ftell(file);
+
+    // Skip files too small to have a RomTag and very large ones.
+    if(len < 64L || len > 0x1000000L || fseek(file, 0L, SEEK_SET))
+    {
+        return LG_NOVER;
+    }
+
+    unsigned char *dat = DBG_ALLOC(malloc((size_t) len));
+    int32_t ver = LG_NOVER;
+
+    // Unknown version on OOM.
+    if(dat)
+    {
+        if(fread(dat, 1, (size_t) len, file) == (size_t) len)
+        {
+            ver = h_getversion_tag(dat, (size_t) len);
+        }
+
+        free(dat);
+    }
+
+    return ver;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_getversion_file
+// Description: Get file version from its version string, '$VER: ...', or, if
+//              it has none, from the ID string of the RomTag in the first hunk,
+//              the way the CBM installer does it. Libraries are not opened.
+// Input:       char *name: Filename.
+// Return:      int32_t:    File version or LG_NOVER.
+//------------------------------------------------------------------------------
+int32_t h_getversion_file(const char *name)
+{
+#if defined(AMIGA) && !defined(LG_TEST)
+    struct Process *pro = (struct Process *) FindTask(NULL);
+    // Save the current window ptr.
+    APTR win = pro->pr_WindowPtr;
+
+    // Disable auto request.
+    pro->pr_WindowPtr = (APTR) -1L;
+#endif
+
+    // Attempt to open file.
+    FILE *file = DBG_FOPEN(h_fopen(end(), name, "r", false));
+
+#if defined(AMIGA) && !defined(LG_TEST)
+    // Restore auto request.
+    pro->pr_WindowPtr = win;
+#endif
+
+    if(!file)
+    {
+        // Failure.
+        return LG_NOVER;
+    }
+
+    // Version string first, then RomTag.
+    int32_t ver = h_getversion_key(file);
+    ver = ver == LG_NOVER ? h_getversion_seg(file) : ver;
+
     // We're done.
     h_fclose(&file);
-
-    // If we have a valid version return that. Otherwise the file might be a
-    // library, try to get the library version and return that instead.
-    return ver == LG_NOVER ? h_getversion_lib(name) : ver;
+    return ver;
 }
 
 //------------------------------------------------------------------------------
@@ -1137,6 +1514,10 @@ entry_p n_getversion(entry_p contxt)
 
         // Get file version.
         ver = h_getversion_file(name);
+
+        // Without a version in the file, the file might be a library, try to
+        // get the library version and use that instead.
+        ver = ver == LG_NOVER ? h_getversion_lib(name) : ver;
 
         // Only attempt to open library / device if file doesn't exist.
         if(h_exists(file) == LG_NONE)
