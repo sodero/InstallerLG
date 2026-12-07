@@ -1798,7 +1798,9 @@ entry_p n_copyfiles(entry_p contxt)
         // For all files / dirs in list, copy / create.
         for(; cur && grc == G_TRUE; cur = cur->next)
         {
-            // Copy file / create dir / skip if non existing.
+            // Copy file / create dir / skip if non existing. Only the
+            // destination itself gets a default drawer icon, like in the
+            // CBM installer; subdirectories get the icons they have.
             if(cur->type == LG_FILE)
             {
                 grc = h_copyfile(contxt, cur->name, cur->copy, back != false,
@@ -1806,7 +1808,7 @@ entry_p n_copyfiles(entry_p contxt)
             }
             else if(cur->type == LG_DIR && !(cur == tree ?
                     h_makedir_dest(contxt, cur->copy) :
-                    h_makedir(contxt, cur->copy)))
+                    h_makedir_path(cur->copy)))
             {
                 ERR(ERR_WRITE_DIR, dst);
                 grc = G_FALSE;

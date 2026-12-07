@@ -281,6 +281,9 @@ Russian translation.
   gets a default drawer icon and an existing one keeps its own;
   InstallerLG replaced it with the source drawer's icon, e.g. SYS:Prefs
   with the icon of a package's Source drawer.
+- (copyfiles) with (infos) gives only its destination drawer a default
+  icon, like the CBM Installer. Copied subdrawers get the icons the
+  source has; InstallerLG gave the ones without an icon a default one.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
