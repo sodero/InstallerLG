@@ -1539,18 +1539,13 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
         if(pn != -1)
         {
             // Get 8-bit RGB start and stop values.
-            int r1 = msg->ColorStart >> 16,
+            int r1 = (msg->ColorStart >> 16) & 0xff,
                 g1 = (msg->ColorStart >> 8) & 0xff,
-                b1 = msg->ColorStart & 0xff, r2 = msg->ColorEnd >> 16,
+                b1 = msg->ColorStart & 0xff, r2 = (msg->ColorEnd >> 16) & 0xff,
                 g2 = (msg->ColorEnd >> 8) & 0xff, b2 = msg->ColorEnd & 0xff,
 
                 // Minimum chunk = 1 << ct pixels, to save time when drawing.
                 ct = 2, s = my->Win->Height >> ct;
-
-            // RGB deltas per chunk.
-            float rd = (r2 - r1) / ((float) s - 1),
-                  gd = (g2 - g1) / ((float) s - 1),
-                  bd = (b2 - b1) / ((float) s - 1);
 
             // Backdrop big enough?
             if(s)
@@ -1565,21 +1560,16 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     return G_ERR;
                 }
 
-                // Color index.
-                int i = 0;
+                // Compute gradient, first to last color, in integers: on m68k
+                // floats are computed by mathieeesingbas.library, and the
+                // effect shouldn't depend on it.
+                int m = s > 1 ? s - 1 : 1;
 
-                // Initial RGB values.
-                float r = r1, g = g1, b = b1;
-
-                // Compute gradient.
-                while(i < s * 3)
+                for(int n = 0; n < s; n++)
                 {
-                    cv[i++] = ((ULONG) r) << 24;
-                    cv[i++] = ((ULONG) g) << 24;
-                    cv[i++] = ((ULONG) b) << 24;
-                    r += rd;
-                    g += gd;
-                    b += bd;
+                    cv[n * 3] = ((ULONG) (r1 + (r2 - r1) * n / m)) << 24;
+                    cv[n * 3 + 1] = ((ULONG) (g1 + (g2 - g1) * n / m)) << 24;
+                    cv[n * 3 + 2] = ((ULONG) (b1 + (b2 - b1) * n / m)) << 24;
                 }
 
                 // Set backdrop pen.
@@ -1592,25 +1582,21 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     // Start from the bottom, one delta at a time.
                     int d = 1 << ct, v = my->Win->Height;
 
-                    // For all colors in gradient, draw rectangle with delta
-                    // height.
-                    while(i >= 0)
+                    // For all colors in gradient, last to first, draw a
+                    // rectangle with delta height. The first one reaches to
+                    // the top, covering what's left of the window.
+                    for(int n = s - 1; n >= 0; n--)
                     {
-                        // Go backwards in vector.
-                        i -= 3;
-
                         // Use the same pen again and again.
-                        SetRGB32(&my->Scr->ViewPort, pn, cv[i], cv[i + 1],
-                                 cv[i + 2]);
+                        SetRGB32(&my->Scr->ViewPort, pn, cv[n * 3],
+                                 cv[n * 3 + 1], cv[n * 3 + 2]);
 
-                        // From bottom to top.
+                        // Draw rectangle, from bottom to top.
+                        RectFill(my->Win->RPort, 0, n ? v - d : 0,
+                                 my->Win->Width - 1, v - 1);
                         v -= d;
-
-                        // Draw rectangle.
-                        RectFill(my->Win->RPort, 0, v, my->Win->Width, v + d);
                     }
                 }
-
                 // Free color vector.
                 free(cv);
             }
@@ -2618,7 +2604,8 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         if(scr)
         {
             win = OpenWindowTags(NULL, WA_CustomScreen, scr, WA_Borderless,
-                TRUE, WA_Backdrop, TRUE, TAG_END);
+                TRUE, WA_Backdrop, TRUE, WA_Left, 0, WA_Top, 0, WA_Width,
+                scr->Width, WA_Height, scr->Height, TAG_END);
         }
 
         if(!scr || !win)

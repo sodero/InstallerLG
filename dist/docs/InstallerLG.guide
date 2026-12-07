@@ -269,6 +269,10 @@ Russian translation.
   them. With @strict set they are errors when executed, "Empty clause
   not allowed" and "Invalid parameter for statement". SYNTAX warns
   about them.
+- (effect) computes its gradient in integers; on AmigaOS 3 the floating
+  point went through mathieeesingbas.library. It no longer reads past
+  its color table or draws above the window, and the backdrop window
+  has the size of the screen.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
