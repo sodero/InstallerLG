@@ -573,7 +573,7 @@ static int32_t h_filetree_type(entry_p contxt, const char *srt,
         type = h_exists(src);
     }
     // Use pattern matching if we have any wildcards.
-    else if(w > 0 && MatchPatternNoCase(buf_get(B_KEY), src))
+    else if(w > 0 && MatchPatternNoCase(buf_get(B_KEY), (STRPTR) src))
     {
         // Get type of match.
         type = h_exists(src);
