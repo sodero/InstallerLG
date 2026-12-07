@@ -474,7 +474,8 @@ static pnode_p h_choices(entry_p contxt, entry_p choices, entry_p fonts,
 
         // Create .info and .font nodes if necessary. No need to check node
         // pointer. Bounce and PANIC in h_suffix_append.
-        node = infos ? h_suffix_append(node, "info") : node;
+        // The icon of a file is copied with it by h_copyfile().
+        node = infos && type == LG_DIR ? h_suffix_append(node, "info") : node;
         node = fonts ? h_suffix_append(node, "font") : node;
 
         // Traverse (old, if info or font) directory if applicable.
@@ -483,7 +484,7 @@ static pnode_p h_choices(entry_p contxt, entry_p choices, entry_p fonts,
             // Get tree of subdirectory. Don't promote (choices).
             node->next = h_filetree
             (
-                contxt, src, name, copy, NULL, NULL, NULL, NULL, NULL
+                contxt, src, name, copy, NULL, NULL, NULL, NULL, infos
             );
 
             // Fast forward to the end of the list.
@@ -525,6 +526,129 @@ static void h_dclose(DIR **dir)
         (void) closedir(*dir);
         *dir = NULL;
     }
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_filetree_type
+// Description: Helper for h_filetree. The type of a directory entry, or
+//              LG_NONE if it doesn't match the pattern.
+// Input:       entry_p contxt:     The execution context.
+//              const char *srt:    Source root.
+//              entry_p pattern:    * File / dir pattern.
+//              const char *src:    The directory entry.
+// Return:      int32_t:            LG_NONE, LG_FILE, LG_DIR or -1 if out of
+//                                  memory.
+//------------------------------------------------------------------------------
+static int32_t h_filetree_type(entry_p contxt, const char *srt,
+                               entry_p pattern, const char *src)
+{
+    // File or directory?
+    if(!pattern)
+    {
+        return h_exists(src);
+    }
+
+    // Create full pattern temp buffer.
+    char *pat = DBG_ALLOC(h_tackon(contxt, srt, str(pattern)));
+
+    if(!pat)
+    {
+        // Out of memory.
+        return -1;
+    }
+
+    int32_t type = LG_NONE;
+
+    #if defined(AMIGA) && !defined(LG_TEST)
+    // The CBM implementation restricts pattern length to 64.
+    // MatchPattern() can use a lot of stack if patterns are
+    // long. To preserve stack, keep the static pattern size
+    // but increase it to whatever buf_len() is.
+    LONG w = ParsePatternNoCase(pat, buf_get(B_KEY), buf_len());
+
+    // Use string comparison if we don't have any wildcards.
+    if(w == 0 && strcasecmp(pat, src) == 0)
+    {
+        // Get type of match.
+        type = h_exists(src);
+    }
+    // Use pattern matching if we have any wildcards.
+    else if(w > 0 && MatchPatternNoCase(buf_get(B_KEY), src))
+    {
+        // Get type of match.
+        type = h_exists(src);
+    }
+    else
+    {
+        // Not a match.
+        type = LG_NONE;
+    }
+    #else
+    // Get rid of warning and increase test coverage.
+    snprintf(buf_get(B_KEY), buf_len(), "%s:%s", srt, src);
+    type = h_exists(src);
+    #endif
+
+
+    // Unlock buffer and release full pattern temp.
+    buf_put(B_KEY);
+    free(pat);
+
+    return type;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_filetree_skip
+// Description: Helper for h_filetree. Whether to leave a directory entry out:
+//              a file named .info, which the CBM installer doesn't copy, and,
+//              with (infos), the icon of an entry that is copied. That icon
+//              goes with its entry, like in the CBM installer: h_copyfile()
+//              copies the icon of a file and h_filetree() adds the icon of a
+//              directory after it. Otherwise it would be copied twice, the
+//              second time undoing (noposition).
+// Input:       entry_p contxt:     The execution context.
+//              const char *srt:    Source root.
+//              const char *src:    The directory entry.
+//              const char *nam:    Its name.
+//              entry_p files:      * Files only.
+//              entry_p pattern:    * File / dir pattern.
+//              entry_p infos:      * Include icons.
+// Return:      bool:               'true' if the entry is left out.
+//------------------------------------------------------------------------------
+static bool h_filetree_skip(entry_p contxt, const char *srt, const char *src,
+                            const char *nam, entry_p files, entry_p pattern,
+                            entry_p infos)
+{
+    // Not a name of its own.
+    if(!strcmp(nam, ".info"))
+    {
+        return true;
+    }
+
+    size_t len = strlen(src);
+
+    // Only icons, and only with (infos).
+    if(!infos || len <= 5 || strcasecmp(src + len - 5, ".info"))
+    {
+        return false;
+    }
+
+    // The entry the icon belongs to.
+    char *own = DBG_ALLOC(strdup(src));
+
+    if(!own)
+    {
+        // Out of memory, keep it.
+        return false;
+    }
+
+    own[len - 5] = '\0';
+
+    // Is it copied?
+    int32_t type = h_filetree_type(contxt, srt, pattern, own);
+    free(own);
+
+    return type == LG_FILE || (type == LG_DIR && !files);
 }
 
 //------------------------------------------------------------------------------
@@ -616,57 +740,22 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                     break;
                 }
 
-                if(pattern)
+                // File or directory, if it matches the pattern?
+                type = h_filetree_type(contxt, srt, pattern, n_src);
+
+                if(type < 0)
                 {
-                    // Create full pattern temp buffer.
-                    char *pat = DBG_ALLOC(h_tackon(contxt, srt, str(pattern)));
-
-                    if(!pat)
-                    {
-                        // Out of memory.
-                        free(n_src);
-                        free(n_dst);
-                        break;
-                    }
-
-                    #if defined(AMIGA) && !defined(LG_TEST)
-                    // The CBM implementation restricts pattern length to 64.
-                    // MatchPattern() can use a lot of stack if patterns are
-                    // long. To preserve stack, keep the static pattern size
-                    // but increase it to whatever buf_len() is.
-                    LONG w = ParsePatternNoCase(pat, buf_get(B_KEY), buf_len());
-
-                    // Use string comparison if we don't have any wildcards.
-                    if(w == 0 && strcasecmp(pat, n_src) == 0)
-                    {
-                        // Get type of match.
-                        type = h_exists(n_src);
-                    }
-                    // Use pattern matching if we have any wildcards.
-                    else if(w > 0 && MatchPatternNoCase(buf_get(B_KEY), n_src))
-                    {
-                        // Get type of match.
-                        type = h_exists(n_src);
-                    }
-                    else
-                    {
-                        // Not a match.
-                        type = LG_NONE;
-                    }
-                    #else
-                    // Get rid of warning and increase test coverage.
-                    snprintf(buf_get(B_KEY), buf_len(), "%s:%s", srt, n_src);
-                    type = h_exists(n_src);
-                    #endif
-
-                    // Unlock buffer and release full pattern temp.
-                    buf_put(B_KEY);
-                    free(pat);
+                    // Out of memory.
+                    free(n_src);
+                    free(n_dst);
+                    break;
                 }
-                else
+
+                // Some entries are left out.
+                if(type != LG_NONE && h_filetree_skip(contxt, srt, n_src,
+                   entry->d_name, files, pattern, infos))
                 {
-                    // File or directory?
-                    type = h_exists(n_src);
+                    type = LG_NONE;
                 }
 
                 // Recur if we have a directory.
@@ -686,13 +775,25 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                             // that dir should be copied.
                             node->next = h_filetree(contxt, srt, n_src, n_dst,
                                                     files, fonts, NULL, NULL,
-                                                    NULL);
+                                                    infos);
                             dep--;
 
                             // Fast forward to the end of the list.
                             while(node->next)
                             {
                                 node = node->next;
+                            }
+
+                            // With (infos) the icon of the directory goes
+                            // with it (see h_filetree_skip).
+                            if(infos)
+                            {
+                                struct pnode_t dir = { NULL, n_src, n_dst,
+                                                       LG_DIR };
+
+                                (void) h_suffix_append(&dir, "info");
+                                node->next = dir.next;
+                                node = node->next ? node->next : node;
                             }
                         }
                         else
@@ -1824,6 +1925,24 @@ entry_p n_copyfiles(entry_p contxt)
             {
                 grc = h_copyfile(contxt, cur->name, cur->copy, back != false,
                                  false);
+
+                // Icons copied on their own, such as those of directories,
+                // lose their position with (noposition) too, like in the CBM
+                // installer.
+                size_t len = strlen(cur->copy);
+
+                if(grc == G_TRUE && opt(contxt, OPT_NOPOSITION) && len > 5 &&
+                   !strcasecmp(cur->copy + len - 5, ".info"))
+                {
+                    char *own = DBG_ALLOC(strdup(cur->copy));
+
+                    if(own)
+                    {
+                        own[len - 5] = '\0';
+                        grc = h_copyfile_reset(own);
+                        free(own);
+                    }
+                }
             }
             else if(cur->type == LG_DIR && !(cur == tree ?
                     h_makedir_dest(contxt, cur->copy) :

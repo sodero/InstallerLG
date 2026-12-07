@@ -286,6 +286,10 @@ Russian translation.
   source has; InstallerLG gave the ones without an icon a default one.
 - Icons copied with (infos) keep their protection bits and comment, as
   the files they belong to always did.
+- (copyfiles) with (infos) copies an icon once, with the file or drawer
+  it belongs to, like the CBM Installer. InstallerLG also copied it as a
+  file of its own, which undid (noposition). (noposition) also applies
+  to the icons of drawers, and a file named .info is not copied.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
