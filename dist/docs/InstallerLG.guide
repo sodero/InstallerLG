@@ -290,6 +290,10 @@ Russian translation.
   it belongs to, like the CBM Installer. InstallerLG also copied it as a
   file of its own, which undid (noposition). (noposition) also applies
   to the icons of drawers, and a file named .info is not copied.
+- (effect) computes its gradient in integers; on AmigaOS 3 the floating
+  point went through mathieeesingbas.library. It no longer reads past
+  its color table or draws above the window, and the backdrop window
+  has the size of the screen.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
