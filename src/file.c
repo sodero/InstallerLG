@@ -2282,7 +2282,17 @@ entry_p n_copylib(entry_p contxt)
     const char *src = str(source), *dst = str(dest);
 
     // Does the source file exist?
-    if(h_exists(src) != LG_FILE)
+    int32_t stp = h_exists(src);
+
+    if(stp == LG_NONE)
+    {
+        // A missing source is an error, (optional "nofail") or not, like in
+        // the CBM installer ("Can't open file").
+        ERR(ERR_NO_SUCH_FILE_OR_DIR, src);
+        R_NUM(LG_FALSE);
+    }
+
+    if(stp != LG_FILE)
     {
         // Only fail if we're in 'strict' mode.
         if(get_num(contxt, "@strict"))
