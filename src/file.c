@@ -458,16 +458,10 @@ static pnode_p h_choices(entry_p contxt, entry_p choices, entry_p fonts,
         // Next file.
         chl++;
 
-        // Make sure that the file / dir exists. But only in strict mode,
-        // otherwise just go on, missing files will be skipped during file
-        // copy anyway.
-        if(node->type == LG_NONE && get_num(contxt, "@strict") &&
-          !opt(contxt, OPT_NOFAIL))
-        {
-            // File or directory doesn't exist.
-            ERR(ERR_NO_SUCH_FILE_OR_DIR, node->name);
-            return head;
-        }
+        // A missing file or directory stays in the list. Like the CBM
+        // installer, n_copyfiles copies the ones before it and then stops
+        // with an error, (optional "nofail") or not. Only a missing
+        // (source) is skipped with "nofail" (see h_filetree).
 
         int32_t type = node->type;
         const char *name = node->name, *copy = node->copy;
@@ -1949,6 +1943,14 @@ entry_p n_copyfiles(entry_p contxt)
                     h_makedir_path(cur->copy)))
             {
                 ERR(ERR_WRITE_DIR, dst);
+                grc = G_FALSE;
+            }
+            else if(cur->type == LG_NONE && choices &&
+                    h_exists(cur->name) == LG_NONE)
+            {
+                // A missing (choices) entry. Entries left out by the
+                // directory scan are in the list too, but they exist.
+                ERR(ERR_NO_SUCH_FILE_OR_DIR, cur->name);
                 grc = G_FALSE;
             }
         }
