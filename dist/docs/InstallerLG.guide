@@ -311,6 +311,10 @@ Russian translation.
   as in the CBM installer, (optional "nofail") or not: the entries
   before it are copied and the copy stops there. InstallerLG skipped
   missing entries without a word unless @strict was set.
+- (askdir) and (askfile) keep a default of which nothing exists as it
+  is, as in the CBM installer, and show the volume list if its volume
+  is missing. InstallerLG emptied it, so accepting the requester gave
+  the current directory.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

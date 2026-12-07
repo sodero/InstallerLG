@@ -980,9 +980,11 @@ MUIDSP IGWelcome(Class *cls, Object *obj, struct MUIP_IG_Welcome *msg)
 //------------------------------------------------------------------------------
 // IGDirPart - [PRIVATE] - Return existing dir from random path
 // Input:      IPTR Path: Random path.
-// Return:     IPTR:      Existing dir from path.
+//             BOOL *Vol: Set to TRUE if the volume of the path doesn't exist.
+// Return:     IPTR:      The nearest existing dir of the path, or the path
+//                        itself if no part of it exists.
 //------------------------------------------------------------------------------
-static IPTR IGDirPart(Class *cls, Object *obj, IPTR Path)
+static IPTR IGDirPart(Class *cls, Object *obj, IPTR Path, BOOL *Vol)
 {
     struct FileInfoBlock *fib = (struct FileInfoBlock *)
         AllocDosObject(DOS_FIB, NULL);
@@ -996,7 +998,8 @@ static IPTR IGDirPart(Class *cls, Object *obj, IPTR Path)
     struct IGData *my = INST_DATA(cls, obj);
 
     // Copy path string.
-    strncpy(my->Buf, (const char *) Path, sizeof(my->Buf));
+    strncpy(my->Buf, (const char *) Path, sizeof(my->Buf) - 1);
+    my->Buf[sizeof(my->Buf) - 1] = '\0';
 
     struct Process *p = (struct Process *) FindTask(NULL);
 
@@ -1020,8 +1023,10 @@ static IPTR IGDirPart(Class *cls, Object *obj, IPTR Path)
 
         if(*tail == '\0')
         {
-            // We've reached the end of the road.
+            // We've reached the end of the road, the volume, device or
+            // assign doesn't exist.
             *(my->Buf) = '\0';
+            *Vol = TRUE;
         }
         else
         {
@@ -1037,7 +1042,11 @@ static IPTR IGDirPart(Class *cls, Object *obj, IPTR Path)
 
     // Restore auto request.
     p->pr_WindowPtr = w;
-    return (IPTR) my->Buf;
+
+    // If no part of the path exists, it's kept as it is, like in the CBM
+    // installer. Emptying it would turn a missing volume into the current
+    // directory.
+    return *(my->Buf) ? (IPTR) my->Buf : Path;
 }
 
 //------------------------------------------------------------------------------
@@ -1064,10 +1073,15 @@ MUIDSP IGAskFile(Class *cls, Object *obj, struct MUIP_IG_AskFile *msg)
         return G_ERR;
     }
 
+    // Like the CBM installer, show the volumes if the volume of the default
+    // doesn't exist, (newpath) or not.
+    BOOL vol = FALSE;
+    IPTR dir = IGDirPart(cls, obj, msg->Default, &vol);
+
     if(!msg->NewPath)
     {
-        // Make sure that the default dir exists.
-        msg->Default = IGDirPart(cls, obj, msg->Default);
+        // Without (newpath), use the nearest existing dir of the default.
+        msg->Default = dir;
     }
 
     // Create ASL file requester
@@ -1076,7 +1090,7 @@ MUIDSP IGAskFile(Class *cls, Object *obj, struct MUIP_IG_AskFile *msg)
         MUIC_Popasl,
         MUIA_Popasl_Type, ASL_FileRequest,
         ASLFR_DrawersOnly, msg->Dir,
-        ASLFR_InitialShowVolumes, msg->Disk,
+        ASLFR_InitialShowVolumes, msg->Disk || vol,
         ASLFR_TitleText, msg->Dir ? tr(S_SDIR) : tr(S_SFLE),
         MUIA_Popstring_String, str = (Object *)
             MUI_MakeObject(MUIO_String, NULL, PATH_MAX),
