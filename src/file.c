@@ -788,11 +788,11 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                             // with it (see h_filetree_skip).
                             if(infos)
                             {
-                                struct pnode_t dir = { NULL, n_src, n_dst,
+                                struct pnode_t icn = { NULL, n_src, n_dst,
                                                        LG_DIR };
 
-                                (void) h_suffix_append(&dir, "info");
-                                node->next = dir.next;
+                                (void) h_suffix_append(&icn, "info");
+                                node->next = icn.next;
                                 node = node->next ? node->next : node;
                             }
                         }

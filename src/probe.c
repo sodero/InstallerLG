@@ -1087,22 +1087,22 @@ struct hunk_t
 // Name:        h_hunk_get
 // Description: Helper for h_getversion_hunk. Read a big endian word or long.
 // Input:       struct hunk_t *hnk: Hunk file reader.
-//              size_t num:         Size, 2 or 4.
+//              size_t siz:         Size, 2 or 4.
 // Return:      uint32_t:           Value or 0 on read past the end.
 //------------------------------------------------------------------------------
-static uint32_t h_hunk_get(struct hunk_t *hnk, size_t num)
+static uint32_t h_hunk_get(struct hunk_t *hnk, size_t siz)
 {
     uint32_t val = 0;
 
     // Fail on read past the end.
-    if(hnk->err || num > hnk->len - hnk->pos)
+    if(hnk->err || siz > hnk->len - hnk->pos)
     {
         hnk->err = true;
         return 0;
     }
 
     // Big endian word or long.
-    while(num--)
+    while(siz--)
     {
         val = (val << 8) | hnk->dat[hnk->pos++];
     }
@@ -1114,19 +1114,19 @@ static uint32_t h_hunk_get(struct hunk_t *hnk, size_t num)
 // Name:        h_hunk_skip
 // Description: Helper for h_getversion_hunk. Skip longs.
 // Input:       struct hunk_t *hnk: Hunk file reader.
-//              uint32_t num:       Number of longs.
+//              uint32_t cnt:       Number of longs.
 // Return:      -
 //------------------------------------------------------------------------------
-static void h_hunk_skip(struct hunk_t *hnk, uint32_t num)
+static void h_hunk_skip(struct hunk_t *hnk, uint32_t cnt)
 {
     // Fail on skip past the end.
-    if(hnk->err || num > (hnk->len - hnk->pos) / 4)
+    if(hnk->err || cnt > (hnk->len - hnk->pos) / 4)
     {
         hnk->err = true;
         return;
     }
 
-    hnk->pos += (size_t) num * 4;
+    hnk->pos += (size_t) cnt * 4;
 }
 
 //------------------------------------------------------------------------------
@@ -1152,7 +1152,7 @@ static bool h_hunk_walk(struct hunk_t *hnk, size_t *pos, size_t *siz,
     while(!hnk->err)
     {
         // Block type without memory flags.
-        uint32_t typ = h_hunk_get(hnk, 4) & 0x3fffffff, num, hnk_n;
+        uint32_t typ = h_hunk_get(hnk, 4) & 0x3fffffff, cnt, hnk_n;
 
         switch(typ)
         {
@@ -1165,10 +1165,10 @@ static bool h_hunk_walk(struct hunk_t *hnk, size_t *pos, size_t *siz,
             // HUNK_CODE, HUNK_DATA.
             case 0x3e9:
             case 0x3ea:
-                num = h_hunk_get(hnk, 4) & 0x3fffffff;
+                cnt = h_hunk_get(hnk, 4) & 0x3fffffff;
                 *pos = hnk->pos;
-                h_hunk_skip(hnk, num);
-                *siz = hnk->err ? 0 : (size_t) num * 4;
+                h_hunk_skip(hnk, cnt);
+                *siz = hnk->err ? 0 : (size_t) cnt * 4;
                 break;
 
             // HUNK_BSS, no contents.
@@ -1178,10 +1178,10 @@ static bool h_hunk_walk(struct hunk_t *hnk, size_t *pos, size_t *siz,
 
             // HUNK_RELOC32: count, hunk and offsets as longs.
             case 0x3ec:
-                for(num = h_hunk_get(hnk, 4); num && !hnk->err;
-                    num = h_hunk_get(hnk, 4))
+                for(cnt = h_hunk_get(hnk, 4); cnt && !hnk->err;
+                    cnt = h_hunk_get(hnk, 4))
                 {
-                    for(hnk_n = h_hunk_get(hnk, 4); num-- && !hnk->err;)
+                    for(hnk_n = h_hunk_get(hnk, 4); cnt-- && !hnk->err;)
                     {
                         *tgt = h_hunk_get(hnk, 4) == off ? hnk_n : *tgt;
                     }
@@ -1192,10 +1192,10 @@ static bool h_hunk_walk(struct hunk_t *hnk, size_t *pos, size_t *siz,
             // hunk and offsets as words, padded to a long.
             case 0x3f7:
             case 0x3fc:
-                for(num = h_hunk_get(hnk, 2); num && !hnk->err;
-                    num = h_hunk_get(hnk, 2))
+                for(cnt = h_hunk_get(hnk, 2); cnt && !hnk->err;
+                    cnt = h_hunk_get(hnk, 2))
                 {
-                    for(hnk_n = h_hunk_get(hnk, 2); num-- && !hnk->err;)
+                    for(hnk_n = h_hunk_get(hnk, 2); cnt-- && !hnk->err;)
                     {
                         *tgt = h_hunk_get(hnk, 2) == off ? hnk_n : *tgt;
                     }
@@ -1205,10 +1205,10 @@ static bool h_hunk_walk(struct hunk_t *hnk, size_t *pos, size_t *siz,
 
             // HUNK_SYMBOL: name length, name and value.
             case 0x3f0:
-                for(num = h_hunk_get(hnk, 4); num && !hnk->err;
-                    num = h_hunk_get(hnk, 4))
+                for(cnt = h_hunk_get(hnk, 4); cnt && !hnk->err;
+                    cnt = h_hunk_get(hnk, 4))
                 {
-                    h_hunk_skip(hnk, num);
+                    h_hunk_skip(hnk, cnt);
                     h_hunk_skip(hnk, 1);
                 }
                 break;
@@ -1238,16 +1238,16 @@ static bool h_hunk_walk(struct hunk_t *hnk, size_t *pos, size_t *siz,
 //------------------------------------------------------------------------------
 static int32_t h_getversion_ids(const char *ids, size_t max)
 {
-    const char *end = memchr(ids, '\0', max);
+    const char *nul = memchr(ids, '\0', max);
 
     // The string must end inside the buffer.
-    if(!end)
+    if(!nul)
     {
         return LG_NOVER;
     }
 
     // Look from the end, the first character is never looked at.
-    for(size_t ndx = (size_t) (end - ids); ndx-- > 1;)
+    for(size_t ndx = (size_t) (nul - ids); ndx-- > 1;)
     {
         if(ids[ndx] == ')')
         {
@@ -1307,10 +1307,10 @@ static int32_t h_getversion_hunk(const unsigned char *dat, size_t len)
     }
 
     // Skip resident library names.
-    for(uint32_t num = h_hunk_get(&hnk, 4); num && !hnk.err;
-        num = h_hunk_get(&hnk, 4))
+    for(uint32_t cnt = h_hunk_get(&hnk, 4); cnt && !hnk.err;
+        cnt = h_hunk_get(&hnk, 4))
     {
-        h_hunk_skip(&hnk, num);
+        h_hunk_skip(&hnk, cnt);
     }
 
     // Table size, first and last hunk.
@@ -1423,24 +1423,24 @@ enum { ELF_TYPE, ELF_FLAGS, ELF_ADDR, ELF_OFFSET, ELF_SIZE, ELF_LINK, ELF_INFO }
 //              the file.
 // Input:       struct elf_t *elf:  ELF file reader.
 //              uint64_t pos:       File position.
-//              size_t num:         Size, 1 - 8.
+//              size_t siz:         Size, 1 - 8.
 // Return:      uint64_t:           Value or 0 on read past the end.
 //------------------------------------------------------------------------------
-static uint64_t h_elf_get(struct elf_t *elf, uint64_t pos, size_t num)
+static uint64_t h_elf_get(struct elf_t *elf, uint64_t pos, size_t siz)
 {
     uint64_t val = 0;
 
     // Fail on read past the end.
-    if(elf->err || pos > elf->len || num > elf->len - pos)
+    if(elf->err || pos > elf->len || siz > elf->len - pos)
     {
         elf->err = true;
         return 0;
     }
 
     // Big or little endian.
-    for(size_t ndx = 0; ndx < num; ndx++)
+    for(size_t ndx = 0; ndx < siz; ndx++)
     {
-        val = (val << 8) | elf->dat[pos + (elf->big ? ndx : num - 1 - ndx)];
+        val = (val << 8) | elf->dat[pos + (elf->big ? ndx : siz - 1 - ndx)];
     }
 
     return val;

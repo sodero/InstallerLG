@@ -1090,26 +1090,26 @@ static entry_p h_dynopt(entry_p entry)
 //              (dest d)). The Commodore Installer runs them in order and drops
 //              their values. Conditional statements that pick options become
 //              conditional options instead.
-// Input:       entry_p native: The command.
+// Input:       entry_p cmd:    The command.
 //              size_t skip:    Number of arguments that aren't options.
 // Return:      entry_p:        The command, or a CONTXT holding the statements
 //                              followed by the command.
 //------------------------------------------------------------------------------
-entry_p lift(entry_p native, size_t skip)
+entry_p lift(entry_p cmd, size_t skip)
 {
-    if(!native || !native->children)
+    if(!cmd || !cmd->children)
     {
-        return native;
+        return cmd;
     }
 
     entry_p block = NULL;
 
-    for(size_t i = skip; exists(native->children[i]);)
+    for(size_t i = skip; exists(cmd->children[i]);)
     {
-        entry_p cur = native->children[i];
+        entry_p cur = cmd->children[i];
 
         // Only options and what we don't own stay.
-        if(cur->type == OPTION || cur->parent != native)
+        if(cur->type == OPTION || cur->parent != cmd)
         {
             i++;
             continue;
@@ -1119,16 +1119,16 @@ entry_p lift(entry_p native, size_t skip)
 
         if(dyn->type == OPTION)
         {
-            native->children[i++] = dyn;
-            dyn->parent = native;
+            cmd->children[i++] = dyn;
+            dyn->parent = cmd;
             continue;
         }
 
         // Detach and close the gap.
-        for(size_t j = i; exists(native->children[j]); j++)
+        for(size_t j = i; exists(cmd->children[j]); j++)
         {
-            native->children[j] = exists(native->children[j + 1]) ?
-                                  native->children[j + 1] : NULL;
+            cmd->children[j] = exists(cmd->children[j + 1]) ?
+                               cmd->children[j + 1] : NULL;
         }
 
         if(!block)
@@ -1146,7 +1146,7 @@ entry_p lift(entry_p native, size_t skip)
         push(block, cur);
     }
 
-    return block ? push(block, native) : native;
+    return block ? push(block, cmd) : cmd;
 }
 
 //------------------------------------------------------------------------------
