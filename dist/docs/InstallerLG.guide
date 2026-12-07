@@ -303,6 +303,14 @@ Russian translation.
   in ELF files on AmigaOS 4, AROS and MorphOS. Libraries are no longer
   opened for it, which gave the version of the library in memory, not
   that of the file.
+- (copylib) with a source that does not exist is an error, as in the
+  CBM installer, (optional "nofail") or not. InstallerLG skipped it
+  without a word unless @strict was set, and the script went on as if
+  the file had been installed.
+- (copyfiles) with a (choices) entry that does not exist is an error,
+  as in the CBM installer, (optional "nofail") or not: the entries
+  before it are copied and the copy stops there. InstallerLG skipped
+  missing entries without a word unless @strict was set.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
