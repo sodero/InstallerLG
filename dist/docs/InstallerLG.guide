@@ -269,6 +269,13 @@ Russian translation.
   them. With @strict set they are errors when executed, "Empty clause
   not allowed" and "Invalid parameter for statement". SYNTAX warns
   about them.
+- (copyfiles) with (infos) names the icon of its destination drawer like
+  the CBM Installer, the destination as given with .info appended:
+  (dest "C:") gets C:.info and (dest "SYS:Prefs/") SYS:Prefs/.info.
+  InstallerLG wrote the icon of a volume or assign as .info in the
+  current directory instead. (makedir) of a volume or assign makes no
+  icon, and default drawer icons get no position, as in the CBM
+  Installer.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

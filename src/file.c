@@ -1482,7 +1482,11 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
 
 //------------------------------------------------------------------------------
 // Name:        h_makedir_create_icon
-// Description: Create directory icon.
+// Description: Give a directory the default drawer icon, unless it already has
+//              one. Like the CBM installer, the icon is the name as it is with
+//              '.info' appended: "C:" gets C:.info and "SYS:Prefs/" gets
+//              SYS:Prefs/.info. The empty string gets no icon (it would end up
+//              as .info in the current directory).
 // Input:       entry_p contxt:     The execution context.
 //              const char *dst:    The directory.
 // Return:      bool:               On success 'true', else 'false'.
@@ -1492,40 +1496,54 @@ static bool h_makedir_create_icon(entry_p contxt, const char *dst)
     // Validate input.
     LG_ASSERT(dst, false);
 
-    // Don't overwrite existing icons.
-    if(h_exists(h_suffix(dst, "info")) == LG_FILE)
+    // No name, no icon.
+    if(!*dst)
     {
         return true;
     }
 
-    #if defined(AMIGA) && !defined(LG_TEST)
-    (void) contxt;
-    // Get the default drawer icon from the OS.
-    struct DiskObject *obj = (struct DiskObject *) GetDefDiskObject(WBDRAWER);
-    #else
-    FILE *obj = DBG_FOPEN(h_fopen(contxt, h_suffix(dst, "info"), "w", true));
-    #endif
+    // Name of the icon file.
+    size_t len = strlen(dst) + sizeof(".info");
+    char *icn = DBG_ALLOC(malloc(len));
 
-    // Bail out if we can't open the default icon.
-    if(!obj)
+    if(!icn && PANIC(contxt))
     {
         return false;
     }
 
-    // Save default icon if we have one.
-    #if defined(AMIGA) && !defined(LG_TEST)
-    // Create new .info.
-    bool done = PutDiskObject(h_suffix(dst, ""), obj);
-    #else
-    bool done = fputs("icon", obj) != EOF;
-    #endif
+    snprintf(icn, len, "%s.info", dst);
 
-    #if defined(AMIGA) && !defined(LG_TEST)
-    // Free def. icon.
-    FreeDiskObject(obj);
-    #else
-    h_fclose(&obj);
-    #endif
+    // Don't overwrite existing icons.
+    bool done = h_exists(icn) == LG_FILE;
+
+    if(!done)
+    {
+        #if defined(AMIGA) && !defined(LG_TEST)
+        // Get the default drawer icon from the OS.
+        struct DiskObject *obj = (struct DiskObject *)
+                                 GetDefDiskObject(WBDRAWER);
+        if(obj)
+        {
+            // No position, like the CBM installer.
+            obj->do_CurrentX = NO_ICON_POSITION;
+            obj->do_CurrentY = NO_ICON_POSITION;
+
+            // Create new .info.
+            done = PutDiskObject((STRPTR) dst, obj);
+            FreeDiskObject(obj);
+        }
+        #else
+        FILE *obj = DBG_FOPEN(h_fopen(contxt, icn, "w", true));
+
+        if(obj)
+        {
+            done = fputs("icon", obj) != EOF;
+            h_fclose(&obj);
+        }
+        #endif
+    }
+
+    free(icn);
 
     // Success or I/O error.
     return done;
@@ -1585,6 +1603,45 @@ static bool h_makedir_path(const char *dst)
 // Return:      bool:               'true' on success, 'false' otherwise.
 //------------------------------------------------------------------------------
 static bool h_makedir(entry_p contxt, const char *dst)
+{
+    // Validate input.
+    LG_ASSERT(dst, false);
+
+    // Make full path if it doesn't exist.
+    if(!h_makedir_path(dst))
+    {
+        return false;
+    }
+
+    // Create icon if (infos) is set. Ignore errors. Like the CBM installer,
+    // a/b/ gets the icon a/b.info and volumes and assigns get none.
+    if(opt(contxt, OPT_INFOS))
+    {
+        char *nam = DBG_ALLOC(strdup(h_suffix(dst, "")));
+
+        if(!nam && PANIC(contxt))
+        {
+            return false;
+        }
+
+        (void) h_makedir_create_icon(contxt, nam);
+        free(nam);
+    }
+
+    return true;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_makedir_dest
+// Description: Create the destination directory of (copyfiles) and, if (infos)
+//              is set, its icon. Like the CBM installer, the icon is the
+//              destination as given with '.info' appended, (dest "C:") gives
+//              C:.info and (dest "SYS:Prefs/") SYS:Prefs/.info.
+// Input:       entry_p contxt:     The execution context.
+//              const char *dst:    The directory.
+// Return:      bool:               'true' on success, 'false' otherwise.
+//------------------------------------------------------------------------------
+static bool h_makedir_dest(entry_p contxt, const char *dst)
 {
     // Validate input.
     LG_ASSERT(dst, false);
@@ -1748,7 +1805,9 @@ entry_p n_copyfiles(entry_p contxt)
                 grc = h_copyfile(contxt, cur->name, cur->copy, back != false,
                                  false);
             }
-            else if(cur->type == LG_DIR && !h_makedir(contxt, cur->copy))
+            else if(cur->type == LG_DIR && !(cur == tree ?
+                    h_makedir_dest(contxt, cur->copy) :
+                    h_makedir(contxt, cur->copy)))
             {
                 ERR(ERR_WRITE_DIR, dst);
                 grc = G_FALSE;
