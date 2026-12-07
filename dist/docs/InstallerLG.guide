@@ -269,6 +269,27 @@ Russian translation.
   them. With @strict set they are errors when executed, "Empty clause
   not allowed" and "Invalid parameter for statement". SYNTAX warns
   about them.
+- (copyfiles) with (infos) names the icon of its destination drawer like
+  the CBM Installer, the destination as given with .info appended:
+  (dest "C:") gets C:.info and (dest "SYS:Prefs/") SYS:Prefs/.info.
+  InstallerLG wrote the icon of a volume or assign as .info in the
+  current directory instead. (makedir) of a volume or assign makes no
+  icon, and default drawer icons get no position, as in the CBM
+  Installer.
+- (copyfiles) of a drawer with (infos) copies the drawer's contents but
+  not the drawer's own icon, like the CBM Installer. A new destination
+  gets a default drawer icon and an existing one keeps its own;
+  InstallerLG replaced it with the source drawer's icon, e.g. SYS:Prefs
+  with the icon of a package's Source drawer.
+- (copyfiles) with (infos) gives only its destination drawer a default
+  icon, like the CBM Installer. Copied subdrawers get the icons the
+  source has; InstallerLG gave the ones without an icon a default one.
+- Icons copied with (infos) keep their protection bits and comment, as
+  the files they belong to always did.
+- (copyfiles) with (infos) copies an icon once, with the file or drawer
+  it belongs to, like the CBM Installer. InstallerLG also copied it as a
+  file of its own, which undid (noposition). (noposition) also applies
+  to the icons of drawers, and a file named .info is not copied.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

@@ -474,7 +474,8 @@ static pnode_p h_choices(entry_p contxt, entry_p choices, entry_p fonts,
 
         // Create .info and .font nodes if necessary. No need to check node
         // pointer. Bounce and PANIC in h_suffix_append.
-        node = infos ? h_suffix_append(node, "info") : node;
+        // The icon of a file is copied with it by h_copyfile().
+        node = infos && type == LG_DIR ? h_suffix_append(node, "info") : node;
         node = fonts ? h_suffix_append(node, "font") : node;
 
         // Traverse (old, if info or font) directory if applicable.
@@ -483,7 +484,7 @@ static pnode_p h_choices(entry_p contxt, entry_p choices, entry_p fonts,
             // Get tree of subdirectory. Don't promote (choices).
             node->next = h_filetree
             (
-                contxt, src, name, copy, NULL, NULL, NULL, NULL, NULL
+                contxt, src, name, copy, NULL, NULL, NULL, NULL, infos
             );
 
             // Fast forward to the end of the list.
@@ -525,6 +526,129 @@ static void h_dclose(DIR **dir)
         (void) closedir(*dir);
         *dir = NULL;
     }
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_filetree_type
+// Description: Helper for h_filetree. The type of a directory entry, or
+//              LG_NONE if it doesn't match the pattern.
+// Input:       entry_p contxt:     The execution context.
+//              const char *srt:    Source root.
+//              entry_p pattern:    * File / dir pattern.
+//              const char *src:    The directory entry.
+// Return:      int32_t:            LG_NONE, LG_FILE, LG_DIR or -1 if out of
+//                                  memory.
+//------------------------------------------------------------------------------
+static int32_t h_filetree_type(entry_p contxt, const char *srt,
+                               entry_p pattern, const char *src)
+{
+    // File or directory?
+    if(!pattern)
+    {
+        return h_exists(src);
+    }
+
+    // Create full pattern temp buffer.
+    char *pat = DBG_ALLOC(h_tackon(contxt, srt, str(pattern)));
+
+    if(!pat)
+    {
+        // Out of memory.
+        return -1;
+    }
+
+    int32_t type = LG_NONE;
+
+    #if defined(AMIGA) && !defined(LG_TEST)
+    // The CBM implementation restricts pattern length to 64.
+    // MatchPattern() can use a lot of stack if patterns are
+    // long. To preserve stack, keep the static pattern size
+    // but increase it to whatever buf_len() is.
+    LONG w = ParsePatternNoCase(pat, buf_get(B_KEY), buf_len());
+
+    // Use string comparison if we don't have any wildcards.
+    if(w == 0 && strcasecmp(pat, src) == 0)
+    {
+        // Get type of match.
+        type = h_exists(src);
+    }
+    // Use pattern matching if we have any wildcards.
+    else if(w > 0 && MatchPatternNoCase(buf_get(B_KEY), src))
+    {
+        // Get type of match.
+        type = h_exists(src);
+    }
+    else
+    {
+        // Not a match.
+        type = LG_NONE;
+    }
+    #else
+    // Get rid of warning and increase test coverage.
+    snprintf(buf_get(B_KEY), buf_len(), "%s:%s", srt, src);
+    type = h_exists(src);
+    #endif
+
+
+    // Unlock buffer and release full pattern temp.
+    buf_put(B_KEY);
+    free(pat);
+
+    return type;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_filetree_skip
+// Description: Helper for h_filetree. Whether to leave a directory entry out:
+//              a file named .info, which the CBM installer doesn't copy, and,
+//              with (infos), the icon of an entry that is copied. That icon
+//              goes with its entry, like in the CBM installer: h_copyfile()
+//              copies the icon of a file and h_filetree() adds the icon of a
+//              directory after it. Otherwise it would be copied twice, the
+//              second time undoing (noposition).
+// Input:       entry_p contxt:     The execution context.
+//              const char *srt:    Source root.
+//              const char *src:    The directory entry.
+//              const char *nam:    Its name.
+//              entry_p files:      * Files only.
+//              entry_p pattern:    * File / dir pattern.
+//              entry_p infos:      * Include icons.
+// Return:      bool:               'true' if the entry is left out.
+//------------------------------------------------------------------------------
+static bool h_filetree_skip(entry_p contxt, const char *srt, const char *src,
+                            const char *nam, entry_p files, entry_p pattern,
+                            entry_p infos)
+{
+    // Not a name of its own.
+    if(!strcmp(nam, ".info"))
+    {
+        return true;
+    }
+
+    size_t len = strlen(src);
+
+    // Only icons, and only with (infos).
+    if(!infos || len <= 5 || strcasecmp(src + len - 5, ".info"))
+    {
+        return false;
+    }
+
+    // The entry the icon belongs to.
+    char *own = DBG_ALLOC(strdup(src));
+
+    if(!own)
+    {
+        // Out of memory, keep it.
+        return false;
+    }
+
+    own[len - 5] = '\0';
+
+    // Is it copied?
+    int32_t type = h_filetree_type(contxt, srt, pattern, own);
+    free(own);
+
+    return type == LG_FILE || (type == LG_DIR && !files);
 }
 
 //------------------------------------------------------------------------------
@@ -593,14 +717,13 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
         {
             const struct dirent *entry = DBG_ADDR(readdir(dir));
 
-            // The type of the first element is known; it's a directory.
+            // The type of the first element is known; it's a directory. The
+            // icon of the directory itself isn't copied, only its contents,
+            // like in the CBM installer: a new destination gets a default
+            // icon (h_makedir_dest) and an existing one keeps its own.
             node->name = DBG_ALLOC(strdup(src));
             node->copy = DBG_ALLOC(strdup(dst));
             node->type = LG_DIR;
-
-            // Create .info node if necessary. No need to check node pointer.
-            // Bounce and PANIC in h_suffix_append.
-            node = infos ? h_suffix_append(node, "info") : node;
 
             // Iterate over all entries in the source directory.
             while(entry)
@@ -617,57 +740,22 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                     break;
                 }
 
-                if(pattern)
+                // File or directory, if it matches the pattern?
+                type = h_filetree_type(contxt, srt, pattern, n_src);
+
+                if(type < 0)
                 {
-                    // Create full pattern temp buffer.
-                    char *pat = DBG_ALLOC(h_tackon(contxt, srt, str(pattern)));
-
-                    if(!pat)
-                    {
-                        // Out of memory.
-                        free(n_src);
-                        free(n_dst);
-                        break;
-                    }
-
-                    #if defined(AMIGA) && !defined(LG_TEST)
-                    // The CBM implementation restricts pattern length to 64.
-                    // MatchPattern() can use a lot of stack if patterns are
-                    // long. To preserve stack, keep the static pattern size
-                    // but increase it to whatever buf_len() is.
-                    LONG w = ParsePatternNoCase(pat, buf_get(B_KEY), buf_len());
-
-                    // Use string comparison if we don't have any wildcards.
-                    if(w == 0 && strcasecmp(pat, n_src) == 0)
-                    {
-                        // Get type of match.
-                        type = h_exists(n_src);
-                    }
-                    // Use pattern matching if we have any wildcards.
-                    else if(w > 0 && MatchPatternNoCase(buf_get(B_KEY), n_src))
-                    {
-                        // Get type of match.
-                        type = h_exists(n_src);
-                    }
-                    else
-                    {
-                        // Not a match.
-                        type = LG_NONE;
-                    }
-                    #else
-                    // Get rid of warning and increase test coverage.
-                    snprintf(buf_get(B_KEY), buf_len(), "%s:%s", srt, n_src);
-                    type = h_exists(n_src);
-                    #endif
-
-                    // Unlock buffer and release full pattern temp.
-                    buf_put(B_KEY);
-                    free(pat);
+                    // Out of memory.
+                    free(n_src);
+                    free(n_dst);
+                    break;
                 }
-                else
+
+                // Some entries are left out.
+                if(type != LG_NONE && h_filetree_skip(contxt, srt, n_src,
+                   entry->d_name, files, pattern, infos))
                 {
-                    // File or directory?
-                    type = h_exists(n_src);
+                    type = LG_NONE;
                 }
 
                 // Recur if we have a directory.
@@ -687,13 +775,25 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                             // that dir should be copied.
                             node->next = h_filetree(contxt, srt, n_src, n_dst,
                                                     files, fonts, NULL, NULL,
-                                                    NULL);
+                                                    infos);
                             dep--;
 
                             // Fast forward to the end of the list.
                             while(node->next)
                             {
                                 node = node->next;
+                            }
+
+                            // With (infos) the icon of the directory goes
+                            // with it (see h_filetree_skip).
+                            if(infos)
+                            {
+                                struct pnode_t dir = { NULL, n_src, n_dst,
+                                                       LG_DIR };
+
+                                (void) h_suffix_append(&dir, "info");
+                                node->next = dir.next;
+                                node = node->next ? node->next : node;
                             }
                         }
                         else
@@ -1428,21 +1528,38 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     // Are we going to copy the icon as well?
     if(opt(contxt, OPT_INFOS))
     {
-        // The source icon.
-        static char icon[PATH_MAX];
-        snprintf(icon, sizeof(icon), "%s.info", src);
+        // The source icon. Not in a static buffer: the recursive call below
+        // builds its own names, and with a shared buffer it went on with
+        // X.info.info and skipped the protection bits and comment of X.info.
+        size_t len = strlen(src) + sizeof(".info");
+        char *icon = DBG_ALLOC(malloc(len));
+
+        if(!icon && PANIC(contxt))
+        {
+            return G_ERR;
+        }
+
+        snprintf(icon, len, "%s.info", src);
 
         // Only if it exists, it's not an error if it's missing.
         if(h_exists(icon) == LG_FILE)
         {
-            static char copy[PATH_MAX];
-
             // The destination icon.
-            snprintf(copy, sizeof(copy), "%s.info", dst);
+            len = strlen(dst) + sizeof(".info");
+            char *copy = DBG_ALLOC(malloc(len));
+
+            if(!copy && PANIC(contxt))
+            {
+                free(icon);
+                return G_ERR;
+            }
+
+            snprintf(copy, len, "%s.info", dst);
 
             // Recur to copy icon. If info.[...].info exist, they will all be
             // copied as well.
             grc = h_copyfile(contxt, icon, copy, bck, sln);
+            free(copy);
 
             // Reset icon position?
             if(grc == G_TRUE && opt(contxt, OPT_NOPOSITION))
@@ -1450,6 +1567,8 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
                 grc = h_copyfile_reset(dst);
             }
         }
+
+        free(icon);
     }
 
     // Preserve file permissions and comment.
@@ -1482,7 +1601,11 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
 
 //------------------------------------------------------------------------------
 // Name:        h_makedir_create_icon
-// Description: Create directory icon.
+// Description: Give a directory the default drawer icon, unless it already has
+//              one. Like the CBM installer, the icon is the name as it is with
+//              '.info' appended: "C:" gets C:.info and "SYS:Prefs/" gets
+//              SYS:Prefs/.info. The empty string gets no icon (it would end up
+//              as .info in the current directory).
 // Input:       entry_p contxt:     The execution context.
 //              const char *dst:    The directory.
 // Return:      bool:               On success 'true', else 'false'.
@@ -1492,40 +1615,54 @@ static bool h_makedir_create_icon(entry_p contxt, const char *dst)
     // Validate input.
     LG_ASSERT(dst, false);
 
-    // Don't overwrite existing icons.
-    if(h_exists(h_suffix(dst, "info")) == LG_FILE)
+    // No name, no icon.
+    if(!*dst)
     {
         return true;
     }
 
-    #if defined(AMIGA) && !defined(LG_TEST)
-    (void) contxt;
-    // Get the default drawer icon from the OS.
-    struct DiskObject *obj = (struct DiskObject *) GetDefDiskObject(WBDRAWER);
-    #else
-    FILE *obj = DBG_FOPEN(h_fopen(contxt, h_suffix(dst, "info"), "w", true));
-    #endif
+    // Name of the icon file.
+    size_t len = strlen(dst) + sizeof(".info");
+    char *icn = DBG_ALLOC(malloc(len));
 
-    // Bail out if we can't open the default icon.
-    if(!obj)
+    if(!icn && PANIC(contxt))
     {
         return false;
     }
 
-    // Save default icon if we have one.
-    #if defined(AMIGA) && !defined(LG_TEST)
-    // Create new .info.
-    bool done = PutDiskObject(h_suffix(dst, ""), obj);
-    #else
-    bool done = fputs("icon", obj) != EOF;
-    #endif
+    snprintf(icn, len, "%s.info", dst);
 
-    #if defined(AMIGA) && !defined(LG_TEST)
-    // Free def. icon.
-    FreeDiskObject(obj);
-    #else
-    h_fclose(&obj);
-    #endif
+    // Don't overwrite existing icons.
+    bool done = h_exists(icn) == LG_FILE;
+
+    if(!done)
+    {
+        #if defined(AMIGA) && !defined(LG_TEST)
+        // Get the default drawer icon from the OS.
+        struct DiskObject *obj = (struct DiskObject *)
+                                 GetDefDiskObject(WBDRAWER);
+        if(obj)
+        {
+            // No position, like the CBM installer.
+            obj->do_CurrentX = NO_ICON_POSITION;
+            obj->do_CurrentY = NO_ICON_POSITION;
+
+            // Create new .info.
+            done = PutDiskObject((STRPTR) dst, obj);
+            FreeDiskObject(obj);
+        }
+        #else
+        FILE *obj = DBG_FOPEN(h_fopen(contxt, icn, "w", true));
+
+        if(obj)
+        {
+            done = fputs("icon", obj) != EOF;
+            h_fclose(&obj);
+        }
+        #endif
+    }
+
+    free(icn);
 
     // Success or I/O error.
     return done;
@@ -1585,6 +1722,45 @@ static bool h_makedir_path(const char *dst)
 // Return:      bool:               'true' on success, 'false' otherwise.
 //------------------------------------------------------------------------------
 static bool h_makedir(entry_p contxt, const char *dst)
+{
+    // Validate input.
+    LG_ASSERT(dst, false);
+
+    // Make full path if it doesn't exist.
+    if(!h_makedir_path(dst))
+    {
+        return false;
+    }
+
+    // Create icon if (infos) is set. Ignore errors. Like the CBM installer,
+    // a/b/ gets the icon a/b.info and volumes and assigns get none.
+    if(opt(contxt, OPT_INFOS))
+    {
+        char *nam = DBG_ALLOC(strdup(h_suffix(dst, "")));
+
+        if(!nam && PANIC(contxt))
+        {
+            return false;
+        }
+
+        (void) h_makedir_create_icon(contxt, nam);
+        free(nam);
+    }
+
+    return true;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_makedir_dest
+// Description: Create the destination directory of (copyfiles) and, if (infos)
+//              is set, its icon. Like the CBM installer, the icon is the
+//              destination as given with '.info' appended, (dest "C:") gives
+//              C:.info and (dest "SYS:Prefs/") SYS:Prefs/.info.
+// Input:       entry_p contxt:     The execution context.
+//              const char *dst:    The directory.
+// Return:      bool:               'true' on success, 'false' otherwise.
+//------------------------------------------------------------------------------
+static bool h_makedir_dest(entry_p contxt, const char *dst)
 {
     // Validate input.
     LG_ASSERT(dst, false);
@@ -1742,13 +1918,35 @@ entry_p n_copyfiles(entry_p contxt)
         // For all files / dirs in list, copy / create.
         for(; cur && grc == G_TRUE; cur = cur->next)
         {
-            // Copy file / create dir / skip if non existing.
+            // Copy file / create dir / skip if non existing. Only the
+            // destination itself gets a default drawer icon, like in the
+            // CBM installer; subdirectories get the icons they have.
             if(cur->type == LG_FILE)
             {
                 grc = h_copyfile(contxt, cur->name, cur->copy, back != false,
                                  false);
+
+                // Icons copied on their own, such as those of directories,
+                // lose their position with (noposition) too, like in the CBM
+                // installer.
+                size_t len = strlen(cur->copy);
+
+                if(grc == G_TRUE && opt(contxt, OPT_NOPOSITION) && len > 5 &&
+                   !strcasecmp(cur->copy + len - 5, ".info"))
+                {
+                    char *own = DBG_ALLOC(strdup(cur->copy));
+
+                    if(own)
+                    {
+                        own[len - 5] = '\0';
+                        grc = h_copyfile_reset(own);
+                        free(own);
+                    }
+                }
             }
-            else if(cur->type == LG_DIR && !h_makedir(contxt, cur->copy))
+            else if(cur->type == LG_DIR && !(cur == tree ?
+                    h_makedir_dest(contxt, cur->copy) :
+                    h_makedir_path(cur->copy)))
             {
                 ERR(ERR_WRITE_DIR, dst);
                 grc = G_FALSE;
