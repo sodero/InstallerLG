@@ -273,9 +273,11 @@ Russian translation.
   version. An unknown version counts as 0, like a file that is not
   there, so an equal version, or a file without a version where none
   is installed, is neither copied nor asked about. A file without a
-  version string gets its version from the RomTag ID string in its
-  first hunk; libraries are no longer opened for it, which gave the
-  version of the library in memory, not that of the file.
+  version string gets its version from the ID string of its RomTag,
+  in the first hunk of AmigaOS 3 files, as in the CBM installer, and
+  in ELF files on AmigaOS 4, AROS and MorphOS. Libraries are no longer
+  opened for it, which gave the version of the library in memory, not
+  that of the file.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

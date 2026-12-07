@@ -50,3 +50,7 @@
 (getversion "_gv_") ; "rm -Rf _gv_ && cp ../test/data.copylib.i3.romtag_38_1436 _gv_","2491804","rm -Rf _gv_"
 (getversion "_gv_") ; "rm -Rf _gv_ && cp ../test/data.copylib.i3.romtag_38_1266 _gv_","2491634","rm -Rf _gv_"
 (getversion "_gv_") ; "rm -Rf _gv_ && cp ../test/data.copylib.i4.romtag_hunk1 _gv_","0","rm -Rf _gv_"
+(getversion "_gv_") ; "rm -Rf _gv_ && cp ../test/data.copylib.i5.elf_rela32be_38_1436 _gv_","2491804","rm -Rf _gv_"
+(getversion "_gv_") ; "rm -Rf _gv_ && cp ../test/data.copylib.i5.elf_exec32be_38_1266 _gv_","2491634","rm -Rf _gv_"
+(getversion "_gv_") ; "rm -Rf _gv_ && cp ../test/data.copylib.i5.elf_rel32le_38_1436 _gv_","2491804","rm -Rf _gv_"
+(getversion "_gv_") ; "rm -Rf _gv_ && cp ../test/data.copylib.i5.elf_rela64le_38_1266 _gv_","2491634","rm -Rf _gv_"
