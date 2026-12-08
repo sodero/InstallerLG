@@ -956,7 +956,7 @@ static size_t h_strtol(const char *str, int32_t *val)
 {
     size_t pos = strspn(str, " \t");
     bool neg = str[pos] == '-';
-    uint32_t num = 0;
+    uint32_t acc = 0;
 
     pos += (str[pos] == '-' || str[pos] == '+') ? 1 : 0;
 
@@ -967,10 +967,10 @@ static size_t h_strtol(const char *str, int32_t *val)
 
     while(isdigit((unsigned char) str[pos]))
     {
-        num = num * 10 + (uint32_t) (str[pos++] - '0');
+        acc = acc * 10 + (uint32_t) (str[pos++] - '0');
     }
 
-    *val = neg ? (int32_t) (0 - num) : (int32_t) num;
+    *val = neg ? (int32_t) (0 - acc) : (int32_t) acc;
     return pos;
 }
 
