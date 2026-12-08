@@ -377,6 +377,9 @@ Russian translation.
   has none, as the CBM installer does, not only the last one: (makedir
   "SYS:Datatypes/Docs/HyperText" (infos)) also writes Datatypes.info and
   Docs.info.
+- (settooltype "TYPE" <value>) on an icon whose TYPE has no value
+  ("TYPE" or "TYPE=") adds another TYPE after the other tool types, as
+  the CBM installer does, which only finds tool types with a value.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

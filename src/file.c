@@ -4448,7 +4448,12 @@ static void h_tooltype_creupd_tooltype(entry_p contxt, const char *file,
         return;
     }
 
-    if(FindToolType(obj->do_ToolTypes, (STRPTR) type))
+    // Like the CBM installer, only a tool type with a value is updated. One
+    // without, "TYPE" or "TYPE=", isn't found there, and the new one is added
+    // after the others.
+    const char *val = (const char *) FindToolType(obj->do_ToolTypes,
+                                                  (STRPTR) type);
+    if(val && *val)
     {
         FreeDiskObject(obj);
         h_tooltype_update_tooltype(contxt, file, type, value);
