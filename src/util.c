@@ -279,9 +279,11 @@ static void prune_opt(entry_p contxt, entry_p *cache)
         }
     }
 
-    if(cache[OPT_ALL])
+    if(cache[OPT_ALL] && !cache[OPT_CONFIRM])
     {
-        // The (all) option invalidates (files).
+        // Like the CBM installer (0x20ac), (all) copies the whole source,
+        // (files) or not, unless (confirm) applies: then the entries are
+        // picked from a list, from which (files) leaves the drawers out.
         cache[OPT_FILES] = NULL;
     }
 }
