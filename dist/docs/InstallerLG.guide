@@ -347,6 +347,11 @@ Russian translation.
   installer. InstallerLG took it as no option at all, so a copy with a
   bare (optional) stopped the script on an error that the CBM installer
   skips.
+- (delopts) replaces the default options with the ones it names, and
+  the options of the statement it is in, as in the CBM installer; a
+  (delopts) without arguments changes nothing. InstallerLG added them
+  to the options set by an earlier (delopts), so they could not be
+  taken away again.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
