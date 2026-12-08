@@ -454,6 +454,7 @@ static pnode_p h_choices(entry_p contxt, entry_p choices, entry_p fonts,
         node->name = DBG_ALLOC(h_tackon(contxt, src, f_nam));
         node->copy = DBG_ALLOC(h_tackon(contxt, dst, h_fileonly(contxt, f_nam)));
         node->type = h_exists(node->name);
+        node->pos = POS_WITH;
 
         // Next file.
         chl++;
@@ -469,7 +470,9 @@ static pnode_p h_choices(entry_p contxt, entry_p choices, entry_p fonts,
         // Create .info and .font nodes if necessary. No need to check node
         // pointer. Bounce and PANIC in h_suffix_append.
         // The icon of a file is copied with it by h_copyfile().
+        pnode_p own = node;
         node = infos && type == LG_DIR ? h_suffix_append(node, "info") : node;
+        node->pos = node != own ? POS_SELF : node->pos;
         node = fonts ? h_suffix_append(node, "font") : node;
 
         // Traverse (old, if info or font) directory if applicable.
@@ -599,7 +602,9 @@ static int32_t h_filetree_type(entry_p contxt, const char *srt,
 //              goes with its entry, like in the CBM installer: h_copyfile()
 //              copies the icon of a file and h_filetree() adds the icon of a
 //              directory after it. Otherwise it would be copied twice, the
-//              second time undoing (noposition).
+//              second time undoing (noposition). Also like the CBM installer
+//              (0x84ba), with (files) and a (pattern) the icon of a file is
+//              left out, (infos) or not, whether the file is copied or not.
 // Input:       entry_p contxt:     The execution context.
 //              const char *srt:    Source root.
 //              const char *src:    The directory entry.
@@ -621,8 +626,9 @@ static bool h_filetree_skip(entry_p contxt, const char *srt, const char *src,
 
     size_t len = strlen(src);
 
-    // Only icons, and only with (infos).
-    if(!infos || len <= 5 || strcasecmp(src + len - 5, ".info"))
+    // Only icons, and only with (infos) or with (files) and a (pattern).
+    if((!infos && !(files && pattern)) || len <= 5 ||
+       strcasecmp(src + len - 5, ".info"))
     {
         return false;
     }
@@ -639,10 +645,15 @@ static bool h_filetree_skip(entry_p contxt, const char *srt, const char *src,
     own[len - 5] = '\0';
 
     // Is it copied?
-    int32_t type = h_filetree_type(contxt, srt, pattern, own);
+    int32_t type = infos ? h_filetree_type(contxt, srt, pattern, own) :
+                   LG_NONE;
+
+    // Is it a file? With (files), neither (infos) nor the (pattern) matter.
+    bool skip = type == LG_FILE || (type == LG_DIR && !files) ||
+                (files && pattern && h_exists(own) == LG_FILE);
     free(own);
 
-    return type == LG_FILE || (type == LG_DIR && !files);
+    return skip;
 }
 
 //------------------------------------------------------------------------------
@@ -692,6 +703,10 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
     }
 
     char *n_src = NULL, *n_dst = NULL;
+
+    // Entries of the source itself, not of a drawer in it, which is copied as
+    // a whole, see POS_WITH.
+    bool top = !strcmp(srt, src);
 
     // Is source a directory?
     if(type == LG_DIR)
@@ -785,9 +800,15 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                             if(infos)
                             {
                                 struct pnode_t icn = { NULL, n_src, n_dst,
-                                                       LG_DIR };
+                                                       LG_DIR, POS_NONE };
 
                                 (void) h_suffix_append(&icn, "info");
+
+                                if(icn.next)
+                                {
+                                    icn.next->pos = top ? POS_SELF : POS_NONE;
+                                }
+
                                 node->next = icn.next;
                                 node = node->next ? node->next : node;
                             }
@@ -818,6 +839,7 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                     node->next->type = type;
                     node->next->name = n_src;
                     node->next->copy = n_dst;
+                    node->next->pos = top ? POS_WITH : POS_NONE;
                     node = node->next;
                 }
 
@@ -865,6 +887,7 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                     file->type = LG_FILE;
                     file->name = n_src;
                     file->copy = n_dst;
+                    file->pos = POS_WITH;
 
                     if(!fonts)
                     {
@@ -1327,12 +1350,42 @@ static bool h_copy_comment(entry_p contxt, const char *src, const char *dst)
 
 //------------------------------------------------------------------------------
 // Name:        h_copyfile_reset
-// Description: Reset icon position.
-// Input:       const char *name: File / directory name.
-// Return:      inp_t:            G_TRUE / G_FALSE.
+// Description: Reset icon position. Like the CBM installer (0x548c), the icon
+//              is that of the name up to the first ".info" in the last part of
+//              the icon's name: X for X.info, but A for A.info.txt.info, which
+//              has no icon in most cases, so nothing changes then.
+// Input:       entry_p contxt:   The execution context.
+//              const char *icon: Icon (with the .info suffix).
+// Return:      inp_t:            G_TRUE / G_FALSE / G_ERR.
 //------------------------------------------------------------------------------
-static inp_t h_copyfile_reset(const char *name)
+static inp_t h_copyfile_reset(entry_p contxt, const char *icon)
 {
+    char *name = DBG_ALLOC(strdup(icon));
+
+    if(!name && PANIC(contxt))
+    {
+        return G_ERR;
+    }
+
+    // The last part of the name.
+    char *part = name, *chr = name;
+
+    for(; *chr; chr++)
+    {
+        part = (*chr == '/' || *chr == ':') ? chr + 1 : part;
+    }
+
+    // Cut at the first ".info" in it.
+    chr = strstr(part, ".info");
+
+    if(!chr)
+    {
+        // Not an icon.
+        free(name);
+        return G_TRUE;
+    }
+
+    *chr = '\0';
     inp_t grc = G_TRUE;
 
     #if defined(AMIGA) && !defined(LG_TEST)
@@ -1357,6 +1410,7 @@ static inp_t h_copyfile_reset(const char *name)
     OUT("R:%s\n", name);
     #endif
 
+    free(name);
     return grc;
 }
 
@@ -1365,13 +1419,15 @@ static inp_t h_copyfile_reset(const char *name)
 // Description: Copy file. Helper used by n_copyfiles and n_copylib.
 // Input:       entry_p contxt:     The execution context.
 //              const char *src:    Source file.
-//              const char *dst:          Destination file.
+//              const char *dst:    Destination file.
 //              bool bck:           Enable back mode.
 //              bool sln:           Silent mode.
+//              bool pos:           (noposition) resets the icon copied with
+//                                  the file, see POS_WITH.
 // Return:      inp_t:              G_TRUE / G_FALSE / G_ABORT / G_ERR.
 //------------------------------------------------------------------------------
 static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
-    bool bck, bool sln)
+    bool bck, bool sln, bool pos)
 {
     // Validate input.
     LG_ASSERT(contxt && src && dst, G_ERR);
@@ -1554,14 +1610,15 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
 
             // Recur to copy icon. If info.[...].info exist, they will all be
             // copied as well.
-            grc = h_copyfile(contxt, icon, copy, bck, sln);
-            free(copy);
+            grc = h_copyfile(contxt, icon, copy, bck, sln, false);
 
             // Reset icon position?
-            if(grc == G_TRUE && opt(contxt, OPT_NOPOSITION))
+            if(grc == G_TRUE && pos && opt(contxt, OPT_NOPOSITION))
             {
-                grc = h_copyfile_reset(dst);
+                grc = h_copyfile_reset(contxt, copy);
             }
+
+            free(copy);
         }
 
         free(icon);
@@ -1728,8 +1785,10 @@ static bool h_makedir(entry_p contxt, const char *dst)
         return false;
     }
 
-    // Create icon if (infos) is set. Ignore errors. Like the CBM installer,
-    // a/b/ gets the icon a/b.info and volumes and assigns get none.
+    // Create icons if (infos) is set. Ignore errors. Like the CBM installer,
+    // every drawer in the path that has no icon gets one, from the first to
+    // the last, also those that were there before. a/b/ is a/b, volumes and
+    // assigns get none, nor do "." and "..".
     if(opt(contxt, OPT_INFOS))
     {
         char *nam = DBG_ALLOC(strdup(h_suffix(dst, "")));
@@ -1739,7 +1798,36 @@ static bool h_makedir(entry_p contxt, const char *dst)
             return false;
         }
 
-        (void) h_makedir_create_icon(contxt, nam);
+        for(size_t ndx = 0, beg = 0; ; ndx++)
+        {
+            char chr = nam[ndx];
+
+            // The end of a drawer name.
+            if(chr == '/' || chr == '\0')
+            {
+                nam[ndx] = '\0';
+
+                if(ndx > beg && strcmp(nam + beg, ".") &&
+                   strcmp(nam + beg, ".."))
+                {
+                    (void) h_makedir_create_icon(contxt, nam);
+                }
+
+                nam[ndx] = chr;
+                beg = ndx + 1;
+            }
+            // A volume or an assign.
+            else if(chr == ':')
+            {
+                beg = ndx + 1;
+            }
+
+            if(!chr)
+            {
+                break;
+            }
+        }
+
         free(nam);
     }
 
@@ -1995,6 +2083,14 @@ entry_p n_copyfiles(entry_p contxt)
         R_STR(DBG_ALLOC(strdup(dst)));
     }
 
+    // Like the CBM installer (0x596e), (all) without (confirm) copies the
+    // source as a whole: (noposition) resets nothing.
+    for(pnode_p all_cur = tree; all && !confirm && all_cur;
+        all_cur = all_cur->next)
+    {
+        all_cur->pos = POS_NONE;
+    }
+
     // Start from the top.
     pnode_p cur = tree;
 
@@ -2020,55 +2116,68 @@ entry_p n_copyfiles(entry_p contxt)
         // Set if the destination can't be made and (nofail) is set.
         bool nodest = false;
 
+        // Like the CBM installer (0x5172 in 0x52c8 and 0x59da), the
+        // destination is made, with its icon, when the first entry is copied:
+        // if nothing is copied, nothing is made. (all) without (confirm)
+        // makes it first (0x596e).
+        bool made = false;
+
         // For all files / dirs in list, copy / create.
         for(; cur && grc == G_TRUE; cur = cur->next)
         {
-            // Copy file / create dir / skip if non existing. Only the
-            // destination itself gets a default drawer icon, like in the
-            // CBM installer; subdirectories get the icons they have. Like in
-            // the CBM installer, the icon of an existing destination is named
-            // after the destination as given, not its real path.
+            // Make the destination first. Only it gets a default drawer icon,
+            // like in the CBM installer; subdirectories get the icons they
+            // have. Like in the CBM installer, the icon of an existing
+            // destination is named after the destination as given, not its
+            // real path.
+            if(!made && (cur == tree ? all && !confirm : cur->type != LG_NONE))
+            {
+                made = true;
+
+                if(!h_makedir_dest(contxt, h_exists(dst) == LG_DIR ? dst :
+                                   tree->copy))
+                {
+                    // Like the CBM installer, skip the copy without a word if
+                    // the destination can't be made and (nofail) is set, e.g.
+                    // when its volume is missing.
+                    if(nofail)
+                    {
+                        h_log(contxt, tr(S_NCPY), src, dst);
+                        nodest = true;
+                    }
+                    else
+                    {
+                        ERR(ERR_WRITE_DIR, dst);
+                    }
+
+                    grc = G_FALSE;
+                    break;
+                }
+            }
+
+            // Copy file / create dir / skip if non existing. The destination
+            // itself is made above.
+            if(cur == tree)
+            {
+                continue;
+            }
+
             if(cur->type == LG_FILE)
             {
                 grc = h_copyfile(contxt, cur->name, cur->copy, back != false,
-                                 false);
+                                 false, cur->pos == POS_WITH);
 
-                // Icons copied on their own, such as those of directories,
-                // lose their position with (noposition) too, like in the CBM
-                // installer.
-                size_t len = strlen(cur->copy);
-
-                if(grc == G_TRUE && opt(contxt, OPT_NOPOSITION) && len > 5 &&
-                   !strcasecmp(cur->copy + len - 5, ".info"))
+                // The icon of a drawer copied on its own loses its position
+                // with (noposition) too, like in the CBM installer.
+                if(grc == G_TRUE && cur->pos == POS_SELF &&
+                   opt(contxt, OPT_NOPOSITION))
                 {
-                    char *own = DBG_ALLOC(strdup(cur->copy));
-
-                    if(own)
-                    {
-                        own[len - 5] = '\0';
-                        grc = h_copyfile_reset(own);
-                        free(own);
-                    }
+                    grc = h_copyfile_reset(contxt, cur->copy);
                 }
             }
-            else if(cur->type == LG_DIR && !(cur == tree ?
-                    h_makedir_dest(contxt, h_exists(dst) == LG_DIR ? dst :
-                                   cur->copy) :
-                    h_makedir_path(cur->copy)))
+            else if(cur->type == LG_DIR && !h_makedir_path(cur->copy))
             {
-                // Like the CBM installer, skip the copy without a word if the
-                // destination can't be made and (nofail) is set, e.g. when
-                // its volume is missing.
-                if(cur == tree && nofail)
-                {
-                    h_log(contxt, tr(S_NCPY), src, dst);
-                    nodest = true;
-                }
-                else
-                {
-                    ERR(ERR_WRITE_DIR, dst);
-                }
-
+                ERR(ERR_WRITE_DIR, dst);
                 grc = G_FALSE;
             }
             else if(cur->type == LG_NONE && choices &&
@@ -2084,7 +2193,7 @@ entry_p n_copyfiles(entry_p contxt)
         // Preserve comments and permissions of directories. Permissions needs
         // to be set after all files are copied / directories are created, or
         // else we could make the copy fail by disabling write permissions.
-        if(!nodest)
+        if(made && !nodest)
         {
             h_preserve_metainfo(contxt, tree);
         }
@@ -2177,7 +2286,7 @@ static inp_t h_copylib_known_none(entry_p contxt, const char *src,
     }
 
     // User confirmed. Go ahead and copy file.
-    return h_copyfile(contxt, src, dst, false, true);
+    return h_copyfile(contxt, src, dst, false, true, true);
 }
 
 //------------------------------------------------------------------------------
@@ -2206,7 +2315,7 @@ static inp_t h_copylib_none(entry_p contxt, const char *src, const char *dst)
     if(!opt(contxt, OPT_CONFIRM))
     {
         // No confirmation needed.
-        return h_copyfile(contxt, src, dst, false, true);
+        return h_copyfile(contxt, src, dst, false, true, true);
     }
 
     // Source version is known.
@@ -2246,7 +2355,7 @@ static inp_t h_copylib_unknown_known(entry_p contxt, const char *src,
     }
 
     // User confirmed. Go ahead and copy file.
-    return h_copyfile(contxt, src, dst, false, true);
+    return h_copyfile(contxt, src, dst, false, true, true);
 }
 
 //------------------------------------------------------------------------------
@@ -2281,7 +2390,7 @@ static inp_t h_copylib_known_unknown(entry_p contxt, const char *src,
     }
 
     // User confirmed. Go ahead and copy file.
-    return h_copyfile(contxt, src, dst, false, true);
+    return h_copyfile(contxt, src, dst, false, true, true);
 }
 
 //------------------------------------------------------------------------------
@@ -2319,7 +2428,7 @@ static inp_t h_copylib_known_known(entry_p contxt, const char *src,
     }
 
     // User confirmed. Go ahead and copy file.
-    return h_copyfile(contxt, src, dst, false, true);
+    return h_copyfile(contxt, src, dst, false, true, true);
 }
 
 //------------------------------------------------------------------------------
@@ -2350,7 +2459,8 @@ static inp_t h_copylib_file(entry_p contxt, const char *src,
     if(!opt(contxt, OPT_CONFIRM))
     {
         // No confirmation. Copy file if it's newer than the destination.
-        return nnm > onm ? h_copyfile(contxt, src, dst, false, true) : G_FALSE;
+        return nnm > onm ? h_copyfile(contxt, src, dst, false, true, true) :
+               G_FALSE;
     }
 
     if(new == LG_NOVER)
@@ -4417,7 +4527,12 @@ static void h_tooltype_creupd_tooltype(entry_p contxt, const char *file,
         return;
     }
 
-    if(FindToolType(obj->do_ToolTypes, (STRPTR) type))
+    // Like the CBM installer, only a tool type with a value is updated. One
+    // without, "TYPE" or "TYPE=", isn't found there, and the new one is added
+    // after the others.
+    const char *val = (const char *) FindToolType(obj->do_ToolTypes,
+                                                  (STRPTR) type);
+    if(val && *val)
     {
         FreeDiskObject(obj);
         h_tooltype_update_tooltype(contxt, file, type, value);

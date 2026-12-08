@@ -21,6 +21,23 @@
 #include <string.h>
 
 //------------------------------------------------------------------------------
+// Name:        h_call
+// Description: Call a function. A command's conditional options are resolved
+//              anew in each call, refer to opt_new_call().
+// Input:       entry_p entry:  NATIVE or CUSREF.
+// Return:      entry_p:        The result of the call.
+//------------------------------------------------------------------------------
+static entry_p h_call(entry_p entry)
+{
+    if(entry->type == NATIVE)
+    {
+        opt_new_call(entry);
+    }
+
+    return entry->call(entry);
+}
+
+//------------------------------------------------------------------------------
 // Name:        swap
 // Description: Swap symbols to accelerate lookups. The type of 'src' is checked,
 //              so that only those entries that can be moved, are moved.
@@ -143,7 +160,7 @@ entry_p resolve(entry_p entry)
         // Functions are resolved by executing them.
         case CUSREF:
         case NATIVE:
-            return entry->call(entry);
+            return h_call(entry);
 
         // Special options.
         case OPTION:
@@ -222,7 +239,7 @@ int32_t num(entry_p entry)
         // Recur.
         case CUSREF:
         case NATIVE:
-            return num(entry->call(entry));
+            return num(h_call(entry));
 
         // Attempt to convert string.
         case STRING:
@@ -374,7 +391,7 @@ char *str(entry_p entry)
         // Recur.
         case CUSREF:
         case NATIVE:
-            return str(entry->call(entry));
+            return str(h_call(entry));
 
         // Convert number to string.
         case NUMBER:

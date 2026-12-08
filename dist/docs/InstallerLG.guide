@@ -369,6 +369,30 @@ Russian translation.
   file only, as the CBM installer does; it no longer opens a library or
   device of that name. (getversion "version.library") is 0 unless there
   is such a file in the current drawer.
+- The options of a statement are decided once per call, as in the CBM
+  installer: (if <cond> (infos)) is no longer evaluated again after the
+  copy has begun, and a statement run again, e.g. in a (while) loop, no
+  longer gets the options of its last run.
+- (makedir <path> (infos)) gives every drawer of the path an icon if it
+  has none, as the CBM installer does, not only the last one: (makedir
+  "SYS:Datatypes/Docs/HyperText" (infos)) also writes Datatypes.info and
+  Docs.info.
+- (settooltype "TYPE" <value>) on an icon whose TYPE has no value
+  ("TYPE" or "TYPE=") adds another TYPE after the other tool types, as
+  the CBM installer does, which only finds tool types with a value.
+- (copyfiles (files) (pattern ..)) leaves out the icon of every file in
+  the source drawer, with or without (infos), as the CBM installer does;
+  icons of drawers and icons without a file are copied as before.
+- (copyfiles (noposition)) resets only the icons that come with an entry
+  the copy picks, with (infos), as the CBM installer does: an icon that
+  is itself the source, a choice or matches the pattern is copied as it
+  is, and so is every icon in a drawer that is copied, and with (all)
+  (without (confirm)) all of them.
+- (copyfiles) makes the destination drawer, and with (infos) its icon,
+  when it copies the first file or drawer, as the CBM installer does:
+  if nothing is copied, because the pattern matches nothing or the
+  first choice is missing, nothing is made. (all) without (confirm)
+  makes it first, also for an empty source.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

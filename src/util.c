@@ -289,6 +289,74 @@ static void prune_opt(entry_p contxt, entry_p *cache)
 //------------------------------------------------------------------------------
 static void opt_fill_cache(entry_p contxt, entry_p *cache);
 static void opt_fill_nested(entry_p entry, entry_p *cache);
+
+//------------------------------------------------------------------------------
+// Conditional options and what they resolved to in the current call of their
+// command. Like in the CBM installer, the options of a command are decided
+// once, when it's called, not again each time the option cache is filled.
+//------------------------------------------------------------------------------
+#define OPT_DYN 32
+static struct { entry_p opt, res; } opt_dyn[OPT_DYN];
+static size_t opt_dyn_nxt, opt_dyn_cnt;
+
+// The command whose options are in the cache of opt().
+static entry_p opt_last;
+
+//------------------------------------------------------------------------------
+// Name:        opt_new_call
+// Description: Forget the options of a command, and what its conditional
+//              options resolved to, before the command is called (again).
+// Input:       entry_p native:  The command.
+// Return:      -
+//------------------------------------------------------------------------------
+void opt_new_call(entry_p native)
+{
+    // The options of the last call must not be used.
+    opt_last = opt_last == native ? NULL : opt_last;
+
+    for(size_t i = 0; opt_dyn_cnt && i < OPT_DYN; i++)
+    {
+        entry_p own = opt_dyn[i].opt;
+
+        // The command an option belongs to, options may be nested.
+        while(own && own->type == OPTION)
+        {
+            own = own->parent;
+        }
+
+        if(opt_dyn[i].opt && own == native)
+        {
+            opt_dyn[i].opt = opt_dyn[i].res = NULL;
+            opt_dyn_cnt--;
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        opt_resolve
+// Description: Resolve a conditional option once per call of its command.
+// Input:       entry_p option:  OPT_IFOPT or OPT_SELOPT.
+// Return:      entry_p:         What it resolves to.
+//------------------------------------------------------------------------------
+static entry_p opt_resolve(entry_p option)
+{
+    for(size_t i = 0; opt_dyn_cnt && i < OPT_DYN; i++)
+    {
+        if(opt_dyn[i].opt == option)
+        {
+            return opt_dyn[i].res;
+        }
+    }
+
+    entry_p res = resolve(option);
+
+    // The oldest is replaced when it's full.
+    opt_dyn_cnt += opt_dyn[opt_dyn_nxt].opt ? 0 : 1;
+    opt_dyn[opt_dyn_nxt].opt = option;
+    opt_dyn[opt_dyn_nxt].res = res;
+    opt_dyn_nxt = (opt_dyn_nxt + 1) % OPT_DYN;
+    return res;
+}
 //------------------------------------------------------------------------------
 // Name:        opt_push_cache
 // Description: Push OPTION to cache.
@@ -316,7 +384,7 @@ static void opt_push_cache(entry_p option, entry_p *cache)
 
         // Cache may be invalidated by resolve().
         memcpy(save, cache, sizeof(entry_p) * OPT_LAST);
-        entry_p res = resolve(option);
+        entry_p res = opt_resolve(option);
         memcpy(cache, save, sizeof(entry_p) * OPT_LAST);
 
         if(res->type != OPTION)
@@ -448,7 +516,7 @@ static void opt_clear_cache(entry_p *cache)
 //------------------------------------------------------------------------------
 entry_p opt(entry_p contxt, opt_t type)
 {
-    static entry_p cache[OPT_LAST], last;
+    static entry_p cache[OPT_LAST];
 
     // We need a valid context.
     if(!contxt || !contxt->children)
@@ -458,14 +526,14 @@ entry_p opt(entry_p contxt, opt_t type)
     }
 
     // Return cached value if cache is full.
-    if(contxt == last)
+    if(contxt == opt_last)
     {
         return cache[type];
     }
 
     // Start from scratch with new context.
     opt_clear_cache(cache);
-    last = contxt;
+    opt_last = contxt;
 
     // Populate cache.
     opt_fill_cache(contxt, cache);
