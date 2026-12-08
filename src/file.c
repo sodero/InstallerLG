@@ -2919,10 +2919,10 @@ static int32_t h_delete_pattern(entry_p contxt, const char *pat)
     LG_ASSERT(apt, LG_FALSE);
 
     apt->ap_Strlen = PATH_MAX;
-    int err;
+    bool done = true;
 
     // For all matches, invoke the appropriate function for deletion.
-    for(err = MatchFirst(pat, apt); !err; err = MatchNext(apt))
+    for(int err = MatchFirst(pat, apt); !err; err = MatchNext(apt))
     {
         // ST_FILE (-3) ST_LINKFILE (-4)
         if(apt->ap_Info.fib_DirEntryType < 0)
@@ -2930,6 +2930,7 @@ static int32_t h_delete_pattern(entry_p contxt, const char *pat)
             if(!h_delete_file(contxt, apt->ap_Buf))
             {
                 // Break out on trouble / user abort.
+                done = false;
                 break;
             }
         }
@@ -2940,6 +2941,7 @@ static int32_t h_delete_pattern(entry_p contxt, const char *pat)
             if(!h_delete_dir(contxt, apt->ap_Buf))
             {
                 // Break out on trouble / user abort.
+                done = false;
                 break;
             }
         }
@@ -2949,14 +2951,15 @@ static int32_t h_delete_pattern(entry_p contxt, const char *pat)
     MatchEnd(apt);
     free(apt);
 
-    // Is there nothing left?
-    if(!err || err == ERROR_NO_MORE_ENTRIES)
+    // Like the CBM installer (0x176e4), only a match that can't be deleted
+    // is a failure. A MatchFirst() / MatchNext() error, e.g. a pattern in a
+    // drawer that doesn't exist, means that there's nothing (more) to delete.
+    if(done)
     {
-        // Done.
         return LG_TRUE;
     }
 
-    // Breaks will take us here, so will MatchFirst / MatchNext() problems.
+    // Breaks will take us here.
     ERR(ERR_DELETE_FILE, pat);
     return LG_FALSE;
     #else
