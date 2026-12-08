@@ -4575,6 +4575,78 @@ static void h_tooltype_creupd_tooltype(entry_p contxt, const char *file,
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_tooltype_set_option
+// Description: h_tooltype_set_tooltype helper. Set or delete the tool type of a
+//              (settooltype), or of those that a conditional option gives.
+// Input:       entry_p contxt:     The execution context.
+//              const char *file:   Disk object.
+//              entry_p option:     An option of (tooltype).
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_tooltype_set_option(entry_p contxt, const char *file,
+                                  entry_p option)
+{
+    // Like the CBM installer, use the (settooltype) options that an (if) or a
+    // (select) among the options gives too, in their order. The conditional
+    // option is resolved once per call, as for the option cache.
+    if(option->id == OPT_IFOPT || option->id == OPT_SELOPT)
+    {
+        entry_p res = opt_cond(option);
+
+        // Nothing on this path.
+        if(res->type != OPTION || !res->parent)
+        {
+            return;
+        }
+
+        // A (select) gives one of its items. An (if) gives a branch, a block
+        // of options, and resolves to the last one. Use all options in it.
+        if(option->id == OPT_SELOPT || res->parent->type != CONTXT)
+        {
+            h_tooltype_set_option(contxt, file, res);
+            return;
+        }
+
+        for(size_t i = 0; exists(res->parent->children[i]); i++)
+        {
+            if(res->parent->children[i]->type == OPTION)
+            {
+                h_tooltype_set_option(contxt, file, res->parent->children[i]);
+            }
+        }
+
+        return;
+    }
+
+    // Skip options != settooltype.
+    if(option->id != OPT_SETTOOLTYPE)
+    {
+        return;
+    }
+
+    LG_ASSERT(c_sane(option, 1), LG_VOID);
+    char *type = str(option->children[0]);
+
+    for(size_t i = 0; type[i]; i++)
+    {
+        // CBM enforces upper case.
+        type[i] = toupper(type[i]);
+    }
+
+    if(exists(option->children[1]))
+    {
+        // Create or update tool type.
+        const char *value = str(option->children[1]);
+        h_tooltype_creupd_tooltype(contxt, file, type, value);
+    }
+    else
+    {
+        // No value. Delete tool type.
+        h_tooltype_delete_tooltype(contxt, file, type);
+    }
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_tooltype_set_tooltype
 // Description: n_tooltype helper. Set or delete tool type.
 // Input:       entry_p contxt:     The execution context.
@@ -4587,31 +4659,10 @@ static void h_tooltype_set_tooltype(entry_p contxt, const char *file)
 
     for(size_t arg = 1; exists(C_ARG(arg)); arg++)
     {
-        // Skip non-options and options != settooltype.
-        if(C_ARG(arg)->type != OPTION || C_ARG(arg)->id != OPT_SETTOOLTYPE)
+        // Skip non-options.
+        if(C_ARG(arg)->type == OPTION)
         {
-            continue;
-        }
-
-        LG_ASSERT(c_sane(C_ARG(arg), 1), LG_VOID);
-        char *type = str(C_ARG(arg)->children[0]);
-
-        for(size_t i = 0; type[i]; i++)
-        {
-            // CBM enforces upper case.
-            type[i] = toupper(type[i]);
-        }
-
-        if(exists(C_ARG(arg)->children[1]))
-        {
-            // Create or update tool type.
-            const char *value = str(C_ARG(arg)->children[1]);
-            h_tooltype_creupd_tooltype(contxt, file, type, value);
-        }
-        else
-        {
-            // No value. Delete tool type.
-            h_tooltype_delete_tooltype(contxt, file, type);
+            h_tooltype_set_option(contxt, file, C_ARG(arg));
         }
     }
 }

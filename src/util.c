@@ -359,6 +359,22 @@ static entry_p opt_resolve(entry_p option)
     opt_dyn_nxt = (opt_dyn_nxt + 1) % OPT_DYN;
     return res;
 }
+
+//------------------------------------------------------------------------------
+// Name:        opt_cond
+// Description: What a conditional option resolves to in the current call of
+//              its command, the same as for the option cache of opt().
+// Input:       entry_p option:  OPT_IFOPT or OPT_SELOPT.
+// Return:      entry_p:         What it resolves to.
+//------------------------------------------------------------------------------
+entry_p opt_cond(entry_p option)
+{
+    // Validate input.
+    LG_ASSERT(option && option->type == OPTION && (option->id == OPT_IFOPT ||
+              option->id == OPT_SELOPT), end());
+
+    return opt_resolve(option);
+}
 //------------------------------------------------------------------------------
 // Name:        opt_push_cache
 // Description: Push OPTION to cache.

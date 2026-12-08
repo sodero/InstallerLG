@@ -419,6 +419,10 @@ Russian translation.
   the icon of a file as with (pattern); drawers were offered too. (all)
   without such a (confirm) still copies the whole drawer, (files) or
   not, as in the CBM installer.
+- (tooltype) uses a (settooltype) that an (if) or a (select) among its
+  options gives, as the CBM installer does; it was ignored, so a tool
+  type that the script set, changed or deleted that way was left as it
+  was. An (if) can give a block of several, a (select) gives one.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
