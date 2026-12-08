@@ -1037,56 +1037,123 @@ static int32_t h_getversion_lib(const char *name)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_strtol
+// Description: Helper for h_getversion_str. Read a decimal number the way
+//              StrToLong() in dos.library does: leading spaces and tabs are
+//              skipped and an optional sign is allowed.
+// Input:       const char *str:    String, ending with '\0'.
+//              int32_t *val:       The number.
+// Return:      size_t:             Characters read, 0 if there is no number.
+//------------------------------------------------------------------------------
+static size_t h_strtol(const char *str, int32_t *val)
+{
+    size_t pos = strspn(str, " \t");
+    bool neg = str[pos] == '-';
+    uint32_t num = 0;
+
+    pos += (str[pos] == '-' || str[pos] == '+') ? 1 : 0;
+
+    if(!isdigit((unsigned char) str[pos]))
+    {
+        return 0;
+    }
+
+    while(isdigit((unsigned char) str[pos]))
+    {
+        num = num * 10 + (uint32_t) (str[pos++] - '0');
+    }
+
+    *val = neg ? (int32_t) (0 - num) : (int32_t) num;
+    return pos;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_getversion_str
+// Description: Helper for h_getversion_key. Get the version from what follows
+//              '$VER: ', the way the CBM installer does it: skip the first
+//              word, the name, and read 'version.revision' from the first
+//              word after it that begins with a digit. Words end at a space, a
+//              line feed or '\0'.
+// Input:       const char *str:    What follows '$VER: ', ending with '\0'.
+// Return:      int32_t:            Version or LG_NOVER.
+//------------------------------------------------------------------------------
+static int32_t h_getversion_str(const char *str)
+{
+    size_t pos = strspn(str, " ");
+
+    // Skip the name, and then words until one begins with a digit. A carriage
+    // return ends the search, but not a word (as in the CBM installer).
+    do
+    {
+        pos += strcspn(str + pos, " \n");
+        pos += strspn(str + pos, " ");
+    }
+    while(str[pos] && str[pos] != '\n' && str[pos] != '\r' &&
+          !isdigit((unsigned char) str[pos]));
+
+    int32_t maj = 0, rev = 0;
+    size_t len = isdigit((unsigned char) str[pos]) ? h_strtol(str + pos, &maj)
+                 : 0;
+
+    // A '.' must follow, spaces before it are allowed.
+    if(!len || !str[pos += len])
+    {
+        return LG_NOVER;
+    }
+
+    pos += strspn(str + pos, " ");
+
+    if(str[pos] != '.' || !h_strtol(str + pos + 1, &rev))
+    {
+        return LG_NOVER;
+    }
+
+    return (int32_t) (((uint32_t) maj << 16) | (uint32_t) rev);
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_getversion_key
 // Description: Helper for h_getversion_file. Get file version from its version
-//              string, '$VER: name version.revision'.
+//              string, '$VER: name version.revision'. Like the CBM installer,
+//              go on to the next '$VER: ' if there is no version after one.
 // Input:       FILE *file: Open file.
 // Return:      int32_t:    File version or LG_NOVER.
 //------------------------------------------------------------------------------
 static int32_t h_getversion_key(FILE *file)
 {
-    // Invalid version.
-    int32_t ver = LG_NOVER;
-
     // Version key string.
-    const int key[] = {'$','V','E','R',':',' ', 0};
+    const char *key = "$VER: ";
     size_t ndx = 0;
 
-    // Find position of the version key.
-    for(int chr = 0; chr != EOF && key[ndx];
-        ndx = chr == key[ndx] ? ndx + 1 : 0)
+    for(int chr = fgetc(file); chr != EOF; chr = fgetc(file))
     {
-        chr = fgetc(file);
-    }
+        // A character that doesn't match may begin the key, as in '$$VER: '.
+        ndx = chr == key[ndx] ? ndx + 1 : (chr == key[0] ? 1 : 0);
 
-    // Did we find the key?
-    if(!key[ndx])
-    {
-        // Fill up buffer with enough data to hold any realistic version string.
-        fread(buf_get(B_KEY), 1, buf_len(), file);
-
-        // Begin after whitespace.
-        const char *data = strchr(buf_put(B_KEY), ' ');
-
-        if(data)
+        if(key[ndx])
         {
-            // Major and revision.
-            int32_t maj = 0, rev = 0;
-
-            // Version string pattern.
-            const char *pat = "%*[^0123456789]%d.%d%*[^\0]";
-
-            // Try to find version string.
-            if(sscanf(data, pat, &maj, &rev) == 2)
-            {
-                // We found something.
-                ver = (maj << 16) | rev;
-            }
+            continue;
         }
+
+        // Read what follows the key, as much as the CBM installer does.
+        long top = ftell(file);
+        char *buf = buf_get(B_KEY);
+        size_t len = fread(buf, 1, buf_len() < 1024 ? buf_len() : 1024, file);
+        buf[len] = '\0';
+
+        int32_t ver = h_getversion_str(buf_put(B_KEY));
+
+        // Go on after the key if there is no version.
+        if(ver != LG_NOVER || top < 0 || fseek(file, top, SEEK_SET))
+        {
+            return ver;
+        }
+
+        ndx = 0;
     }
 
-    // Valid version or LG_NOVER.
-    return ver;
+    // No version.
+    return LG_NOVER;
 }
 
 // Hunk file reader, used by h_getversion_hunk.
