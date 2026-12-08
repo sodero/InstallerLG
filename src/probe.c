@@ -631,31 +631,27 @@ entry_p n_getdevice(entry_p contxt)
     C_SANE(1, NULL);
 
 #if defined(AMIGA) && !defined(LG_TEST)
-    BPTR lock = (BPTR) Lock(str(C_ARG(1)), ACCESS_READ);
-    struct InfoData id;
+    // Like the CBM installer (0x61ae), take the handler of <path>, which only
+    // needs the device, volume or assign part of it to exist, and look for the
+    // device that has the same handler. On failure, "" and no error.
+    struct DevProc *dvp = GetDeviceProc(str(C_ARG(1)), NULL);
 
-    if(!lock)
+    if(dvp)
     {
-        // Use current directory as fallback.
-        lock = (BPTR) Lock("", ACCESS_READ);
-    }
+        const struct MsgPort *mp = dvp->dvp_Port;
+        FreeDeviceProc(dvp);
 
-    if(lock && Info(lock, &id))
-    {
-        UnLock(lock);
-        struct DosList *dl = (struct DosList *) BADDR(id.id_VolumeNode);
-
-        if(dl && __DMP(dl))
+        if(mp)
         {
-            const struct MsgPort *mp = __DMP(dl);
             ULONG msk = LDF_READ | LDF_DEVICES;
-            dl = (struct DosList *) LockDosList(msk);
+            struct DosList *dl = (struct DosList *) LockDosList(msk);
 
-            while(dl && mp != __DMP(dl))
+            do
             {
                 // Search for <path> handler in the list of devices.
                 dl = (struct DosList *) NextDosEntry(dl, LDF_DEVICES);
             }
+            while(dl && mp != __DMP(dl));
 
             // Did we find the device?
             if(dl && B2CSTR(dl->dol_Name))
@@ -669,9 +665,6 @@ entry_p n_getdevice(entry_p contxt)
             UnLockDosList(msk);
         }
     }
-
-    // Could not get <path> info.
-    ERR(ERR_READ, str(C_ARG(1)));
 #endif /* AMIGA && !LG_TEST */
 
     // Return empty string on failure.

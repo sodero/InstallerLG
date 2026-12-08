@@ -603,8 +603,10 @@ static int32_t h_filetree_type(entry_p contxt, const char *srt,
 //              copies the icon of a file and h_filetree() adds the icon of a
 //              directory after it. Otherwise it would be copied twice, the
 //              second time undoing (noposition). Also like the CBM installer
-//              (0x84ba), with (files) and a (pattern) the icon of a file is
-//              left out, (infos) or not, whether the file is copied or not.
+//              (0x84ba), with (files) the icon of a file is left out, (infos)
+//              or not, whether the file is copied or not. (files) gets here
+//              with a (pattern), or with (all) when (confirm) applies, see
+//              prune_opt() in util.c.
 // Input:       entry_p contxt:     The execution context.
 //              const char *srt:    Source root.
 //              const char *src:    The directory entry.
@@ -626,8 +628,8 @@ static bool h_filetree_skip(entry_p contxt, const char *srt, const char *src,
 
     size_t len = strlen(src);
 
-    // Only icons, and only with (infos) or with (files) and a (pattern).
-    if((!infos && !(files && pattern)) || len <= 5 ||
+    // Only icons, and only with (infos) or (files).
+    if((!infos && !files) || len <= 5 ||
        strcasecmp(src + len - 5, ".info"))
     {
         return false;
@@ -650,7 +652,7 @@ static bool h_filetree_skip(entry_p contxt, const char *srt, const char *src,
 
     // Is it a file? With (files), neither (infos) nor the (pattern) matter.
     bool skip = type == LG_FILE || (type == LG_DIR && !files) ||
-                (files && pattern && h_exists(own) == LG_FILE);
+                (files && h_exists(own) == LG_FILE);
     free(own);
 
     return skip;
