@@ -410,6 +410,10 @@ Russian translation.
   file or drawer, as the CBM installer does; only a default that doesn't
   exist is replaced by its nearest existing parent. An existing file
   given as the default of (askfile) was cut down to its drawer.
+- (getdevice) of a path that doesn't exist yet gives the device of its
+  volume or assign, as the CBM installer does; it gave the device of the
+  current directory. When there is no device, the result is "" without
+  an error, as in the CBM installer.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
