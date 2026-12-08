@@ -1797,6 +1797,107 @@ static void h_preserve_metainfo(entry_p contxt, pnode_p head)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_dest_real
+// Description: Get the real path of the destination of (copyfiles) and
+//              (copylib). Like the CBM installer, which works from a lock on
+//              the destination, this follows multi-directory assigns to the
+//              directory that is there: with LOCALE: = SYS:Locale +
+//              MUI:Locale, LOCALE:Catalogs/deutsch is MUI:Locale/Catalogs/
+//              deutsch if only MUI:Locale has it, while new subdirectories of
+//              LOCALE:Catalogs go to SYS:Locale/Catalogs. Writing through the
+//              assign would only try SYS:Locale. Of a destination that doesn't
+//              exist, the nearest existing parent is resolved.
+// Input:       entry_p contxt:     The execution context.
+//              const char *dst:    The destination.
+// Return:      char *:             The real path of the destination, or (if
+//                                  nothing of it can be resolved, and on non
+//                                  Amiga systems) a copy of it as given. NULL
+//                                  on OOM.
+//------------------------------------------------------------------------------
+static char *h_dest_real(entry_p contxt, const char *dst)
+{
+    // Validate input.
+    LG_ASSERT(contxt && dst, NULL);
+
+    #if defined(AMIGA)
+    // Only paths with a device, volume or assign. Paths relative to the parent
+    // directory are left as they are.
+    if(strchr(dst, ':') && !strstr(dst, "//"))
+    {
+        char *pre = DBG_ALLOC(strdup(dst));
+
+        if(!pre)
+        {
+            return NULL;
+        }
+
+        // No requesters for missing volumes while looking.
+        struct Process *p = (struct Process *) FindTask(NULL);
+        APTR w = p->pr_WindowPtr;
+        p->pr_WindowPtr = (APTR) -1L;
+
+        // Cut the path at its separators, from the end, until what's left is
+        // an existing directory.
+        size_t len = strlen(pre);
+
+        while(len && h_exists(pre) != LG_DIR)
+        {
+            while(len && pre[len - 1] != '/' && pre[len - 1] != ':')
+            {
+                len--;
+            }
+
+            // Keep the colon, cut the slash.
+            if(len && pre[len - 1] == '/')
+            {
+                len--;
+            }
+
+            // Don't try the same thing twice.
+            if(pre[len] == '\0')
+            {
+                break;
+            }
+
+            pre[len] = '\0';
+        }
+
+        BPTR lock = len ? (BPTR) Lock(pre, ACCESS_READ) : (BPTR) NULL;
+        char *res = NULL;
+
+        if(lock)
+        {
+            char *buf = buf_get(B_KEY);
+
+            if(NameFromLock(lock, buf, buf_len()))
+            {
+                // The rest of the path, without separator.
+                const char *rst = dst + len;
+                rst += *rst == '/' ? 1 : 0;
+
+                res = *rst ? DBG_ALLOC(h_tackon(contxt, buf, rst)) :
+                             DBG_ALLOC(strdup(buf));
+            }
+
+            buf_put(B_KEY);
+            UnLock(lock);
+        }
+
+        // Restore the requesters.
+        p->pr_WindowPtr = w;
+        free(pre);
+
+        if(res)
+        {
+            return res;
+        }
+    }
+    #endif
+
+    return DBG_ALLOC(strdup(dst));
+}
+
+//------------------------------------------------------------------------------
 // (copyfiles (prompt..) (help..) (source..) (dest..) (newname..) (choices..)
 //     (all) (pattern..) (files) (infos) (confirm..) (safe) (optional
 //     <option> <option> ...) (delopts <option> <option> ...) (nogauge))
@@ -1880,13 +1981,22 @@ entry_p n_copyfiles(entry_p contxt)
         }
     }
 
+    // The real path of the destination, see h_dest_real.
+    char *rdst = h_dest_real(contxt, dst);
+
+    if(!rdst && PANIC(contxt))
+    {
+        R_STR(DBG_ALLOC(strdup(dst)));
+    }
+
     // Traverse source directory and create destination strings.
-    pnode_p tree = h_filetree(contxt, src, src, dst, files, fonts, choices,
+    pnode_p tree = h_filetree(contxt, src, src, rdst, files, fonts, choices,
                               pattern, infos);
     if(!tree)
     {
         // I/O error or out of memory. Status set by h_filetree. The CBM
         // installer always returns (dest).
+        free(rdst);
         R_STR(DBG_ALLOC(strdup(dst)));
     }
 
@@ -1898,8 +2008,11 @@ entry_p n_copyfiles(entry_p contxt)
        cur->next->type == LG_FILE && !cur->next->next)
     {
         free(cur->next->copy);
-        cur->next->copy = DBG_ALLOC(h_tackon(contxt, dst, str(newname)));
+        cur->next->copy = DBG_ALLOC(h_tackon(contxt, rdst, str(newname)));
     }
+
+    // Not needed anymore, the tree has its own copies.
+    free(rdst);
 
     // Initialize GUI, set up file lists, events, and so on.
     inp_t grc = gui_copyfiles_start(prompt ? str(prompt) : NULL, confirm ?
@@ -1914,7 +2027,9 @@ entry_p n_copyfiles(entry_p contxt)
         {
             // Copy file / create dir / skip if non existing. Only the
             // destination itself gets a default drawer icon, like in the
-            // CBM installer; subdirectories get the icons they have.
+            // CBM installer; subdirectories get the icons they have. Like in
+            // the CBM installer, the icon of an existing destination is named
+            // after the destination as given, not its real path.
             if(cur->type == LG_FILE)
             {
                 grc = h_copyfile(contxt, cur->name, cur->copy, back != false,
@@ -1939,7 +2054,8 @@ entry_p n_copyfiles(entry_p contxt)
                 }
             }
             else if(cur->type == LG_DIR && !(cur == tree ?
-                    h_makedir_dest(contxt, cur->copy) :
+                    h_makedir_dest(contxt, h_exists(dst) == LG_DIR ? dst :
+                                   cur->copy) :
                     h_makedir_path(cur->copy)))
             {
                 ERR(ERR_WRITE_DIR, dst);
@@ -2328,15 +2444,25 @@ entry_p n_copylib(entry_p contxt)
         R_NUM(LG_FALSE);
     }
 
+    // The real path of the destination, see h_dest_real. Like in the CBM
+    // installer, the version of the old file is the one in that directory.
+    char *rdst = h_dest_real(contxt, dst);
+
+    if(!rdst && PANIC(contxt))
+    {
+        R_NUM(LG_FALSE);
+    }
+
     if(type == LG_NONE)
     {
         // Clang scan-build dead code false positive.
         #ifndef __clang_analyzer__
         // Create non-existing directory.
-        if(!h_makedir_path(dst))
+        if(!h_makedir_path(rdst))
         {
             // Permission problems.
             ERR(ERR_WRITE_DIR, dst);
+            free(rdst);
             R_NUM(LG_FALSE);
         }
         #endif
@@ -2345,9 +2471,11 @@ entry_p n_copylib(entry_p contxt)
     }
 
     // Destination file, old name and new path or new name and new path.
-    char *name = opt(contxt, OPT_NEWNAME) ? DBG_ALLOC(h_tackon(contxt, dst,
+    char *name = opt(contxt, OPT_NEWNAME) ? DBG_ALLOC(h_tackon(contxt, rdst,
                  str(opt(contxt, OPT_NEWNAME)))) : DBG_ALLOC(h_tackon(contxt,
-                 dst, h_fileonly(contxt, src)));
+                 rdst, h_fileonly(contxt, src)));
+
+    free(rdst);
 
     if(!name && PANIC(contxt))
     {

@@ -315,6 +315,15 @@ Russian translation.
   is, as in the CBM installer, and show the volume list if its volume
   is missing. InstallerLG emptied it, so accepting the requester gave
   the current directory.
+- (copyfiles) and (copylib) follow multi-directory assigns to the
+  destination that is there, as in the CBM installer. With LOCALE: =
+  SYS:Locale + MUI:Locale, a catalog for LOCALE:Catalogs/deutsch goes
+  to MUI:Locale/Catalogs/deutsch if only MUI:Locale has that drawer,
+  and a new drawer copied into LOCALE:Catalogs goes to
+  SYS:Locale/Catalogs. A destination that does not exist yet is made
+  in the nearest drawer of it that does. InstallerLG wrote through the
+  assign, which only tries its first directory, and failed with "Could
+  not write to file" (or, with (optional "nofail"), copied nothing).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
