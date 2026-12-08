@@ -978,23 +978,15 @@ MUIDSP IGWelcome(Class *cls, Object *obj, struct MUIP_IG_Welcome *msg)
 }
 
 //------------------------------------------------------------------------------
-// IGDirPart - [PRIVATE] - Return existing dir from random path
+// IGDirPart - [PRIVATE] - Return the nearest existing part of a path
 // Input:      IPTR Path: Random path.
 //             BOOL *Vol: Set to TRUE if the volume of the path doesn't exist.
-// Return:     IPTR:      The nearest existing dir of the path, or the path
-//                        itself if no part of it exists.
+// Return:     IPTR:      The path itself if it exists, file or dir, else its
+//                        nearest existing parent, or the path itself if no
+//                        part of it exists.
 //------------------------------------------------------------------------------
 static IPTR IGDirPart(Class *cls, Object *obj, IPTR Path, BOOL *Vol)
 {
-    struct FileInfoBlock *fib = (struct FileInfoBlock *)
-        AllocDosObject(DOS_FIB, NULL);
-
-    if(!fib)
-    {
-        GERR(tr(S_UNER));
-        return Path;
-    }
-
     struct IGData *my = INST_DATA(cls, obj);
 
     // Copy path string.
@@ -1009,15 +1001,13 @@ static IPTR IGDirPart(Class *cls, Object *obj, IPTR Path, BOOL *Vol)
     // Disable auto request.
     p->pr_WindowPtr = (APTR) -1L;
 
-    // Attempt to lock file or directory.
+    // Like the CBM installer (0x1444), keep a path that exists, a file as
+    // well as a dir, and cut one that doesn't down to its nearest existing
+    // parent.
     BPTR lock = (BPTR) Lock(my->Buf, ACCESS_READ);
 
-    while(*(my->Buf) && (!lock || (Examine(lock, fib) &&
-          fib->fib_DirEntryType <= 0)))
+    while(*(my->Buf) && !lock)
     {
-        // Release lock to file or directory.
-        UnLock(lock);
-
         // Find path tail.
         char *tail = PathPart(my->Buf);
 
@@ -1037,7 +1027,6 @@ static IPTR IGDirPart(Class *cls, Object *obj, IPTR Path, BOOL *Vol)
     }
 
     // Release lock to file or directory.
-    FreeDosObject(DOS_FIB, fib);
     UnLock(lock);
 
     // Restore auto request.
@@ -1080,7 +1069,8 @@ MUIDSP IGAskFile(Class *cls, Object *obj, struct MUIP_IG_AskFile *msg)
 
     if(!msg->NewPath)
     {
-        // Without (newpath), use the nearest existing dir of the default.
+        // Without (newpath), use the default if it exists, else its nearest
+        // existing parent.
         msg->Default = dir;
     }
 
