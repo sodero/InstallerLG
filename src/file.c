@@ -2116,14 +2116,52 @@ entry_p n_copyfiles(entry_p contxt)
         // Set if the destination can't be made and (nofail) is set.
         bool nodest = false;
 
+        // Like the CBM installer (0x5172 in 0x52c8 and 0x59da), the
+        // destination is made, with its icon, when the first entry is copied:
+        // if nothing is copied, nothing is made. (all) without (confirm)
+        // makes it first (0x596e).
+        bool made = false;
+
         // For all files / dirs in list, copy / create.
         for(; cur && grc == G_TRUE; cur = cur->next)
         {
-            // Copy file / create dir / skip if non existing. Only the
-            // destination itself gets a default drawer icon, like in the
-            // CBM installer; subdirectories get the icons they have. Like in
-            // the CBM installer, the icon of an existing destination is named
-            // after the destination as given, not its real path.
+            // Make the destination first. Only it gets a default drawer icon,
+            // like in the CBM installer; subdirectories get the icons they
+            // have. Like in the CBM installer, the icon of an existing
+            // destination is named after the destination as given, not its
+            // real path.
+            if(!made && (cur == tree ? all && !confirm : cur->type != LG_NONE))
+            {
+                made = true;
+
+                if(!h_makedir_dest(contxt, h_exists(dst) == LG_DIR ? dst :
+                                   tree->copy))
+                {
+                    // Like the CBM installer, skip the copy without a word if
+                    // the destination can't be made and (nofail) is set, e.g.
+                    // when its volume is missing.
+                    if(nofail)
+                    {
+                        h_log(contxt, tr(S_NCPY), src, dst);
+                        nodest = true;
+                    }
+                    else
+                    {
+                        ERR(ERR_WRITE_DIR, dst);
+                    }
+
+                    grc = G_FALSE;
+                    break;
+                }
+            }
+
+            // Copy file / create dir / skip if non existing. The destination
+            // itself is made above.
+            if(cur == tree)
+            {
+                continue;
+            }
+
             if(cur->type == LG_FILE)
             {
                 grc = h_copyfile(contxt, cur->name, cur->copy, back != false,
@@ -2137,24 +2175,9 @@ entry_p n_copyfiles(entry_p contxt)
                     grc = h_copyfile_reset(contxt, cur->copy);
                 }
             }
-            else if(cur->type == LG_DIR && !(cur == tree ?
-                    h_makedir_dest(contxt, h_exists(dst) == LG_DIR ? dst :
-                                   cur->copy) :
-                    h_makedir_path(cur->copy)))
+            else if(cur->type == LG_DIR && !h_makedir_path(cur->copy))
             {
-                // Like the CBM installer, skip the copy without a word if the
-                // destination can't be made and (nofail) is set, e.g. when
-                // its volume is missing.
-                if(cur == tree && nofail)
-                {
-                    h_log(contxt, tr(S_NCPY), src, dst);
-                    nodest = true;
-                }
-                else
-                {
-                    ERR(ERR_WRITE_DIR, dst);
-                }
-
+                ERR(ERR_WRITE_DIR, dst);
                 grc = G_FALSE;
             }
             else if(cur->type == LG_NONE && choices &&
@@ -2170,7 +2193,7 @@ entry_p n_copyfiles(entry_p contxt)
         // Preserve comments and permissions of directories. Permissions needs
         // to be set after all files are copied / directories are created, or
         // else we could make the copy fail by disabling write permissions.
-        if(!nodest)
+        if(made && !nodest)
         {
             h_preserve_metainfo(contxt, tree);
         }

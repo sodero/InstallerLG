@@ -388,6 +388,11 @@ Russian translation.
   is itself the source, a choice or matches the pattern is copied as it
   is, and so is every icon in a drawer that is copied, and with (all)
   (without (confirm)) all of them.
+- (copyfiles) makes the destination drawer, and with (infos) its icon,
+  when it copies the first file or drawer, as the CBM installer does:
+  if nothing is copied, because the pattern matches nothing or the
+  first choice is missing, nothing is made. (all) without (confirm)
+  makes it first, also for an empty source.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
