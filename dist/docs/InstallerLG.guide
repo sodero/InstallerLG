@@ -383,6 +383,11 @@ Russian translation.
 - (copyfiles (files) (pattern ..)) leaves out the icon of every file in
   the source drawer, with or without (infos), as the CBM installer does;
   icons of drawers and icons without a file are copied as before.
+- (copyfiles (noposition)) resets only the icons that come with an entry
+  the copy picks, with (infos), as the CBM installer does: an icon that
+  is itself the source, a choice or matches the pattern is copied as it
+  is, and so is every icon in a drawer that is copied, and with (all)
+  (without (confirm)) all of them.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

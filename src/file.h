@@ -45,7 +45,17 @@ struct pnode_t
     char *name;
     char *copy;
     int32_t type;
+    int32_t pos;
 };
+
+//------------------------------------------------------------------------------
+// What (noposition) resets after the copy of a pnode_t. Like the CBM installer,
+// only icons that go with an entry that is copied on its own: not those in
+// drawers that are copied as a whole, nor icons that are entries themselves.
+//------------------------------------------------------------------------------
+#define POS_NONE 0 // Nothing.
+#define POS_WITH 1 // The icon copied with the file, with (infos).
+#define POS_SELF 2 // This icon, that of the drawer before it.
 
 typedef struct pnode_t * pnode_p;
 
