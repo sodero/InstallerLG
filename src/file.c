@@ -668,15 +668,10 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
     // Validate input.
     LG_ASSERT(src && dst, NULL);
 
-    // File enumeration.
-    if(choices)
-    {
-        // No need for recursion. Handle enumerations separately.
-        return h_choices(contxt, choices, fonts, infos, src, dst);
-    }
-
     int32_t type = h_exists(src);
 
+    // Like the CBM installer, a missing source stops the copy before anything
+    // is made, also with (choices).
     if(type == LG_NONE)
     {
         if(!opt(contxt, OPT_NOFAIL))
@@ -687,6 +682,13 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
 
         // It's neither a directory or a file.
         return NULL;
+    }
+
+    // File enumeration.
+    if(choices)
+    {
+        // No need for recursion. Handle enumerations separately.
+        return h_choices(contxt, choices, fonts, infos, src, dst);
     }
 
     char *n_src = NULL, *n_dst = NULL;
@@ -1925,9 +1927,7 @@ entry_p n_copyfiles(entry_p contxt)
             safe       = opt(contxt, OPT_SAFE),
             fonts      = opt(contxt, OPT_FONTS),
             back       = opt(contxt, OPT_BACK),
-            fail       = opt(contxt, OPT_FAIL),
             nofail     = opt(contxt, OPT_NOFAIL),
-            oknodelete = opt(contxt, OPT_OKNODELETE),
             files      = opt(contxt, OPT_FILES);
 
     // The (pattern) (choices) and (all) options are mutually exclusive.
@@ -1938,13 +1938,8 @@ entry_p n_copyfiles(entry_p contxt)
         R_EST;
     }
 
-    // The (fail) (nofail) and (oknodelete) options are mutually exclusive.
-    if((fail && (nofail || oknodelete)) || (nofail && (fail || oknodelete)) ||
-       (oknodelete && (nofail || fail)))
-    {
-        ERR(ERR_OPTION_MUTEX, "fail/nofail/oknodelete");
-        R_EST;
-    }
+    // The (fail) (nofail) and (oknodelete) options may be combined. Like in
+    // the CBM installer, (nofail) wins over (fail).
 
     // We need a source and a destination dir.
     if(!source || !dest)
@@ -2022,6 +2017,9 @@ entry_p n_copyfiles(entry_p contxt)
     // Start copy unless skip / abort / back.
     if(grc == G_TRUE)
     {
+        // Set if the destination can't be made and (nofail) is set.
+        bool nodest = false;
+
         // For all files / dirs in list, copy / create.
         for(; cur && grc == G_TRUE; cur = cur->next)
         {
@@ -2058,7 +2056,19 @@ entry_p n_copyfiles(entry_p contxt)
                                    cur->copy) :
                     h_makedir_path(cur->copy)))
             {
-                ERR(ERR_WRITE_DIR, dst);
+                // Like the CBM installer, skip the copy without a word if the
+                // destination can't be made and (nofail) is set, e.g. when
+                // its volume is missing.
+                if(cur == tree && nofail)
+                {
+                    h_log(contxt, tr(S_NCPY), src, dst);
+                    nodest = true;
+                }
+                else
+                {
+                    ERR(ERR_WRITE_DIR, dst);
+                }
+
                 grc = G_FALSE;
             }
             else if(cur->type == LG_NONE && choices &&
@@ -2074,7 +2084,10 @@ entry_p n_copyfiles(entry_p contxt)
         // Preserve comments and permissions of directories. Permissions needs
         // to be set after all files are copied / directories are created, or
         // else we could make the copy fail by disabling write permissions.
-        h_preserve_metainfo(contxt, tree);
+        if(!nodest)
+        {
+            h_preserve_metainfo(contxt, tree);
+        }
     }
 
     // GUI and event teardown.
@@ -2373,18 +2386,10 @@ entry_p n_copylib(entry_p contxt)
     entry_p prompt     = opt(contxt, OPT_PROMPT),
             help       = opt(contxt, OPT_HELP),
             source     = opt(contxt, OPT_SOURCE),
-            dest       = opt(contxt, OPT_DEST),
-            fail       = opt(contxt, OPT_FAIL),
-            nofail     = opt(contxt, OPT_NOFAIL),
-            oknodelete = opt(contxt, OPT_OKNODELETE);
+            dest       = opt(contxt, OPT_DEST);
 
-    // The (fail) (nofail) and (oknodelete) options are mutually exclusive.
-    if((fail && (nofail || oknodelete)) || (nofail && (fail || oknodelete)) ||
-       (oknodelete && (nofail || fail)))
-    {
-        ERR(ERR_OPTION_MUTEX, "fail/nofail/oknodelete");
-        R_NUM(LG_FALSE);
-    }
+    // The (fail) (nofail) and (oknodelete) options may be combined, like in
+    // the CBM installer.
 
     // We always need a prompt and help since trying to overwrite new files
     // with older ones will force a confirm if we're in expert mode. In sloppy

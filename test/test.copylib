@@ -229,3 +229,4 @@
 (copylib (prompt "p") (help "h") (source "_clf_") (dest "_cld_")) ; "rm -Rf _clf_ _cld_ && mkdir _cld_ && cp ../test/data.copylib.i5.elf_rel32le_38_1436 _clf_ && cp ../test/data.copylib.i5.elf_rela32be_38_1436 _cld_/_clf_","0","cmp ../test/data.copylib.i5.elf_rela32be_38_1436 _cld_/_clf_ && rm -Rf _clf_ _cld_"
 (set @strict 0) (copylib (prompt "p") (help "h") (source "_clf_") (dest "_cld_") (optional "nofail")) ; "rm -Rf _clf_ _cld_","Line 1: No such file or directory '_clf_' 0","test ! -d _cld_ && rm -Rf _clf_ _cld_"
 (set @strict 0) (copylib (prompt "p") (help "h") (source "_clf_") (dest "_cld_")) ; "rm -Rf _clf_ _cld_ && mkdir _clf_","0","test -d _clf_ && rm -Rf _clf_ _cld_"
+(copylib (prompt "p") (help "h") (source "_clf_") (dest "_cld_") (optional "fail" "nofail" "oknodelete")) (+ 2) ; "rm -Rf _clf_ _cld_ && touch _clf_","2","rm -Rf _clf_ _cld_"
