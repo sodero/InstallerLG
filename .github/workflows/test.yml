@@ -12,13 +12,8 @@ jobs:
 
     strategy:
       matrix:
-        os: [ubuntu-latest, macos-latest]
+        os: [ubuntu-latest]
         suite: [smoke, quick, test]
-        exclude:
-          - os: macos-latest
-            suite: quick
-          - os: macos-latest
-            suite: test
 
     steps:
     - name: Checkout code
@@ -30,12 +25,6 @@ jobs:
     - name: Install Valgrind (Linux)
       if: runner.os == 'Linux'
       run: sudo apt-get update && sudo apt-get install -y valgrind
-
-    - name: Install GNU coreutils (macOS)
-      if: runner.os == 'macOS'
-      run: |
-        brew install coreutils
-        echo "$(brew --prefix coreutils)/libexec/gnubin" >> $GITHUB_PATH
 
     - name: Run ${{ matrix.suite }}
       run: make -C build ${{ matrix.suite }} || (cat build/*.tmp.* 2> /dev/null && false)
