@@ -365,6 +365,10 @@ Russian translation.
   string gives the version too, if it is within four times the size of
   the first hunk, as far as the CBM installer looks (e.g. akccplus.library,
   exe.datatype and iff.datatype, whose RomTag is in their data hunk).
+- (getversion <name>) without (resident) reads the version from the
+  file only, as the CBM installer does; it no longer opens a library or
+  device of that name. (getversion "version.library") is 0 unless there
+  is such a file in the current drawer.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

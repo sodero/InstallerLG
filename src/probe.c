@@ -944,99 +944,6 @@ static int32_t h_getversion_res(const char *name)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_getversion_dev
-// Description: Helper for n_getversion. Get device version.
-// Input:       char *name: Filename.
-// Return:      int32_t:    File version.
-//------------------------------------------------------------------------------
-static int32_t h_getversion_dev(const char *name)
-{
-    // Failure.
-    int32_t ver = LG_NOVER;
-
-#if defined(AMIGA) && !defined(LG_TEST)
-    struct MsgPort *port = CreateMsgPort();
-
-    if(!port)
-    {
-        // No port.
-        return ver;
-    }
-
-    // Big enough for all devices (magic number from Scout).
-    size_t size = sizeof(struct IOStdReq) + 128;
-
-    // Allocate and initialize standard request.
-    struct IORequest *req = CreateIORequest(port, size);
-
-    if(req)
-    {
-        // We don't know what unit to use. Try something.
-        for(int unit = -1; unit < 16; unit++)
-        {
-            if(OpenDevice(name, unit, req, 0) == 0)
-            {
-                // Translate version and revision to Installer format.
-                if(req->io_Device)
-                {
-                    ver = req->io_Device->dd_Library.lib_Version << 16 |
-                          req->io_Device->dd_Library.lib_Revision;
-                }
-
-                CloseDevice((struct IORequest *) req);
-                break;
-            }
-        }
-
-        DeleteIORequest(req);
-    }
-
-    DeleteMsgPort(port);
-#else
-    (void) name;
-#endif
-
-    // Success or failure.
-    return ver;
-}
-
-//------------------------------------------------------------------------------
-// Name:        h_getversion_lib
-// Description: Helper for n_getversion. Get library version.
-// Input:       char *name: Library name.
-// Return:      int32_t:    Library version.
-//------------------------------------------------------------------------------
-static int32_t h_getversion_lib(const char *name)
-{
-    const char *suf = ".library", *pos = strstr(name, suf);
-
-    // A library suffix is required.
-    if(!pos || strcasecmp(suf, pos))
-    {
-        return LG_NOVER;
-    }
-
-    // Assume failure.
-    int32_t ver = LG_NOVER;
-
-#if defined(AMIGA) && !defined(LG_TEST)
-    struct Library *lib = OpenLibrary(name, 0);
-    // Assume that 'name' is a library that can be opened.
-    if(lib)
-    {
-        // Get version and revision.
-        ver = (lib->lib_Version << 16) | lib->lib_Revision;
-
-        // Library is no longer needed.
-        CloseLibrary(lib);
-    }
-#endif
-
-    // Success or failure.
-    return ver;
-}
-
-//------------------------------------------------------------------------------
 // Name:        h_strtol
 // Description: Helper for h_getversion_str. Read a decimal number the way
 //              StrToLong() in dos.library does: leading spaces and tabs are
@@ -1923,28 +1830,11 @@ entry_p n_getversion(entry_p contxt)
             R_NUM((ver == LG_NOVER) ? 0 : ver);
         }
 
-        // Get file version.
+        // Like the CBM installer, get the version from the file only, without
+        // (resident) no library or device is opened. (getversion
+        // "version.library") is the version of a file of that name in the
+        // current directory, 0 if there is none.
         ver = h_getversion_file(name);
-
-        // Without a version in the file, the file might be a library, try to
-        // get the library version and use that instead.
-        ver = ver == LG_NOVER ? h_getversion_lib(name) : ver;
-
-        // Only attempt to open library / device if file doesn't exist.
-        if(h_exists(file) == LG_NONE)
-        {
-            if(ver == LG_NOVER)
-            {
-                // Get library version.
-                ver = h_getversion_lib(file);
-            }
-
-            if(ver == LG_NOVER)
-            {
-                // Get device version.
-                ver = h_getversion_dev(file);
-            }
-        }
 #ifdef __MORPHOS__
         if(ver == LG_NOVER && !strcasecmp("morphos", name))
         {
