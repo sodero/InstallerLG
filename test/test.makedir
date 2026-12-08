@@ -46,3 +46,6 @@
 (makedir "_md_" "b") ; "rm -rf _md_","Line 1: Too many arguments 'makedir' 0","test ! -d _md_"
 (if 0 (makedir "_md_" "b")) (exists "_md_") ; "rm -rf _md_","0","printf '(if 0 (makedir a b))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
 (makedir "_md_") ; "rm -rf _md_","1","rm -rf _md_ && printf '(makedir a b)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 10 && rm _w"
+(makedir "_md_/a/b" (infos)) ; "rm -Rf _md_ _md_.info","1","test -f _md_.info && test -f _md_/a.info && test -f _md_/a/b.info && rm -Rf _md_ _md_.info"
+(makedir "_md_/a/" (infos)) ; "rm -Rf _md_ _md_.info && mkdir _md_ && touch _md_.info","1","test ! -s _md_.info && test -f _md_/a.info && test ! -f _md_/a/.info && rm -Rf _md_ _md_.info"
+(makedir "_md_/a") ; "rm -Rf _md_ _md_.info","1","test ! -f _md_.info && test ! -f _md_/a.info && rm -Rf _md_ _md_.info"

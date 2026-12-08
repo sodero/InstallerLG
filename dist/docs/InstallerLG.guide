@@ -373,6 +373,10 @@ Russian translation.
   installer: (if <cond> (infos)) is no longer evaluated again after the
   copy has begun, and a statement run again, e.g. in a (while) loop, no
   longer gets the options of its last run.
+- (makedir <path> (infos)) gives every drawer of the path an icon if it
+  has none, as the CBM installer does, not only the last one: (makedir
+  "SYS:Datatypes/Docs/HyperText" (infos)) also writes Datatypes.info and
+  Docs.info.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

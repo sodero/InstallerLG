@@ -1728,8 +1728,10 @@ static bool h_makedir(entry_p contxt, const char *dst)
         return false;
     }
 
-    // Create icon if (infos) is set. Ignore errors. Like the CBM installer,
-    // a/b/ gets the icon a/b.info and volumes and assigns get none.
+    // Create icons if (infos) is set. Ignore errors. Like the CBM installer,
+    // every drawer in the path that has no icon gets one, from the first to
+    // the last, also those that were there before. a/b/ is a/b, volumes and
+    // assigns get none, nor do "." and "..".
     if(opt(contxt, OPT_INFOS))
     {
         char *nam = DBG_ALLOC(strdup(h_suffix(dst, "")));
@@ -1739,7 +1741,36 @@ static bool h_makedir(entry_p contxt, const char *dst)
             return false;
         }
 
-        (void) h_makedir_create_icon(contxt, nam);
+        for(size_t ndx = 0, beg = 0; ; ndx++)
+        {
+            char chr = nam[ndx];
+
+            // The end of a drawer name.
+            if(chr == '/' || chr == '\0')
+            {
+                nam[ndx] = '\0';
+
+                if(ndx > beg && strcmp(nam + beg, ".") &&
+                   strcmp(nam + beg, ".."))
+                {
+                    (void) h_makedir_create_icon(contxt, nam);
+                }
+
+                nam[ndx] = chr;
+                beg = ndx + 1;
+            }
+            // A volume or an assign.
+            else if(chr == ':')
+            {
+                beg = ndx + 1;
+            }
+
+            if(!chr)
+            {
+                break;
+            }
+        }
+
         free(nam);
     }
 
