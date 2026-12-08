@@ -31,6 +31,7 @@ entry_p custom(entry_p entry);
 entry_p native(entry_p entry);
 entry_p opt(entry_p contxt, opt_t type);
 void opt_new_call(entry_p cmd);
+entry_p opt_cond(entry_p option);
 entry_p con(entry_p contxt);
 bool c_sane(entry_p contxt, size_t cnt);
 bool s_sane(entry_p contxt, size_t cnt);
