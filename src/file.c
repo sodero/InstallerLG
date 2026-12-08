@@ -3192,6 +3192,22 @@ entry_p n_foreach(entry_p contxt)
     R_NUM(err ? LG_FALSE : LG_TRUE);
 }
 
+#if defined(AMIGA)
+//------------------------------------------------------------------------------
+// Name:        h_assign_exists
+// Description: Find out if there is an assign of a given name.
+// Input:       const char *asn:    The name of the assign, without colon.
+// Return:      bool:               'true' if it exists, 'false' otherwise.
+//------------------------------------------------------------------------------
+static bool h_assign_exists(const char *asn)
+{
+    struct DosList *dl = (struct DosList *) LockDosList(LDF_ASSIGNS | LDF_READ);
+    bool res = dl && FindDosEntry(dl, asn, LDF_ASSIGNS);
+    UnLockDosList(LDF_ASSIGNS | LDF_READ);
+    return res;
+}
+#endif /* AMIGA */
+
 //------------------------------------------------------------------------------
 // (makeassign <assign> [<path>] (safe)) ; note: <assign> doesn't need `:''
 //     create an assignment
@@ -3252,16 +3268,11 @@ entry_p n_makeassign(entry_p contxt)
         // Disable auto request.
         p->pr_WindowPtr = (APTR) -1L;
 
-        if(h_exists(asn))
-        {
-            // Remove assign.
-            res = AssignLock(asn, (BPTR) NULL) ? LG_TRUE : LG_FALSE;
-        }
-        else
-        {
-            // No such assign.
-            res = LG_TRUE;
-        }
+        // Like the CBM installer, remove the assign by its name. The name is
+        // not a path; "Homer" is the assign Homer:, not a file in the current
+        // directory. It's not an error if there is no such assign.
+        res = AssignLock(asn, (BPTR) NULL) || !h_assign_exists(asn) ?
+              LG_TRUE : LG_FALSE;
 
         if(!get_num(contxt, "@strict"))
         {

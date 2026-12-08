@@ -352,6 +352,10 @@ Russian translation.
   (delopts) without arguments changes nothing. InstallerLG added them
   to the options set by an earlier (delopts), so they could not be
   taken away again.
+- (makeassign <name>) removes the assign, as the CBM installer does.
+  InstallerLG looked for a file of that name in the current drawer and
+  left the assign in place when there was none, e.g. Homer: after
+  (makeassign "Homer" (safe)).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
