@@ -599,7 +599,9 @@ static int32_t h_filetree_type(entry_p contxt, const char *srt,
 //              goes with its entry, like in the CBM installer: h_copyfile()
 //              copies the icon of a file and h_filetree() adds the icon of a
 //              directory after it. Otherwise it would be copied twice, the
-//              second time undoing (noposition).
+//              second time undoing (noposition). Also like the CBM installer
+//              (0x84ba), with (files) and a (pattern) the icon of a file is
+//              left out, (infos) or not, whether the file is copied or not.
 // Input:       entry_p contxt:     The execution context.
 //              const char *srt:    Source root.
 //              const char *src:    The directory entry.
@@ -621,8 +623,9 @@ static bool h_filetree_skip(entry_p contxt, const char *srt, const char *src,
 
     size_t len = strlen(src);
 
-    // Only icons, and only with (infos).
-    if(!infos || len <= 5 || strcasecmp(src + len - 5, ".info"))
+    // Only icons, and only with (infos) or with (files) and a (pattern).
+    if((!infos && !(files && pattern)) || len <= 5 ||
+       strcasecmp(src + len - 5, ".info"))
     {
         return false;
     }
@@ -639,10 +642,15 @@ static bool h_filetree_skip(entry_p contxt, const char *srt, const char *src,
     own[len - 5] = '\0';
 
     // Is it copied?
-    int32_t type = h_filetree_type(contxt, srt, pattern, own);
+    int32_t type = infos ? h_filetree_type(contxt, srt, pattern, own) :
+                   LG_NONE;
+
+    // Is it a file? With (files), neither (infos) nor the (pattern) matter.
+    bool skip = type == LG_FILE || (type == LG_DIR && !files) ||
+                (files && pattern && h_exists(own) == LG_FILE);
     free(own);
 
-    return type == LG_FILE || (type == LG_DIR && !files);
+    return skip;
 }
 
 //------------------------------------------------------------------------------

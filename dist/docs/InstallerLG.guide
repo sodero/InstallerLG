@@ -380,6 +380,9 @@ Russian translation.
 - (settooltype "TYPE" <value>) on an icon whose TYPE has no value
   ("TYPE" or "TYPE=") adds another TYPE after the other tool types, as
   the CBM installer does, which only finds tool types with a value.
+- (copyfiles (files) (pattern ..)) leaves out the icon of every file in
+  the source drawer, with or without (infos), as the CBM installer does;
+  icons of drawers and icons without a file are copied as before.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
