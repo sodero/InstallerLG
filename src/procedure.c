@@ -23,7 +23,9 @@
 //              (f1 a1 a2 ... ) is transformed into a format string expression
 //              ("%ld%ld" a1 a2 ...) if the function ('f1') is not defined and
 //              a symbol ('f1') that can be resolved as a format string exists.
-//              In strict mode this isn't allowed.
+//              In strict mode this isn't allowed. The CBM installer does the
+//              same with a variable that holds a string (0x9730); a name that
+//              isn't set is an error there.
 // Input:       entry_p contxt: Execution context.
 // Return:      entry_p:        Resolved STRING result.
 //------------------------------------------------------------------------------
@@ -63,6 +65,34 @@ static entry_p h_gosub_fmt(entry_p contxt)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_gosub_predef
+// Description: Helper for n_gosub. Whether a variable is one of the option
+//              names that InstallerLG sets for (optional), such as 'fail', and
+//              still has the value it got then. They aren't variables in the
+//              CBM installer, so calling them is calling a name that isn't set
+//              (TragicWB-1.3: (fail "...")).
+// Input:       entry_p sym:    A SYMBOL.
+// Return:      bool:           'true' if it is, 'false' otherwise.
+//------------------------------------------------------------------------------
+static bool h_gosub_predef(entry_p sym)
+{
+    static const char *nam[] = { "fail", "nofail", "oknodelete", "force",
+                                 "askuser" };
+
+    for(size_t i = 0; i < sizeof(nam) / sizeof(nam[0]); i++)
+    {
+        if(!strcasecmp(sym->name, nam[i]))
+        {
+            entry_p val = sym->resolved;
+            return val && val->type == STRING && val->name &&
+                   !strcmp(val->name, nam[i]);
+        }
+    }
+
+    return false;
+}
+
+//------------------------------------------------------------------------------
 // (<procedure-name>)
 //
 // Trampoline function for invoking user defined procedures.
@@ -73,6 +103,9 @@ entry_p n_gosub(entry_p contxt)
 {
     LG_ASSERT(s_sane(global(contxt), 0), end());
     bool strict = get_num(contxt, "@strict") == LG_TRUE;
+
+    // Set if a variable has the name, see h_gosub_fmt().
+    bool var = false;
 
     // Search for a procedure that matches the reference name.
     for(entry_p *cus = global(contxt)->symbols; exists(*cus); cus++)
@@ -92,6 +125,7 @@ entry_p n_gosub(entry_p contxt)
         // See above. Ambiguous form.
         if((*cus)->type == SYMBOL)
         {
+            var = !h_gosub_predef(*cus);
             break;
         }
 
@@ -154,9 +188,11 @@ entry_p n_gosub(entry_p contxt)
         return end();
     }
 
-    if(strict)
+    // There's no such procedure. Like the CBM installer (0x99a8, "Executing
+    // non-function"), a name that isn't a variable either is an error, also
+    // in sloppy mode.
+    if(strict || !var)
     {
-        // There's no such procedure.
         ERR(ERR_UNDEF_FNC, contxt->name);
         return end();
     }

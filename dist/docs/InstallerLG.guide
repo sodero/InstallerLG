@@ -393,6 +393,12 @@ Russian translation.
   if nothing is copied, because the pattern matches nothing or the
   first choice is missing, nothing is made. (all) without (confirm)
   makes it first, also for an empty source.
+- A call of a name that is neither a procedure nor a variable is an
+  error also when @strict is off, as in the CBM installer ("Executing
+  non-function"); it gave "" and the script went on. A variable that
+  holds a string is still used as a format string. 'fail', 'nofail',
+  'oknodelete', 'force' and 'askuser', which InstallerLG sets for
+  (optional), count as not set here, so (fail "...") stops too.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
