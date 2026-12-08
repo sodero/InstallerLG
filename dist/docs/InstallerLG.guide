@@ -324,6 +324,21 @@ Russian translation.
   in the nearest drawer of it that does. InstallerLG wrote through the
   assign, which only tries its first directory, and failed with "Could
   not write to file" (or, with (optional "nofail"), copied nothing).
+- (copyfiles) and (copylib) accept any mix of "fail", "nofail" and
+  "oknodelete", as the CBM installer does; "nofail" wins over "fail".
+  InstallerLG stopped with "Options are mutually exclusive", also when
+  one of them came from an earlier (delopts).
+- (copyfiles) with (choices) stops at a missing (source) before it
+  makes the destination, as the CBM installer does.
+- (copyfiles) with (optional "nofail") skips the copy without an error
+  when its destination can not be made, e.g. on a volume that is not
+  there, as the CBM installer does.
+- (getassign <device> "d") gives the name of the volume in the device,
+  e.g. "Work:" for DH1, as the CBM installer does; the device name only
+  when it has no volume. InstallerLG gave the device name, and nothing
+  for other option strings with "d".
+- (getdiskspace) of a path that can not be read gives -1 without an
+  error and without requesters; InstallerLG stopped with "Read error".
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

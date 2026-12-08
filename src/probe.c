@@ -553,20 +553,36 @@ entry_p n_getassign(entry_p contxt)
                                 UnLock(l);
                             }
                         }
-                        // Devices. No other options than 'd' are allowed
-                        // in the options string for some reason (in the
-                        // CBM installer).
+                        // Devices. Like the CBM installer, return the name
+                        // of the volume in the device, e.g. "Work:" for DH1.
+                        // Without one, the device name as given if the
+                        // option string is "d", otherwise nothing.
                         else if(bits[i] == LDF_DEVICES)
                         {
-                            if((bits[i] | LDF_READ) == msk)
+                            struct Process *p = (struct Process *)
+                                                FindTask(NULL);
+                            APTR w = p->pr_WindowPtr;
+                            p->pr_WindowPtr = (APTR) -1L;
+                            BPTR l = (BPTR) Lock(r, ACCESS_READ);
+                            p->pr_WindowPtr = w;
+
+                            if(l && NameFromLock(l, r, PATH_MAX))
                             {
-                                // Cut ':'.
-                                r[asnl] = '\0';
+                                UnLock(l);
                             }
                             else
                             {
-                                // Clear.
-                                r[0] = '\0';
+                                UnLock(l);
+
+                                if((bits[i] | LDF_READ) == msk)
+                                {
+                                    snprintf(r, PATH_MAX, "%s", asn);
+                                }
+                                else
+                                {
+                                    // Clear.
+                                    r[0] = '\0';
+                                }
                             }
                         }
 
@@ -674,27 +690,27 @@ entry_p n_getdiskspace(entry_p contxt)
     C_SANE(1, NULL);
 
 #ifdef AMIGA
-    // Attempt to lock path.
+    // The path, evaluated before the requesters are turned off.
     const char *n = str(C_ARG(1));
 
+    // Like the CBM installer, no requesters and no error. A bad path, or one
+    // that the file system can't tell about, gives -1 (Installer.guide).
+    struct Process *p = (struct Process *) FindTask(NULL);
+    APTR w = p->pr_WindowPtr;
+    p->pr_WindowPtr = (APTR) -1L;
+
+    // Attempt to lock path.
     BPTR lock = (BPTR) Lock(n, ACCESS_READ);
-
-    if(!lock)
-    {
-        // Could not acquire a lock on <pathname>.
-        ERR(ERR_READ, n);
-        R_NUM(-1);
-    }
-
     struct InfoData id;
 
     // Retrieve information from lock.
-    if(Info(lock, &id))
+    if(lock && Info(lock, &id))
     {
         long long free = (long long) (id.id_NumBlocks - id.id_NumBlocksUsed)
                                       * id.id_BytesPerBlock;
         // Release lock ASAP.
         UnLock(lock);
+        p->pr_WindowPtr = w;
 #else /* !AMIGA */
         long long free = 1 << 30;
 #endif /* AMIGA */
@@ -730,10 +746,9 @@ entry_p n_getdiskspace(entry_p contxt)
 #ifdef AMIGA
     }
 
+    // Lock() or Info() failed.
     UnLock(lock);
-
-    // Info() failed.
-    ERR(ERR_READ, n);
+    p->pr_WindowPtr = w;
     R_NUM(-1);
 #endif /* AMIGA */
 }
