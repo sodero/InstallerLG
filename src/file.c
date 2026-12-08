@@ -4069,12 +4069,23 @@ static int32_t h_textfile(entry_p contxt)
         return LG_FALSE;
     }
 
+    // Like the CBM installer ("Can't open file"), a file that can't be
+    // written, e.g. in a drawer that doesn't exist, is an error. Check the
+    // descriptor first: not every C library fails fdopen() of -1.
     snprintf(buf_get(B_KEY), buf_len(), "%s.XXXXXX", dst);
-    FILE *tmp = DBG_FOPEN(fdopen(mkstemp(buf_get(B_KEY)), "a"));
+    int fd = mkstemp(buf_get(B_KEY));
+    FILE *tmp = fd < 0 ? NULL : DBG_FOPEN(fdopen(fd, "a"));
 
     if(!tmp)
     {
         // Could not create temp file.
+        if(fd >= 0)
+        {
+            (void) close(fd);
+            (void) remove(buf_get(B_KEY));
+        }
+
+        buf_put(B_KEY);
         ERR(ERR_WRITE_FILE, dst);
         return LG_FALSE;
     }
@@ -4120,7 +4131,12 @@ static int32_t h_textfile(entry_p contxt)
         }
     }
 
-    // Temp file should contain everything by now.
+    // Temp file should contain everything by now, unless writing failed.
+    if(ferror(tmp) && NOT_ERR)
+    {
+        ERR(ERR_WRITE_FILE, dst);
+    }
+
     h_fclose(&tmp);
 
     if(DID_ERR)
@@ -4133,8 +4149,17 @@ static int32_t h_textfile(entry_p contxt)
     (void) chmod(dst, POSIX_RWX_MASK);
     (void) remove(dst);
 
-    // Rename temp file to its proper (output) name.
-    return rename(buf_put(B_KEY), dst) ? LG_FALSE : LG_TRUE;
+    // Rename temp file to its proper (output) name. If that fails, nothing is
+    // written, so say so (see above).
+    if(rename(buf_get(B_KEY), dst))
+    {
+        (void) remove(buf_put(B_KEY));
+        ERR(ERR_WRITE_FILE, dst);
+        return LG_FALSE;
+    }
+
+    buf_put(B_KEY);
+    return LG_TRUE;
 }
 
 //------------------------------------------------------------------------------
