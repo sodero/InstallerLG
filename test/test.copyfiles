@@ -219,3 +219,5 @@
 (delopts "nofail") (copyfiles (source "_cfs_") (dest "_cfd_") (all) (optional "force")) (copyfiles (source "_cfx_") (dest "_cfd_") (all)) (+ 2) ; "rm -Rf _cfs_ _cfd_ _cfx_ && mkdir _cfs_ && touch _cfs_/1","sc N0B0 ec 2","test -f _cfd_/1 && rm -Rf _cfs_ _cfd_"
 (copyfiles (source "_cfx_") (dest "_cfd_") (all) (optional)) (+ 2) ; "rm -Rf _cfx_ _cfd_","2","test ! -e _cfd_"
 (copyfiles (source "_cfx_") (dest "_cfd_") (all) (optional "")) (+ 2) ; "rm -Rf _cfx_ _cfd_","Line 1: No such file or directory '_cfx_' 0","test ! -e _cfd_"
+(copyfiles (source "_cff_") (dest "_cfd_") (if (= (exists "_cfd_/_cff_") 0) (infos))) ; "rm -Rf _cff_ _cff_.info _cfd_ && touch _cff_ _cff_.info","sc N0B0 ec _cfd_","test -f _cfd_/_cff_ && test -f _cfd_/_cff_.info && rm -Rf _cff_ _cff_.info _cfd_"
+(set n 0) (while (< n 2) (copyfiles (source "_cff_") (dest (cat "_cfd" n)) (if (= n 0) (infos))) (set n (+ n 1))) ; "rm -Rf _cff_ _cff_.info _cfd0 _cfd1 && touch _cff_ _cff_.info","sc N0B0 ec sc ec 2","test -f _cfd0/_cff_.info && test -f _cfd1/_cff_ && test ! -f _cfd1/_cff_.info && rm -Rf _cff_ _cff_.info _cfd0 _cfd1"

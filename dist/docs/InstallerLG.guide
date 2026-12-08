@@ -369,6 +369,10 @@ Russian translation.
   file only, as the CBM installer does; it no longer opens a library or
   device of that name. (getversion "version.library") is 0 unless there
   is such a file in the current drawer.
+- The options of a statement are decided once per call, as in the CBM
+  installer: (if <cond> (infos)) is no longer evaluated again after the
+  copy has begun, and a statement run again, e.g. in a (while) loop, no
+  longer gets the options of its last run.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
