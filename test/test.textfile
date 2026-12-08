@@ -105,3 +105,5 @@
 (textfile (append "1" (dest "_tf_"))) ; "touch _tf_ && chmod +w _tf_ && rm -Rf _tf_","1","cmp _tf_ ../test/data.textfile.1 && rm -Rf _tf_"
 (textfile (dest "_tf_") (append (include "_ta_") (dest "_tf_"))) ; "touch _tf_ _ta_ && chmod +w _tf_ _ta_ && rm -Rf _tf_ _ta_ && cp ../test/data.textfile.a _ta_","1","cmp _tf_ ../test/data.textfile.a && rm -Rf _tf_ _ta_"
 (textfile (dest "_tf_") (append)) ; "","Line 1: syntax error, unexpected ')' ')'",""
+(textfile (dest "_tfd_") (append "a")) ; "rm -Rf _tfd_ && mkdir _tfd_ && touch _tfd_/x","Line 1: Could not write to file '_tfd_' 0","test -f _tfd_/x && rm -Rf _tfd_ && test $(ls -d _tfd_.* 2>/dev/null | wc -l) = 0"
+(set @strict 0) (textfile (dest "_tfd_/_tfd_") (append "a")) ; "rm -Rf _tfd_","Line 1: Could not write to file '_tfd_/_tfd_' 0","test ! -e _tfd_"

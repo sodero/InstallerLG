@@ -1,7 +1,7 @@
 (debug undef) ; "","<NIL> 1",""
 (debug (procedure test (debug "d"))) ; "","test 1",""
 (set @strict 0) (debug undef) ; "","<NIL> 1",""
-(set @strict 0) (debug (undef)) ; "","1",""
+(set @strict 0) (debug (undef)) ; "","Line 1: Undefined function 'undef' <NIL> 0",""
 (set @strict 1) (debug undef) ; "","<NIL> 1",""
 (set @strict 1) (debug undef) (+ 2 @strict); "","<NIL> 3",""
 (set @strict 0) (debug undef) (+ 2 @strict); "","<NIL> 2",""

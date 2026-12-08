@@ -306,13 +306,13 @@ static entry_p opt_last;
 // Name:        opt_new_call
 // Description: Forget the options of a command, and what its conditional
 //              options resolved to, before the command is called (again).
-// Input:       entry_p native:  The command.
+// Input:       entry_p cmd:     The command.
 // Return:      -
 //------------------------------------------------------------------------------
-void opt_new_call(entry_p native)
+void opt_new_call(entry_p cmd)
 {
     // The options of the last call must not be used.
-    opt_last = opt_last == native ? NULL : opt_last;
+    opt_last = opt_last == cmd ? NULL : opt_last;
 
     for(size_t i = 0; opt_dyn_cnt && i < OPT_DYN; i++)
     {
@@ -324,7 +324,7 @@ void opt_new_call(entry_p native)
             own = own->parent;
         }
 
-        if(opt_dyn[i].opt && own == native)
+        if(opt_dyn[i].opt && own == cmd)
         {
             opt_dyn[i].opt = opt_dyn[i].res = NULL;
             opt_dyn_cnt--;

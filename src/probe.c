@@ -948,26 +948,26 @@ static int32_t h_getversion_res(const char *name)
 // Description: Helper for h_getversion_str. Read a decimal number the way
 //              StrToLong() in dos.library does: leading spaces and tabs are
 //              skipped and an optional sign is allowed.
-// Input:       const char *str:    String, ending with '\0'.
+// Input:       const char *txt:    String, ending with '\0'.
 //              int32_t *val:       The number.
 // Return:      size_t:             Characters read, 0 if there is no number.
 //------------------------------------------------------------------------------
-static size_t h_strtol(const char *str, int32_t *val)
+static size_t h_strtol(const char *txt, int32_t *val)
 {
-    size_t pos = strspn(str, " \t");
-    bool neg = str[pos] == '-';
+    size_t pos = strspn(txt, " \t");
+    bool neg = txt[pos] == '-';
     uint32_t acc = 0;
 
-    pos += (str[pos] == '-' || str[pos] == '+') ? 1 : 0;
+    pos += (txt[pos] == '-' || txt[pos] == '+') ? 1 : 0;
 
-    if(!isdigit((unsigned char) str[pos]))
+    if(!isdigit((unsigned char) txt[pos]))
     {
         return 0;
     }
 
-    while(isdigit((unsigned char) str[pos]))
+    while(isdigit((unsigned char) txt[pos]))
     {
-        acc = acc * 10 + (uint32_t) (str[pos++] - '0');
+        acc = acc * 10 + (uint32_t) (txt[pos++] - '0');
     }
 
     *val = neg ? (int32_t) (0 - acc) : (int32_t) acc;
@@ -981,36 +981,36 @@ static size_t h_strtol(const char *str, int32_t *val)
 //              word, the name, and read 'version.revision' from the first
 //              word after it that begins with a digit. Words end at a space, a
 //              line feed or '\0'.
-// Input:       const char *str:    What follows '$VER: ', ending with '\0'.
+// Input:       const char *txt:    What follows '$VER: ', ending with '\0'.
 // Return:      int32_t:            Version or LG_NOVER.
 //------------------------------------------------------------------------------
-static int32_t h_getversion_str(const char *str)
+static int32_t h_getversion_str(const char *txt)
 {
-    size_t pos = strspn(str, " ");
+    size_t pos = strspn(txt, " ");
 
     // Skip the name, and then words until one begins with a digit. A carriage
     // return ends the search, but not a word (as in the CBM installer).
     do
     {
-        pos += strcspn(str + pos, " \n");
-        pos += strspn(str + pos, " ");
+        pos += strcspn(txt + pos, " \n");
+        pos += strspn(txt + pos, " ");
     }
-    while(str[pos] && str[pos] != '\n' && str[pos] != '\r' &&
-          !isdigit((unsigned char) str[pos]));
+    while(txt[pos] && txt[pos] != '\n' && txt[pos] != '\r' &&
+          !isdigit((unsigned char) txt[pos]));
 
     int32_t maj = 0, rev = 0;
-    size_t len = isdigit((unsigned char) str[pos]) ? h_strtol(str + pos, &maj)
+    size_t len = isdigit((unsigned char) txt[pos]) ? h_strtol(txt + pos, &maj)
                  : 0;
 
     // A '.' must follow, spaces before it are allowed.
-    if(!len || !str[pos += len])
+    if(!len || !txt[pos += len])
     {
         return LG_NOVER;
     }
 
-    pos += strspn(str + pos, " ");
+    pos += strspn(txt + pos, " ");
 
-    if(str[pos] != '.' || !h_strtol(str + pos + 1, &rev))
+    if(txt[pos] != '.' || !h_strtol(txt + pos + 1, &rev))
     {
         return LG_NOVER;
     }
