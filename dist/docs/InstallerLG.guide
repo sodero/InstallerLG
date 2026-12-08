@@ -339,6 +339,10 @@ Russian translation.
   for other option strings with "d".
 - (getdiskspace) of a path that can not be read gives -1 without an
   error and without requesters; InstallerLG stopped with "Read error".
+- (optional) replaces the default options set by (delopts) for its
+  statement, as in the CBM installer, where (delopts) sets the options
+  it names for all statements that follow. InstallerLG added them to
+  the statement's own options.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

@@ -168,6 +168,13 @@ entry_p native(entry_p entry)
 }
 
 //------------------------------------------------------------------------------
+// The options set by (delopts) for the rest of the script. Like in the CBM
+// installer, (delopts) sets the options it names as the default options of all
+// statements that follow.
+//------------------------------------------------------------------------------
+static bool opt_dflt[OPT_LAST];
+
+//------------------------------------------------------------------------------
 // Name:        get_fake_opt
 // Description: Populate option cache using fake option.
 // Input:       entry_p fake:   OPT_OPTIONAL or OPT_DELOPTS.
@@ -176,6 +183,16 @@ entry_p native(entry_p entry)
 //------------------------------------------------------------------------------
 static void get_fake_opt(entry_p fake, entry_p *cache)
 {
+    // Like in the CBM installer, (optional) replaces the options of the
+    // statement, the default options set by (delopts) included.
+    if(fake->id == OPT_OPTIONAL)
+    {
+        for(size_t i = OPT_ASKUSER; i <= OPT_OKNODELETE; i++)
+        {
+            cache[i] = NULL;
+        }
+    }
+
     // Translate strings to options.
     for(size_t i = 0; exists(fake->children[i]); i++)
     {
@@ -188,35 +205,40 @@ static void get_fake_opt(entry_p fake, entry_p *cache)
 
         bool rm = fake->children[i]->parent->id == OPT_DELOPTS;
 
-        // Compare all strings unless the current option is deleted.
+        // Compare all strings unless the option is already set by (delopts).
         if(cache[OPT_FAIL] != end() && !strcasecmp(name, "fail"))
         {
-            // Delete or set depending on parent.
+            // Set for the rest of the script or the statement.
             cache[OPT_FAIL] = rm ? end() : fake->children[i];
+            opt_dflt[OPT_FAIL] = opt_dflt[OPT_FAIL] || rm;
         }
         else
         if(cache[OPT_FORCE] != end() && !strcasecmp(name, "force"))
         {
-            // Delete or set depending on parent.
+            // Set for the rest of the script or the statement.
             cache[OPT_FORCE] = rm ? end() : fake->children[i];
+            opt_dflt[OPT_FORCE] = opt_dflt[OPT_FORCE] || rm;
         }
         else
         if(cache[OPT_NOFAIL] != end() && !strcasecmp(name, "nofail"))
         {
-            // Delete or set depending on parent.
+            // Set for the rest of the script or the statement.
             cache[OPT_NOFAIL] = rm ? end() : fake->children[i];
+            opt_dflt[OPT_NOFAIL] = opt_dflt[OPT_NOFAIL] || rm;
         }
         else
         if(cache[OPT_ASKUSER] != end() && !strcasecmp(name, "askuser"))
         {
-            // Delete or set depending on parent.
+            // Set for the rest of the script or the statement.
             cache[OPT_ASKUSER] = rm ? end() : fake->children[i];
+            opt_dflt[OPT_ASKUSER] = opt_dflt[OPT_ASKUSER] || rm;
         }
         else
         if(cache[OPT_OKNODELETE] != end() && !strcasecmp(name, "oknodelete"))
         {
-            // Delete or set depending on parent.
+            // Set for the rest of the script or the statement.
             cache[OPT_OKNODELETE] = rm ? end() : fake->children[i];
+            opt_dflt[OPT_OKNODELETE] = opt_dflt[OPT_OKNODELETE] || rm;
         }
     }
 }
@@ -406,14 +428,11 @@ static void opt_clear_cache(entry_p *cache)
         cache[i] = NULL;
     }
 
-    // Reset options affected by (delopts) unless they're deleted.
+    // Reset options affected by (delopts) to their defaults. The sentinel value
+    // is used for those set by (delopts).
     for(size_t i = OPT_ASKUSER; i < OPT_INIT; i++)
     {
-        // Sentinel value is used if deleted by (delopts).
-        if(cache[i] != end())
-        {
-            cache[i] = NULL;
-        }
+        cache[i] = opt_dflt[i] ? end() : NULL;
     }
 
     // Set final sentinel.
@@ -434,8 +453,8 @@ entry_p opt(entry_p contxt, opt_t type)
     // We need a valid context.
     if(!contxt || !contxt->children)
     {
-        // Return cached value if permanently set (delopts).
-        return cache[type] == end() ? end() : NULL;
+        // Return the default if permanently set (delopts).
+        return opt_dflt[type] ? end() : NULL;
     }
 
     // Return cached value if cache is full.
