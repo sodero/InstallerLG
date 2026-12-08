@@ -406,6 +406,10 @@ Russian translation.
   doesn't exist, deletes nothing and succeeds, as in the CBM installer.
   On Amiga systems a pattern in a missing drawer gave "Could not delete
   file".
+- (askfile) and (askdir) without (newpath) keep a default that exists,
+  file or drawer, as the CBM installer does; only a default that doesn't
+  exist is replaced by its nearest existing parent. An existing file
+  given as the default of (askfile) was cut down to its drawer.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
