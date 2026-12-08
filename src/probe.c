@@ -1371,9 +1371,12 @@ static int32_t h_getversion_ids(const char *ids, size_t max)
 //------------------------------------------------------------------------------
 // Name:        h_getversion_hunk
 // Description: Helper for h_getversion_seg. Get the version of a hunk file
-//              (AmigaOS 3) from the ID string of the RomTag (struct Resident)
-//              in its first hunk, as the CBM installer does it for files
-//              without a version string.
+//              (AmigaOS 3) from the ID string of its first RomTag (struct
+//              Resident), as the CBM installer does it for files without a
+//              version string. The CBM installer LoadSegs the file and looks
+//              from the start of the first hunk as far as four times its size
+//              in memory, which often reaches the hunks loaded after it. Here
+//              the hunks are assumed to be in memory one after another.
 // Input:       const unsigned char *dat:   File contents.
 //              size_t len:                 File size.
 // Return:      int32_t:                    Version or LG_NOVER.
@@ -1404,6 +1407,9 @@ static int32_t h_getversion_hunk(const unsigned char *dat, size_t len)
         return LG_NOVER;
     }
 
+    // The hunk sizes, read again below.
+    struct hunk_t tab = hnk;
+
     // Skip the hunk sizes. Both memory flags set means an extra long.
     for(uint32_t ndx = fst; !hnk.err; ndx++)
     {
@@ -1422,60 +1428,102 @@ static int32_t h_getversion_hunk(const unsigned char *dat, size_t len)
     size_t top = hnk.pos, pos, siz, rel_p, rel_s;
     uint32_t tgt;
 
-    // Get the contents of the first hunk.
-    if(!h_hunk_walk(&hnk, &pos, &siz, UINT32_MAX, &tgt))
-    {
-        return LG_NOVER;
-    }
+    // How far the CBM installer looks and how far into it the current hunk
+    // is. In memory, a hunk takes its size and 8 bytes, rounded up to 8.
+    uint64_t rng = 0, dst = 0;
+    uint32_t mem = 0;
 
-    // Find the first RomTag, a struct Resident that points to itself.
-    for(uint32_t off = 0; (size_t) off + 26 <= siz; off += 2)
+    for(uint32_t cur = fst; cur == fst || dst < rng; cur++)
     {
-        const unsigned char *rtp = dat + pos + off;
+        // Size and memory type of the current hunk. Both memory flags set
+        // means an extra long.
+        uint32_t hsz = h_hunk_get(&tab, 4), typ = hsz >> 30;
+        uint64_t all = (uint64_t) (hsz & 0x3fffffff) * 4 + 8;
 
-        // rt_MatchWord and rt_MatchTag.
-        if(rtp[0] != 0x4a || rtp[1] != 0xfc || (((uint32_t) rtp[2] << 24) |
-           ((uint32_t) rtp[3] << 16) | ((uint32_t) rtp[4] << 8) | rtp[5]) != off)
+        if(typ == 3)
         {
-            continue;
+            (void) h_hunk_get(&tab, 4);
         }
 
-        // rt_MatchTag must be relocated to the first hunk.
-        hnk.pos = top;
-
-        if(!h_hunk_walk(&hnk, &rel_p, &rel_s, off + 2, &tgt) || tgt != fst)
+        // The range is four times the size of the first hunk. Hunks of
+        // another memory type are somewhere else in memory.
+        if(cur == fst)
         {
-            continue;
+            mem = typ;
+            rng = all * 4;
         }
 
-        // rt_IdString, an offset in the hunk it is relocated to.
-        uint32_t ids = ((uint32_t) rtp[18] << 24) | ((uint32_t) rtp[19] << 16) |
-                       ((uint32_t) rtp[20] << 8) | rtp[21];
+        // Get the contents of the current hunk.
+        size_t beg = hnk.pos;
 
-        hnk.pos = top;
-
-        if(!h_hunk_walk(&hnk, &rel_p, &rel_s, off + 18, &tgt) || tgt < fst ||
-           tgt > lst)
+        if(tab.err || !h_hunk_walk(&hnk, &pos, &siz, UINT32_MAX, &tgt))
         {
-            // No ID string. The CBM installer then initialises the library
-            // base from rt_Init, which is not done here.
             return LG_NOVER;
         }
 
-        // Find the hunk of the ID string.
-        hnk.pos = top;
+        size_t nxt = hnk.pos;
 
-        for(uint32_t ndx = fst, non; ndx <= tgt; ndx++)
+        // Find the first RomTag, a struct Resident that points to itself.
+        for(uint32_t off = 0; typ == mem && (size_t) off + 26 <= siz &&
+            dst + off < rng; off += 2)
         {
-            if(!h_hunk_walk(&hnk, &rel_p, &rel_s, UINT32_MAX, &non))
+            const unsigned char *rtp = dat + pos + off;
+
+            // rt_MatchWord and rt_MatchTag.
+            if(rtp[0] != 0x4a || rtp[1] != 0xfc || (((uint32_t) rtp[2] << 24) |
+               ((uint32_t) rtp[3] << 16) | ((uint32_t) rtp[4] << 8) |
+               rtp[5]) != off)
             {
+                continue;
+            }
+
+            // rt_MatchTag must be relocated to the current hunk.
+            hnk.pos = beg;
+
+            if(!h_hunk_walk(&hnk, &rel_p, &rel_s, off + 2, &tgt) || tgt != cur)
+            {
+                continue;
+            }
+
+            // rt_IdString, an offset in the hunk it is relocated to.
+            uint32_t ids = ((uint32_t) rtp[18] << 24) |
+                           ((uint32_t) rtp[19] << 16) |
+                           ((uint32_t) rtp[20] << 8) | rtp[21];
+
+            hnk.pos = beg;
+
+            if(!h_hunk_walk(&hnk, &rel_p, &rel_s, off + 18, &tgt) ||
+               tgt < fst || tgt > lst)
+            {
+                // No ID string. The CBM installer then initialises the
+                // library base from rt_Init, which is not done here.
                 return LG_NOVER;
             }
+
+            // Find the hunk of the ID string.
+            hnk.pos = top;
+
+            for(uint32_t ndx = fst, non; ndx <= tgt; ndx++)
+            {
+                if(!h_hunk_walk(&hnk, &rel_p, &rel_s, UINT32_MAX, &non))
+                {
+                    return LG_NOVER;
+                }
+            }
+
+            // The ID string must be inside the hunk.
+            return ids < rel_s ? h_getversion_ids((const char *) dat + rel_p +
+                   ids, rel_s - ids) : LG_NOVER;
         }
 
-        // The ID string must be inside the hunk.
-        return ids < rel_s ? h_getversion_ids((const char *) dat + rel_p + ids,
-               rel_s - ids) : LG_NOVER;
+        // On to the next hunk.
+        dst += typ == mem ? (all + 7) & ~(uint64_t) 7 : 0;
+        hnk.pos = nxt;
+
+        if(cur == lst)
+        {
+            break;
+        }
     }
 
     // No RomTag.

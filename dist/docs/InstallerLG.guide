@@ -361,6 +361,10 @@ Russian translation.
   chunk size is 36) is found, the first word is the name, the version
   is the first later word that begins with a digit, so "V1.27" is no
   version, and the next '$VER: ' is tried if there is none.
+- A RomTag that is not in the first hunk of a file without a version
+  string gives the version too, if it is within four times the size of
+  the first hunk, as far as the CBM installer looks (e.g. akccplus.library,
+  exe.datatype and iff.datatype, whose RomTag is in their data hunk).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
