@@ -168,6 +168,13 @@ entry_p native(entry_p entry)
 }
 
 //------------------------------------------------------------------------------
+// The options set by (delopts) for the rest of the script. Like in the CBM
+// installer, (delopts) sets the options it names as the default options of all
+// statements that follow, in place of those set by an earlier (delopts).
+//------------------------------------------------------------------------------
+static bool opt_dflt[OPT_LAST];
+
+//------------------------------------------------------------------------------
 // Name:        get_fake_opt
 // Description: Populate option cache using fake option.
 // Input:       entry_p fake:   OPT_OPTIONAL or OPT_DELOPTS.
@@ -176,6 +183,41 @@ entry_p native(entry_p entry)
 //------------------------------------------------------------------------------
 static void get_fake_opt(entry_p fake, entry_p *cache)
 {
+    // The parser gives (optional) and (delopts) without arguments the argument
+    // @null.
+    entry_p arg = fake->children ? fake->children[0] : NULL;
+    bool bare = !exists(arg) || (arg->type == SYMREF && arg->name &&
+                !strcmp(arg->name, "@null") && !exists(fake->children[1]));
+
+    // Like in the CBM installer, (delopts) without arguments does nothing.
+    if(bare && fake->id == OPT_DELOPTS)
+    {
+        return;
+    }
+
+    // Like in the CBM installer, (optional) and (delopts) replace the options
+    // of the statement, the default options included, and (delopts) also
+    // replaces the default options of the statements that follow.
+    for(size_t i = OPT_ASKUSER; i <= OPT_OKNODELETE; i++)
+    {
+        cache[i] = NULL;
+        opt_dflt[i] = fake->id == OPT_DELOPTS ? false : opt_dflt[i];
+    }
+
+    // Without arguments, (optional) is (optional "nofail") in the CBM
+    // installer.
+    if(bare)
+    {
+        cache[OPT_NOFAIL] = fake;
+        return;
+    }
+
+    static const struct { const char *name; opt_t type; } fakes[] =
+    {
+        { "fail", OPT_FAIL }, { "force", OPT_FORCE }, { "nofail", OPT_NOFAIL },
+        { "askuser", OPT_ASKUSER }, { "oknodelete", OPT_OKNODELETE }
+    };
+
     // Translate strings to options.
     for(size_t i = 0; exists(fake->children[i]); i++)
     {
@@ -188,35 +230,15 @@ static void get_fake_opt(entry_p fake, entry_p *cache)
 
         bool rm = fake->children[i]->parent->id == OPT_DELOPTS;
 
-        // Compare all strings unless the current option is deleted.
-        if(cache[OPT_FAIL] != end() && !strcasecmp(name, "fail"))
+        for(size_t j = 0; j < sizeof(fakes) / sizeof(fakes[0]); j++)
         {
-            // Delete or set depending on parent.
-            cache[OPT_FAIL] = rm ? end() : fake->children[i];
-        }
-        else
-        if(cache[OPT_FORCE] != end() && !strcasecmp(name, "force"))
-        {
-            // Delete or set depending on parent.
-            cache[OPT_FORCE] = rm ? end() : fake->children[i];
-        }
-        else
-        if(cache[OPT_NOFAIL] != end() && !strcasecmp(name, "nofail"))
-        {
-            // Delete or set depending on parent.
-            cache[OPT_NOFAIL] = rm ? end() : fake->children[i];
-        }
-        else
-        if(cache[OPT_ASKUSER] != end() && !strcasecmp(name, "askuser"))
-        {
-            // Delete or set depending on parent.
-            cache[OPT_ASKUSER] = rm ? end() : fake->children[i];
-        }
-        else
-        if(cache[OPT_OKNODELETE] != end() && !strcasecmp(name, "oknodelete"))
-        {
-            // Delete or set depending on parent.
-            cache[OPT_OKNODELETE] = rm ? end() : fake->children[i];
+            if(!strcasecmp(name, fakes[j].name))
+            {
+                // Set for the rest of the script or for the statement.
+                cache[fakes[j].type] = rm ? end() : fake->children[i];
+                opt_dflt[fakes[j].type] = opt_dflt[fakes[j].type] || rm;
+                break;
+            }
         }
     }
 }
@@ -406,14 +428,11 @@ static void opt_clear_cache(entry_p *cache)
         cache[i] = NULL;
     }
 
-    // Reset options affected by (delopts) unless they're deleted.
+    // Reset options affected by (delopts) to their defaults. The sentinel value
+    // is used for those set by (delopts).
     for(size_t i = OPT_ASKUSER; i < OPT_INIT; i++)
     {
-        // Sentinel value is used if deleted by (delopts).
-        if(cache[i] != end())
-        {
-            cache[i] = NULL;
-        }
+        cache[i] = opt_dflt[i] ? end() : NULL;
     }
 
     // Set final sentinel.
@@ -434,8 +453,8 @@ entry_p opt(entry_p contxt, opt_t type)
     // We need a valid context.
     if(!contxt || !contxt->children)
     {
-        // Return cached value if permanently set (delopts).
-        return cache[type] == end() ? end() : NULL;
+        // Return the default if permanently set (delopts).
+        return opt_dflt[type] ? end() : NULL;
     }
 
     // Return cached value if cache is full.
