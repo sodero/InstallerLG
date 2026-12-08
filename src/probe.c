@@ -944,149 +944,123 @@ static int32_t h_getversion_res(const char *name)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_getversion_dev
-// Description: Helper for n_getversion. Get device version.
-// Input:       char *name: Filename.
-// Return:      int32_t:    File version.
+// Name:        h_strtol
+// Description: Helper for h_getversion_str. Read a decimal number the way
+//              StrToLong() in dos.library does: leading spaces and tabs are
+//              skipped and an optional sign is allowed.
+// Input:       const char *str:    String, ending with '\0'.
+//              int32_t *val:       The number.
+// Return:      size_t:             Characters read, 0 if there is no number.
 //------------------------------------------------------------------------------
-static int32_t h_getversion_dev(const char *name)
+static size_t h_strtol(const char *str, int32_t *val)
 {
-    // Failure.
-    int32_t ver = LG_NOVER;
+    size_t pos = strspn(str, " \t");
+    bool neg = str[pos] == '-';
+    uint32_t acc = 0;
 
-#if defined(AMIGA) && !defined(LG_TEST)
-    struct MsgPort *port = CreateMsgPort();
+    pos += (str[pos] == '-' || str[pos] == '+') ? 1 : 0;
 
-    if(!port)
+    if(!isdigit((unsigned char) str[pos]))
     {
-        // No port.
-        return ver;
+        return 0;
     }
 
-    // Big enough for all devices (magic number from Scout).
-    size_t size = sizeof(struct IOStdReq) + 128;
-
-    // Allocate and initialize standard request.
-    struct IORequest *req = CreateIORequest(port, size);
-
-    if(req)
+    while(isdigit((unsigned char) str[pos]))
     {
-        // We don't know what unit to use. Try something.
-        for(int unit = -1; unit < 16; unit++)
-        {
-            if(OpenDevice(name, unit, req, 0) == 0)
-            {
-                // Translate version and revision to Installer format.
-                if(req->io_Device)
-                {
-                    ver = req->io_Device->dd_Library.lib_Version << 16 |
-                          req->io_Device->dd_Library.lib_Revision;
-                }
-
-                CloseDevice((struct IORequest *) req);
-                break;
-            }
-        }
-
-        DeleteIORequest(req);
+        acc = acc * 10 + (uint32_t) (str[pos++] - '0');
     }
 
-    DeleteMsgPort(port);
-#else
-    (void) name;
-#endif
-
-    // Success or failure.
-    return ver;
+    *val = neg ? (int32_t) (0 - acc) : (int32_t) acc;
+    return pos;
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_getversion_lib
-// Description: Helper for n_getversion. Get library version.
-// Input:       char *name: Library name.
-// Return:      int32_t:    Library version.
+// Name:        h_getversion_str
+// Description: Helper for h_getversion_key. Get the version from what follows
+//              '$VER: ', the way the CBM installer does it: skip the first
+//              word, the name, and read 'version.revision' from the first
+//              word after it that begins with a digit. Words end at a space, a
+//              line feed or '\0'.
+// Input:       const char *str:    What follows '$VER: ', ending with '\0'.
+// Return:      int32_t:            Version or LG_NOVER.
 //------------------------------------------------------------------------------
-static int32_t h_getversion_lib(const char *name)
+static int32_t h_getversion_str(const char *str)
 {
-    const char *suf = ".library", *pos = strstr(name, suf);
+    size_t pos = strspn(str, " ");
 
-    // A library suffix is required.
-    if(!pos || strcasecmp(suf, pos))
+    // Skip the name, and then words until one begins with a digit. A carriage
+    // return ends the search, but not a word (as in the CBM installer).
+    do
+    {
+        pos += strcspn(str + pos, " \n");
+        pos += strspn(str + pos, " ");
+    }
+    while(str[pos] && str[pos] != '\n' && str[pos] != '\r' &&
+          !isdigit((unsigned char) str[pos]));
+
+    int32_t maj = 0, rev = 0;
+    size_t len = isdigit((unsigned char) str[pos]) ? h_strtol(str + pos, &maj)
+                 : 0;
+
+    // A '.' must follow, spaces before it are allowed.
+    if(!len || !str[pos += len])
     {
         return LG_NOVER;
     }
 
-    // Assume failure.
-    int32_t ver = LG_NOVER;
+    pos += strspn(str + pos, " ");
 
-#if defined(AMIGA) && !defined(LG_TEST)
-    struct Library *lib = OpenLibrary(name, 0);
-    // Assume that 'name' is a library that can be opened.
-    if(lib)
+    if(str[pos] != '.' || !h_strtol(str + pos + 1, &rev))
     {
-        // Get version and revision.
-        ver = (lib->lib_Version << 16) | lib->lib_Revision;
-
-        // Library is no longer needed.
-        CloseLibrary(lib);
+        return LG_NOVER;
     }
-#endif
 
-    // Success or failure.
-    return ver;
+    return (int32_t) (((uint32_t) maj << 16) | (uint32_t) rev);
 }
 
 //------------------------------------------------------------------------------
 // Name:        h_getversion_key
 // Description: Helper for h_getversion_file. Get file version from its version
-//              string, '$VER: name version.revision'.
+//              string, '$VER: name version.revision'. Like the CBM installer,
+//              go on to the next '$VER: ' if there is no version after one.
 // Input:       FILE *file: Open file.
 // Return:      int32_t:    File version or LG_NOVER.
 //------------------------------------------------------------------------------
 static int32_t h_getversion_key(FILE *file)
 {
-    // Invalid version.
-    int32_t ver = LG_NOVER;
-
     // Version key string.
-    const int key[] = {'$','V','E','R',':',' ', 0};
+    const char *key = "$VER: ";
     size_t ndx = 0;
 
-    // Find position of the version key.
-    for(int chr = 0; chr != EOF && key[ndx];
-        ndx = chr == key[ndx] ? ndx + 1 : 0)
+    for(int chr = fgetc(file); chr != EOF; chr = fgetc(file))
     {
-        chr = fgetc(file);
-    }
+        // A character that doesn't match may begin the key, as in '$$VER: '.
+        ndx = chr == key[ndx] ? ndx + 1 : (chr == key[0] ? 1 : 0);
 
-    // Did we find the key?
-    if(!key[ndx])
-    {
-        // Fill up buffer with enough data to hold any realistic version string.
-        fread(buf_get(B_KEY), 1, buf_len(), file);
-
-        // Begin after whitespace.
-        const char *data = strchr(buf_put(B_KEY), ' ');
-
-        if(data)
+        if(key[ndx])
         {
-            // Major and revision.
-            int32_t maj = 0, rev = 0;
-
-            // Version string pattern.
-            const char *pat = "%*[^0123456789]%d.%d%*[^\0]";
-
-            // Try to find version string.
-            if(sscanf(data, pat, &maj, &rev) == 2)
-            {
-                // We found something.
-                ver = (maj << 16) | rev;
-            }
+            continue;
         }
+
+        // Read what follows the key, as much as the CBM installer does.
+        long top = ftell(file);
+        char *buf = buf_get(B_KEY);
+        size_t len = fread(buf, 1, buf_len() < 1024 ? buf_len() : 1024, file);
+        buf[len] = '\0';
+
+        int32_t ver = h_getversion_str(buf_put(B_KEY));
+
+        // Go on after the key if there is no version.
+        if(ver != LG_NOVER || top < 0 || fseek(file, top, SEEK_SET))
+        {
+            return ver;
+        }
+
+        ndx = 0;
     }
 
-    // Valid version or LG_NOVER.
-    return ver;
+    // No version.
+    return LG_NOVER;
 }
 
 // Hunk file reader, used by h_getversion_hunk.
@@ -1304,9 +1278,12 @@ static int32_t h_getversion_ids(const char *ids, size_t max)
 //------------------------------------------------------------------------------
 // Name:        h_getversion_hunk
 // Description: Helper for h_getversion_seg. Get the version of a hunk file
-//              (AmigaOS 3) from the ID string of the RomTag (struct Resident)
-//              in its first hunk, as the CBM installer does it for files
-//              without a version string.
+//              (AmigaOS 3) from the ID string of its first RomTag (struct
+//              Resident), as the CBM installer does it for files without a
+//              version string. The CBM installer LoadSegs the file and looks
+//              from the start of the first hunk as far as four times its size
+//              in memory, which often reaches the hunks loaded after it. Here
+//              the hunks are assumed to be in memory one after another.
 // Input:       const unsigned char *dat:   File contents.
 //              size_t len:                 File size.
 // Return:      int32_t:                    Version or LG_NOVER.
@@ -1337,6 +1314,9 @@ static int32_t h_getversion_hunk(const unsigned char *dat, size_t len)
         return LG_NOVER;
     }
 
+    // The hunk sizes, read again below.
+    struct hunk_t tab = hnk;
+
     // Skip the hunk sizes. Both memory flags set means an extra long.
     for(uint32_t ndx = fst; !hnk.err; ndx++)
     {
@@ -1355,60 +1335,102 @@ static int32_t h_getversion_hunk(const unsigned char *dat, size_t len)
     size_t top = hnk.pos, pos, siz, rel_p, rel_s;
     uint32_t tgt;
 
-    // Get the contents of the first hunk.
-    if(!h_hunk_walk(&hnk, &pos, &siz, UINT32_MAX, &tgt))
-    {
-        return LG_NOVER;
-    }
+    // How far the CBM installer looks and how far into it the current hunk
+    // is. In memory, a hunk takes its size and 8 bytes, rounded up to 8.
+    uint64_t rng = 0, dst = 0;
+    uint32_t mem = 0;
 
-    // Find the first RomTag, a struct Resident that points to itself.
-    for(uint32_t off = 0; (size_t) off + 26 <= siz; off += 2)
+    for(uint32_t cur = fst; cur == fst || dst < rng; cur++)
     {
-        const unsigned char *rtp = dat + pos + off;
+        // Size and memory type of the current hunk. Both memory flags set
+        // means an extra long.
+        uint32_t hsz = h_hunk_get(&tab, 4), typ = hsz >> 30;
+        uint64_t all = (uint64_t) (hsz & 0x3fffffff) * 4 + 8;
 
-        // rt_MatchWord and rt_MatchTag.
-        if(rtp[0] != 0x4a || rtp[1] != 0xfc || (((uint32_t) rtp[2] << 24) |
-           ((uint32_t) rtp[3] << 16) | ((uint32_t) rtp[4] << 8) | rtp[5]) != off)
+        if(typ == 3)
         {
-            continue;
+            (void) h_hunk_get(&tab, 4);
         }
 
-        // rt_MatchTag must be relocated to the first hunk.
-        hnk.pos = top;
-
-        if(!h_hunk_walk(&hnk, &rel_p, &rel_s, off + 2, &tgt) || tgt != fst)
+        // The range is four times the size of the first hunk. Hunks of
+        // another memory type are somewhere else in memory.
+        if(cur == fst)
         {
-            continue;
+            mem = typ;
+            rng = all * 4;
         }
 
-        // rt_IdString, an offset in the hunk it is relocated to.
-        uint32_t ids = ((uint32_t) rtp[18] << 24) | ((uint32_t) rtp[19] << 16) |
-                       ((uint32_t) rtp[20] << 8) | rtp[21];
+        // Get the contents of the current hunk.
+        size_t beg = hnk.pos;
 
-        hnk.pos = top;
-
-        if(!h_hunk_walk(&hnk, &rel_p, &rel_s, off + 18, &tgt) || tgt < fst ||
-           tgt > lst)
+        if(tab.err || !h_hunk_walk(&hnk, &pos, &siz, UINT32_MAX, &tgt))
         {
-            // No ID string. The CBM installer then initialises the library
-            // base from rt_Init, which is not done here.
             return LG_NOVER;
         }
 
-        // Find the hunk of the ID string.
-        hnk.pos = top;
+        size_t nxt = hnk.pos;
 
-        for(uint32_t ndx = fst, non; ndx <= tgt; ndx++)
+        // Find the first RomTag, a struct Resident that points to itself.
+        for(uint32_t off = 0; typ == mem && (size_t) off + 26 <= siz &&
+            dst + off < rng; off += 2)
         {
-            if(!h_hunk_walk(&hnk, &rel_p, &rel_s, UINT32_MAX, &non))
+            const unsigned char *rtp = dat + pos + off;
+
+            // rt_MatchWord and rt_MatchTag.
+            if(rtp[0] != 0x4a || rtp[1] != 0xfc || (((uint32_t) rtp[2] << 24) |
+               ((uint32_t) rtp[3] << 16) | ((uint32_t) rtp[4] << 8) |
+               rtp[5]) != off)
             {
+                continue;
+            }
+
+            // rt_MatchTag must be relocated to the current hunk.
+            hnk.pos = beg;
+
+            if(!h_hunk_walk(&hnk, &rel_p, &rel_s, off + 2, &tgt) || tgt != cur)
+            {
+                continue;
+            }
+
+            // rt_IdString, an offset in the hunk it is relocated to.
+            uint32_t ids = ((uint32_t) rtp[18] << 24) |
+                           ((uint32_t) rtp[19] << 16) |
+                           ((uint32_t) rtp[20] << 8) | rtp[21];
+
+            hnk.pos = beg;
+
+            if(!h_hunk_walk(&hnk, &rel_p, &rel_s, off + 18, &tgt) ||
+               tgt < fst || tgt > lst)
+            {
+                // No ID string. The CBM installer then initialises the
+                // library base from rt_Init, which is not done here.
                 return LG_NOVER;
             }
+
+            // Find the hunk of the ID string.
+            hnk.pos = top;
+
+            for(uint32_t ndx = fst, non; ndx <= tgt; ndx++)
+            {
+                if(!h_hunk_walk(&hnk, &rel_p, &rel_s, UINT32_MAX, &non))
+                {
+                    return LG_NOVER;
+                }
+            }
+
+            // The ID string must be inside the hunk.
+            return ids < rel_s ? h_getversion_ids((const char *) dat + rel_p +
+                   ids, rel_s - ids) : LG_NOVER;
         }
 
-        // The ID string must be inside the hunk.
-        return ids < rel_s ? h_getversion_ids((const char *) dat + rel_p + ids,
-               rel_s - ids) : LG_NOVER;
+        // On to the next hunk.
+        dst += typ == mem ? (all + 7) & ~(uint64_t) 7 : 0;
+        hnk.pos = nxt;
+
+        if(cur == lst)
+        {
+            break;
+        }
     }
 
     // No RomTag.
@@ -1808,28 +1830,11 @@ entry_p n_getversion(entry_p contxt)
             R_NUM((ver == LG_NOVER) ? 0 : ver);
         }
 
-        // Get file version.
+        // Like the CBM installer, get the version from the file only, without
+        // (resident) no library or device is opened. (getversion
+        // "version.library") is the version of a file of that name in the
+        // current directory, 0 if there is none.
         ver = h_getversion_file(name);
-
-        // Without a version in the file, the file might be a library, try to
-        // get the library version and use that instead.
-        ver = ver == LG_NOVER ? h_getversion_lib(name) : ver;
-
-        // Only attempt to open library / device if file doesn't exist.
-        if(h_exists(file) == LG_NONE)
-        {
-            if(ver == LG_NOVER)
-            {
-                // Get library version.
-                ver = h_getversion_lib(file);
-            }
-
-            if(ver == LG_NOVER)
-            {
-                // Get device version.
-                ver = h_getversion_dev(file);
-            }
-        }
 #ifdef __MORPHOS__
         if(ver == LG_NOVER && !strcasecmp("morphos", name))
         {

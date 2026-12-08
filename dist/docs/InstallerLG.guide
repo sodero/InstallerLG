@@ -356,6 +356,19 @@ Russian translation.
   InstallerLG looked for a file of that name in the current drawer and
   left the assign in place when there was none, e.g. Homer: after
   (makeassign "Homer" (safe)).
+- Versions are read from '$VER: ' strings as the CBM installer reads
+  them: '$$VER: ' (as in catalogs and datatype descriptors whose IFF
+  chunk size is 36) is found, the first word is the name, the version
+  is the first later word that begins with a digit, so "V1.27" is no
+  version, and the next '$VER: ' is tried if there is none.
+- A RomTag that is not in the first hunk of a file without a version
+  string gives the version too, if it is within four times the size of
+  the first hunk, as far as the CBM installer looks (e.g. akccplus.library,
+  exe.datatype and iff.datatype, whose RomTag is in their data hunk).
+- (getversion <name>) without (resident) reads the version from the
+  file only, as the CBM installer does; it no longer opens a library or
+  device of that name. (getversion "version.library") is 0 unless there
+  is such a file in the current drawer.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
