@@ -217,3 +217,5 @@
 (delopts "nofail") (copyfiles (source "_cfx_") (dest "_cfd_") (all)) (+ 2) ; "rm -Rf _cfx_ _cfd_","2","test ! -e _cfd_"
 (delopts "nofail") (copyfiles (source "_cfx_") (dest "_cfd_") (all) (optional "force")) (+ 2) ; "rm -Rf _cfx_ _cfd_","Line 1: No such file or directory '_cfx_' 0","test ! -e _cfd_"
 (delopts "nofail") (copyfiles (source "_cfs_") (dest "_cfd_") (all) (optional "force")) (copyfiles (source "_cfx_") (dest "_cfd_") (all)) (+ 2) ; "rm -Rf _cfs_ _cfd_ _cfx_ && mkdir _cfs_ && touch _cfs_/1","sc N0B0 ec 2","test -f _cfd_/1 && rm -Rf _cfs_ _cfd_"
+(copyfiles (source "_cfx_") (dest "_cfd_") (all) (optional)) (+ 2) ; "rm -Rf _cfx_ _cfd_","2","test ! -e _cfd_"
+(copyfiles (source "_cfx_") (dest "_cfd_") (all) (optional "")) (+ 2) ; "rm -Rf _cfx_ _cfd_","Line 1: No such file or directory '_cfx_' 0","test ! -e _cfd_"

@@ -191,6 +191,17 @@ static void get_fake_opt(entry_p fake, entry_p *cache)
         {
             cache[i] = NULL;
         }
+
+        // Without arguments, (optional) is (optional "nofail") in the CBM
+        // installer. The parser gives it the argument @null.
+        entry_p arg = fake->children ? fake->children[0] : NULL;
+
+        if(!exists(arg) || (arg->type == SYMREF && arg->name &&
+           !strcmp(arg->name, "@null") && !exists(fake->children[1])))
+        {
+            cache[OPT_NOFAIL] = fake;
+            return;
+        }
     }
 
     // Translate strings to options.

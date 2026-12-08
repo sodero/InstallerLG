@@ -343,6 +343,10 @@ Russian translation.
   statement, as in the CBM installer, where (delopts) sets the options
   it names for all statements that follow. InstallerLG added them to
   the statement's own options.
+- (optional) without arguments means "nofail", as in the CBM
+  installer. InstallerLG took it as no option at all, so a copy with a
+  bare (optional) stopped the script on an error that the CBM installer
+  skips.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
