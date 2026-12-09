@@ -448,6 +448,11 @@ Russian translation.
   installer does: (set v 1 v 2) gives v the value 2. The second value
   was never evaluated, so its side effects were lost (FENStarter's
   AmiTCP installer didn't copy More to RAM:).
+- (textfile) that replaces a file keeps its protection bits and comment,
+  as the CBM installer does: it writes the file in place. APurify's
+  installer sets +s on a script with (protect) and then rewrites it; the
+  script lost its s bit. The archive bit is cleared, and a file that
+  couldn't be written is made writable, as before.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

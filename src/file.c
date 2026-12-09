@@ -4163,6 +4163,20 @@ static int32_t h_textfile(entry_p contxt)
         return res;
     }
 
+    // The CBM installer writes the file in place (Open MODE_NEWFILE, 0x110be),
+    // so a file that's there keeps its protection bits and comment, e.g. the
+    // +s of a script that (protect) set before (APurify). Do the same, minus
+    // the archive bit, which the file system clears when the file changes. A
+    // file that couldn't be written or deleted is replaced anyway (the CBM
+    // installer fails), and stays writable and deletable.
+    int32_t prm = 0;
+    bool old = h_exists(dst) == LG_FILE && h_protect_get(contxt, dst, &prm);
+
+    if(old)
+    {
+        (void) h_copy_comment(contxt, dst, tnm);
+    }
+
     // Force deletion.
     (void) chmod(dst, POSIX_RWX_MASK);
     (void) remove(dst);
@@ -4175,6 +4189,12 @@ static int32_t h_textfile(entry_p contxt)
         free(tnm);
         ERR(ERR_WRITE_FILE, dst);
         return LG_FALSE;
+    }
+
+    if(old)
+    {
+        (void) h_protect_set(contxt, dst, prm & ~(FIBF_ARCHIVE | FIBF_WRITE |
+                             FIBF_DELETE));
     }
 
     free(tnm);
