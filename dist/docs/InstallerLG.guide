@@ -444,6 +444,10 @@ Russian translation.
   autoinit table makes, as the CBM installer does; it was unknown, so
   (copylib) didn't copy such a library when none was installed
   (BrowserII's RexxDosSupport.library).
+- (set) with the same name twice sets every pair, in order, as the CBM
+  installer does: (set v 1 v 2) gives v the value 2. The second value
+  was never evaluated, so its side effects were lost (FENStarter's
+  AmiTCP installer didn't copy More to RAM:).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

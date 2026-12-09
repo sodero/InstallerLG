@@ -89,3 +89,8 @@
 (set (cat "a") 1) ; "","Line 1: Symbol name expected 'cat' 0",""
 (set "a" 1) ; "","Line 1: Symbol name expected 'a' 0",""
 (if 0 (set (a, -1))) ; "","","printf '(if 0 (set (a, -1)))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
+(set v 1 v 2) (debug v) ; "","2 1",""
+(set v 1 v ((set s 7) 2)) (debug v s) ; "","2 7 1",""
+(set p 0 p (if p p 5)) (debug p) ; "","5 1",""
+(set a 1 b 2 a 3) (debug a b) ; "","3 2 1",""
+(procedure P (set v 1 v (+ v 1))) (P) (P) (debug v) ; "","2 1",""

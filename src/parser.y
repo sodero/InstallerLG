@@ -355,13 +355,13 @@ cp:             INT                              { $$ = new_number($1); } |
                 HEX                              { $$ = new_number($1); } |
                 BIN                              { $$ = new_number($1); } |
                 STR                              { $$ = new_string($1); };
-sps:            sps sym xpb                      { $$ = push(push($1, new_symbol($2)), $3) ; } |
-                sym xpb                          { $$ = push(push(new_contxt(), new_symbol($1)), $2); } |
-                sps sym                          { $$ = push($1, new_symbol($2)); } |
-                sym                              { $$ = push(new_contxt(), new_symbol($1)); };
+sps:            sps sym xpb                      { $$ = push(push_pair($1, new_symbol($2)), $3) ; } |
+                sym xpb                          { $$ = push(push_pair(new_contxt(), new_symbol($1)), $2); } |
+                sps sym                          { $$ = push_pair($1, new_symbol($2)); } |
+                sym                              { $$ = push_pair(new_contxt(), new_symbol($1)); };
 /* Pairs ending in a value, followed by a value where a name should be, (set a 1 "b"). See set.                                                                                     */
-spsx:           sps sym xpb                      { $$ = push(push($1, new_symbol($2)), $3) ; } |
-                sym xpb                          { $$ = push(push(new_contxt(), new_symbol($1)), $2); };
+spsx:           sps sym xpb                      { $$ = push(push_pair($1, new_symbol($2)), $3) ; } |
+                sym xpb                          { $$ = push(push_pair(new_contxt(), new_symbol($1)), $2); };
 /* Keywords added in V44 are plain symbols to the CBM Installer 43.3, and older scripts use them as names, e.g. (set back 1).                                                         */
 sym:            SYM                              |
                 BACK                             { $$ = DBG_ALLOC(strdup("back")); } |

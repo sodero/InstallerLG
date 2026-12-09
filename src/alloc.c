@@ -641,6 +641,38 @@ entry_p push(entry_p dst, entry_p src)
 }
 
 //------------------------------------------------------------------------------
+// Name:        push_pair
+// Description: push() for the names of (set): a symbol is appended even when
+//              one with the same name is there, so that every pair is set, in
+//              order, as in the CBM installer. (set v 1 v 2) gives v the value
+//              2, and the second value may use the first (FENStarter's
+//              pager-cmd). push() kept one symbol per name, the second value
+//              lost its symbol and was never evaluated.
+// Input:       entry_p dst:    The destination.
+//              entry_p src:    The source.
+// Return:      entry_p:        The destination.
+//------------------------------------------------------------------------------
+entry_p push_pair(entry_p dst, entry_p src)
+{
+    if(!DBG_ADDR(dst) || !DBG_ADDR(src) || !push_symbol(dst, src))
+    {
+        // Same as push().
+        return push(dst, src);
+    }
+
+    if(dst->symbols && append(&dst->symbols, src))
+    {
+        src->parent = dst;
+        return dst;
+    }
+
+    // Out of memory. Since we own 'src', we need to free it.
+    del(src);
+    (void) PANIC(NULL);
+    return dst;
+}
+
+//------------------------------------------------------------------------------
 // Name:        del_all
 // Description: Kill all entries owned by a given parent.
 // Input:       entry_p *chl:   Vector with entries.
