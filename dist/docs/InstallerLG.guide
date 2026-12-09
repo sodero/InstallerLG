@@ -337,8 +337,10 @@ Russian translation.
   e.g. "Work:" for DH1, as the CBM installer does; the device name only
   when it has no volume. InstallerLG gave the device name, and nothing
   for other option strings with "d".
-- (getdiskspace) of a path that can not be read gives -1 without an
-  error and without requesters; InstallerLG stopped with "Read error".
+- (getdiskspace) of a path that can not be read gives 0 without an
+  error and without requesters, as the CBM installer does; InstallerLG
+  stopped with "Read error". (ShadowofTime aborted on -1: it compares
+  the space of a drawer not made yet with an unset variable.)
 - (optional) replaces the default options set by (delopts) for its
   statement, as in the CBM installer, where (delopts) sets the options
   it names for all statements that follow. InstallerLG added them to
