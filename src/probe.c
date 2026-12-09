@@ -882,16 +882,16 @@ static int32_t h_getversion_rsp(const struct Resident *rsp)
         return LG_NOVER;
     }
 
-    // Major and revision.
-    int32_t maj, rev;
+    // Major and revision, int as %d wants.
+    int maj, rev;
 
-    // Version string pattern.
+    // The id string may be missing. If not, start at the first digit.
     const char *ids = rsp->rt_IdString;
-    const char *pat = "%*[^0123456789]%d.%d%*[^\0]";
 
     // Find the revision in the id string. The major part of our parsed result
     // should match rt_Version.
-    if(sscanf(ids, pat, &maj, &rev) == 2 && maj == rsp->rt_Version)
+    if(ids && sscanf(ids + strcspn(ids, "0123456789"), "%d.%d", &maj, &rev) == 2
+       && maj == rsp->rt_Version)
     {
         // We found both major and revision.
         return (maj << 16) | rev;
