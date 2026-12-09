@@ -1269,6 +1269,209 @@ static int32_t h_getversion_ids(const char *ids, size_t max)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_hunk_nth
+// Description: Helper for h_getversion_auto. Find a hunk of a hunk file: its
+//              contents and the hunk that a long in it is relocated to.
+// Input:       const unsigned char *dat:   File contents.
+//              size_t len:                 File size.
+//              size_t top:                 Where the first hunk begins.
+//              uint32_t fst:               Number of the first hunk.
+//              uint32_t ndx:               Number of the hunk to find.
+//              uint32_t off:               Offset of the long in that hunk.
+//              size_t *pos:                Where its contents begin.
+//              size_t *siz:                Size of its contents.
+//              uint32_t *tgt:              Hunk the long is relocated to,
+//                                          UINT32_MAX if it isn't.
+// Return:      bool:                       'true' if the hunk was found.
+//------------------------------------------------------------------------------
+static bool h_hunk_nth(const unsigned char *dat, size_t len, size_t top,
+                       uint32_t fst, uint32_t ndx, uint32_t off, size_t *pos,
+                       size_t *siz, uint32_t *tgt)
+{
+    struct hunk_t hnk = { dat, len, top, false };
+
+    for(uint32_t cur = fst; cur <= ndx; cur++)
+    {
+        if(!h_hunk_walk(&hnk, pos, siz, cur == ndx ? off : UINT32_MAX, tgt))
+        {
+            return false;
+        }
+    }
+
+    return true;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_getversion_init
+// Description: Helper for h_getversion_auto. Get lib_Version and lib_Revision
+//              of a library base made by exec's InitStruct() from a data table
+//              in memory cleared before, as the CBM installer does it. Only
+//              the first 24 bytes of the base are kept.
+// Input:       const unsigned char *hnk:   Contents of the hunk of the table.
+//              size_t siz:                 Size of the hunk.
+//              size_t pos:                 Offset of the table in the hunk.
+// Return:      int32_t:                    Version or LG_NOVER.
+//------------------------------------------------------------------------------
+static int32_t h_getversion_init(const unsigned char *hnk, size_t siz,
+                                 size_t pos)
+{
+    unsigned char lib[24] = { 0 };
+    uint64_t dst = 0;
+
+    // Commands until a zero byte. Hunks are long aligned in memory, so an
+    // offset in the hunk is even where the address is.
+    while(pos < siz && hnk[pos])
+    {
+        // Action, element size (long, word, byte) and count.
+        unsigned act = hnk[pos] >> 6 & 3, typ = hnk[pos] >> 4 & 3,
+                 cnt = (hnk[pos] & 15) + 1u;
+
+        // Size 3 is an invalid entry, exec gives a dead end alert.
+        if(typ == 3)
+        {
+            return LG_NOVER;
+        }
+
+        size_t esz = typ == 0 ? 4 : (typ == 1 ? 2 : 1);
+
+        if(act == 2)
+        {
+            // Byte offset.
+            if(pos + 2 > siz)
+            {
+                return LG_NOVER;
+            }
+
+            dst = hnk[pos + 1];
+            pos += 2;
+        }
+        else if(act == 3)
+        {
+            // 24 bit offset.
+            if(pos + 4 > siz)
+            {
+                return LG_NOVER;
+            }
+
+            dst = (uint64_t) hnk[pos + 1] << 16 | (uint64_t) hnk[pos + 2] << 8 |
+                  hnk[pos + 3];
+            pos += 4;
+        }
+        else
+        {
+            // Go on where the last command stopped.
+            pos++;
+        }
+
+        // Words and longs begin at an even address.
+        pos += esz > 1 ? (pos & 1) : 0;
+
+        // Repeat (action 1) one element or copy (0, 2, 3) them all.
+        size_t src = act == 1 ? esz : esz * cnt;
+
+        if(pos + src > siz)
+        {
+            return LG_NOVER;
+        }
+
+        for(unsigned ndx = 0; ndx < cnt; ndx++)
+        {
+            const unsigned char *val = hnk + pos + (act == 1 ? 0 : ndx * esz);
+
+            for(size_t byt = 0; byt < esz; byt++, dst++)
+            {
+                if(dst < sizeof(lib))
+                {
+                    lib[dst] = val[byt];
+                }
+            }
+        }
+
+        // The next command begins at an even address.
+        pos += src;
+        pos += pos & 1;
+    }
+
+    // The table must end inside the hunk.
+    if(pos >= siz)
+    {
+        return LG_NOVER;
+    }
+
+    // lib_Version and lib_Revision, struct Library offsets 20 and 22.
+    uint32_t ver = (uint32_t) lib[20] << 8 | lib[21],
+             rev = (uint32_t) lib[22] << 8 | lib[23];
+
+    return (ver || rev) ? (int32_t) (ver << 16 | rev) : LG_NOVER;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_getversion_auto
+// Description: Helper for h_getversion_hunk. Get the version of an autoinit
+//              RomTag (RTF_AUTOINIT) the way the CBM installer does when the
+//              ID string has none (0xa502 in 43.3): rt_Init points to the
+//              autoinit table (data size, vectors, data table, init routine),
+//              the library base is made from the data table with InitStruct()
+//              and its lib_Version and lib_Revision are the version.
+// Input:       const unsigned char *dat:   File contents.
+//              size_t len:                 File size.
+//              size_t top:                 Where the first hunk begins.
+//              uint32_t fst:               Number of the first hunk.
+//              uint32_t lst:               Number of the last hunk.
+//              uint32_t cur:               Hunk of the RomTag.
+//              uint32_t off:               Offset of the RomTag in it.
+// Return:      int32_t:                    Version or LG_NOVER.
+//------------------------------------------------------------------------------
+static int32_t h_getversion_auto(const unsigned char *dat, size_t len,
+                                 size_t top, uint32_t fst, uint32_t lst,
+                                 uint32_t cur, uint32_t off)
+{
+    size_t pos, siz;
+    uint32_t tgt;
+
+    // The RomTag and the hunk rt_Init is relocated to.
+    if(!h_hunk_nth(dat, len, top, fst, cur, off + 22, &pos, &siz, &tgt) ||
+       (size_t) off + 26 > siz || !(dat[pos + off + 10] & 0x80) || tgt < fst ||
+       tgt > lst)
+    {
+        return LG_NOVER;
+    }
+
+    const unsigned char *rtp = dat + pos + off;
+    uint32_t ini = (uint32_t) rtp[22] << 24 | (uint32_t) rtp[23] << 16 |
+                   (uint32_t) rtp[24] << 8 | rtp[25];
+
+    // The autoinit table and the hunk its data table is relocated to.
+    if(!h_hunk_nth(dat, len, top, fst, tgt, ini + 8, &pos, &siz, &tgt) ||
+       (size_t) ini + 12 > siz || tgt < fst || tgt > lst)
+    {
+        return LG_NOVER;
+    }
+
+    const unsigned char *aut = dat + pos + ini;
+    uint32_t dsz = (uint32_t) aut[0] << 24 | (uint32_t) aut[1] << 16 |
+                   (uint32_t) aut[2] << 8 | aut[3],
+             tab = (uint32_t) aut[8] << 24 | (uint32_t) aut[9] << 16 |
+                   (uint32_t) aut[10] << 8 | aut[11];
+
+    // A base smaller than lib_Revision would be read past the memory the CBM
+    // installer allocates, a huge one can't be allocated.
+    if(dsz < 24 || dsz > 0x1000000)
+    {
+        return LG_NOVER;
+    }
+
+    // The data table.
+    if(!h_hunk_nth(dat, len, top, fst, tgt, UINT32_MAX, &pos, &siz, &tgt) ||
+       tab >= siz)
+    {
+        return LG_NOVER;
+    }
+
+    return h_getversion_init(dat + pos, siz, tab);
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_getversion_hunk
 // Description: Helper for h_getversion_seg. Get the version of a hunk file
 //              (AmigaOS 3) from the ID string of its first RomTag (struct
@@ -1276,7 +1479,9 @@ static int32_t h_getversion_ids(const char *ids, size_t max)
 //              version string. The CBM installer LoadSegs the file and looks
 //              from the start of the first hunk as far as four times its size
 //              in memory, which often reaches the hunks loaded after it. Here
-//              the hunks are assumed to be in memory one after another.
+//              the hunks are assumed to be in memory one after another. If the
+//              ID string has no version, an autoinit RomTag gives the version
+//              of the library base made from it (h_getversion_auto).
 // Input:       const unsigned char *dat:   File contents.
 //              size_t len:                 File size.
 // Return:      int32_t:                    Version or LG_NOVER.
@@ -1391,29 +1596,32 @@ static int32_t h_getversion_hunk(const unsigned char *dat, size_t len)
                            ((uint32_t) rtp[20] << 8) | rtp[21];
 
             hnk.pos = beg;
+            int32_t ver = LG_NOVER;
 
-            if(!h_hunk_walk(&hnk, &rel_p, &rel_s, off + 18, &tgt) ||
-               tgt < fst || tgt > lst)
+            // Is there an ID string?
+            if(h_hunk_walk(&hnk, &rel_p, &rel_s, off + 18, &tgt) &&
+               tgt >= fst && tgt <= lst)
             {
-                // No ID string. The CBM installer then initialises the
-                // library base from rt_Init, which is not done here.
-                return LG_NOVER;
-            }
+                // Find the hunk of the ID string.
+                hnk.pos = top;
 
-            // Find the hunk of the ID string.
-            hnk.pos = top;
-
-            for(uint32_t ndx = fst, non; ndx <= tgt; ndx++)
-            {
-                if(!h_hunk_walk(&hnk, &rel_p, &rel_s, UINT32_MAX, &non))
+                for(uint32_t ndx = fst, non; ndx <= tgt; ndx++)
                 {
-                    return LG_NOVER;
+                    if(!h_hunk_walk(&hnk, &rel_p, &rel_s, UINT32_MAX, &non))
+                    {
+                        return LG_NOVER;
+                    }
                 }
+
+                // The ID string must be inside the hunk.
+                ver = ids < rel_s ? h_getversion_ids((const char *) dat +
+                      rel_p + ids, rel_s - ids) : LG_NOVER;
             }
 
-            // The ID string must be inside the hunk.
-            return ids < rel_s ? h_getversion_ids((const char *) dat + rel_p +
-                   ids, rel_s - ids) : LG_NOVER;
+            // Without an ID string or a version in it, the CBM installer
+            // makes the library base of an autoinit RomTag and reads it.
+            return ver != LG_NOVER ? ver : h_getversion_auto(dat, len, top,
+                   fst, lst, cur, off);
         }
 
         // On to the next hunk.

@@ -437,6 +437,11 @@ Russian translation.
   does, also those after the result is known; the side effects of the
   later ones, such as an (askchoice) or a (set), were left out (PGPAmi
   chose its 68000 program on a 68020).
+- (getversion) and (copylib) read the version of a library whose
+  RomTag has no version in its id string from the library base its
+  autoinit table makes, as the CBM installer does; it was unknown, so
+  (copylib) didn't copy such a library when none was installed
+  (BrowserII's RexxDosSupport.library).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

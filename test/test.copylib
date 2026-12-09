@@ -231,3 +231,5 @@
 (set @strict 0) (copylib (prompt "p") (help "h") (source "_clf_") (dest "_cld_")) ; "rm -Rf _clf_ _cld_ && mkdir _clf_","0","test -d _clf_ && rm -Rf _clf_ _cld_"
 (copylib (prompt "p") (help "h") (source "_clf_") (dest "_cld_") (optional "fail" "nofail" "oknodelete")) (+ 2) ; "rm -Rf _clf_ _cld_ && touch _clf_","2","rm -Rf _clf_ _cld_"
 (copylib (prompt "p") (help "h") (source "_clf_") (dest "_cld_")) ; "rm -Rf _clf_ _cld_ && cp ../test/data.copylib.i4.romtag_hunk1 _clf_","1","cmp _clf_ _cld_/_clf_ && rm -Rf _clf_ _cld_"
+(copylib (prompt "p") (help "h") (source "_clf_") (dest "_cld_")) ; "rm -Rf _clf_ _cld_ && cp ../test/data.getversion.i3.autoinit_38_1266 _clf_","1","cmp ../test/data.getversion.i3.autoinit_38_1266 _cld_/_clf_ && rm -Rf _clf_ _cld_"
+(copylib (prompt "p") (help "h") (source "_clf_") (dest "_cld_")) ; "rm -Rf _clf_ _cld_ && cp ../test/data.getversion.i3.autoinit_noflag _clf_","0","test -d _cld_ && test ! -f _cld_/_clf_ && rm -Rf _clf_ _cld_"
