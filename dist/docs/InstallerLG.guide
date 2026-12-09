@@ -423,6 +423,10 @@ Russian translation.
   options gives, as the CBM installer does; it was ignored, so a tool
   type that the script set, changed or deleted that way was left as it
   was. An (if) can give a block of several, a (select) gives one.
+- (getversion) with (resident) reads the revision from the id string of a
+  resident module with a valid pattern (the old one ended in an unfinished
+  one), also when the id string begins with the version number, and no
+  longer reads a missing id string.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
