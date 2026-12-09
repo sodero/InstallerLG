@@ -687,7 +687,10 @@ entry_p n_getdiskspace(entry_p contxt)
     const char *n = str(C_ARG(1));
 
     // Like the CBM installer, no requesters and no error. A bad path, or one
-    // that the file system can't tell about, gives -1 (Installer.guide).
+    // that the file system can't tell about, gives 0 like CBM Installer 43.3
+    // (0x86b0), not the -1 of the Installer.guide: scripts compare the result
+    // with the space they need, e.g. (if (< (getdiskspace d) n) (abort ..)),
+    // and must go on where 43.3 does (ShadowofTimeD, d not made yet, n 0).
     struct Process *p = (struct Process *) FindTask(NULL);
     APTR w = p->pr_WindowPtr;
     p->pr_WindowPtr = (APTR) -1L;
@@ -742,7 +745,7 @@ entry_p n_getdiskspace(entry_p contxt)
     // Lock() or Info() failed.
     UnLock(lock);
     p->pr_WindowPtr = w;
-    R_NUM(-1);
+    R_NUM(0);
 #endif /* AMIGA */
 }
 

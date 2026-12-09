@@ -4343,37 +4343,37 @@ yyreduce:
 
   case 64: /* sps: sps sym xpb  */
 #line 358 "../src/parser.y"
-                                                 { (yyval.e) = push(push((yyvsp[-2].e), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)) ; }
+                                                 { (yyval.e) = push(push_pair((yyvsp[-2].e), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)) ; }
 #line 4348 "parser.c"
     break;
 
   case 65: /* sps: sym xpb  */
 #line 359 "../src/parser.y"
-                                                 { (yyval.e) = push(push(new_contxt(), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)); }
+                                                 { (yyval.e) = push(push_pair(new_contxt(), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)); }
 #line 4354 "parser.c"
     break;
 
   case 66: /* sps: sps sym  */
 #line 360 "../src/parser.y"
-                                                 { (yyval.e) = push((yyvsp[-1].e), new_symbol((yyvsp[0].s))); }
+                                                 { (yyval.e) = push_pair((yyvsp[-1].e), new_symbol((yyvsp[0].s))); }
 #line 4360 "parser.c"
     break;
 
   case 67: /* sps: sym  */
 #line 361 "../src/parser.y"
-                                                 { (yyval.e) = push(new_contxt(), new_symbol((yyvsp[0].s))); }
+                                                 { (yyval.e) = push_pair(new_contxt(), new_symbol((yyvsp[0].s))); }
 #line 4366 "parser.c"
     break;
 
   case 68: /* spsx: sps sym xpb  */
 #line 363 "../src/parser.y"
-                                                 { (yyval.e) = push(push((yyvsp[-2].e), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)) ; }
+                                                 { (yyval.e) = push(push_pair((yyvsp[-2].e), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)) ; }
 #line 4372 "parser.c"
     break;
 
   case 69: /* spsx: sym xpb  */
 #line 364 "../src/parser.y"
-                                                 { (yyval.e) = push(push(new_contxt(), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)); }
+                                                 { (yyval.e) = push(push_pair(new_contxt(), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)); }
 #line 4378 "parser.c"
     break;
 
