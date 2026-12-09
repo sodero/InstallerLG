@@ -427,6 +427,12 @@ Russian translation.
   resident module with a valid pattern (the old one ended in an unfinished
   one), also when the id string begins with the version number, and no
   longer reads a missing id string.
+- (textfile) kept the name of its temp file in a buffer that functions
+  in its (append) and (include) options, such as (expandpath), also
+  write to, so it then renamed the wrong file: on the Amiga the variable
+  in ENV: was not written and a temp file such as ENV:DELICONFIG.A09424
+  was left (DeliTracker, PGPAmi), on Linux the expanded file or drawer
+  took the place of the (dest).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
