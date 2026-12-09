@@ -400,6 +400,43 @@ static bool h_dir_special(const char *dir)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_dest_tackon
+// Description: Join a destination directory of (copyfiles) or (copylib) and a
+//              name in it. Like h_tackon, but a directory whose name ends in a
+//              colon gets a '/': (dest "Work:d:") makes the directory "d:" on
+//              Work:, and the CBM installer, working from a lock on it, copies
+//              into it (GadToolsBox3's (dest "Sys:Prefs:")). Only the colon of
+//              the device, volume or assign stands without one. (tackon) keeps
+//              h_tackon's join: the CBM installer's gives "Work:d:x" too.
+// Input:       entry_p contxt:     The execution context.
+//              const char *dir:    The destination directory.
+//              const char *name:   The name in it.
+// Return:      char *:             The path, NULL on error.
+//------------------------------------------------------------------------------
+static char *h_dest_tackon(entry_p contxt, const char *dir, const char *name)
+{
+    size_t len = dir ? strlen(dir) : 0;
+
+    // A colon at the end that isn't the first one ends a directory name.
+    if(len > 1 && dir[len - 1] == ':' && strchr(dir, ':') != dir + len - 1)
+    {
+        char *sep = DBG_ALLOC(malloc(len + 2));
+
+        if(!sep)
+        {
+            return NULL;
+        }
+
+        snprintf(sep, len + 2, "%s/", dir);
+        char *ret = h_tackon(contxt, sep, name);
+        free(sep);
+        return ret;
+    }
+
+    return h_tackon(contxt, dir, name);
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_filetree
 // Description: Decl. needed by h_choices(). See description further down.
 //------------------------------------------------------------------------------
@@ -452,7 +489,8 @@ static pnode_p h_choices(entry_p contxt, entry_p choices, entry_p fonts,
 
         // Build source <-> dest pair.
         node->name = DBG_ALLOC(h_tackon(contxt, src, f_nam));
-        node->copy = DBG_ALLOC(h_tackon(contxt, dst, h_fileonly(contxt, f_nam)));
+        node->copy = DBG_ALLOC(h_dest_tackon(contxt, dst,
+                                             h_fileonly(contxt, f_nam)));
         node->type = h_exists(node->name);
         node->pos = POS_WITH;
 
@@ -743,7 +781,7 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
             {
                 // Create the source destination tuple
                 n_src = DBG_ALLOC(h_tackon(contxt, src, entry->d_name)),
-                n_dst = DBG_ALLOC(h_tackon(contxt, dst, entry->d_name));
+                n_dst = DBG_ALLOC(h_dest_tackon(contxt, dst, entry->d_name));
 
                 if(!n_src || !n_dst)
                 {
@@ -880,8 +918,8 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
 
                 // Create destination file path.
                 n_src = DBG_ALLOC(strdup(src));
-                n_dst = DBG_ALLOC(h_tackon(contxt, dst, h_fileonly(contxt,
-                                                                   src)));
+                n_dst = DBG_ALLOC(h_dest_tackon(contxt, dst,
+                                                h_fileonly(contxt, src)));
 
                 if(n_src && n_dst)
                 {
@@ -907,7 +945,7 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                         if(font)
                         {
                             font->name = DBG_ALLOC(strdup(buf_get(B_KEY)));
-                            font->copy = DBG_ALLOC(h_tackon(contxt, dst,
+                            font->copy = DBG_ALLOC(h_dest_tackon(contxt, dst,
                                          h_fileonly(contxt, buf_get(B_KEY))));
 
                             // Add the font to the list.
@@ -2101,7 +2139,8 @@ entry_p n_copyfiles(entry_p contxt)
        cur->next->type == LG_FILE && !cur->next->next)
     {
         free(cur->next->copy);
-        cur->next->copy = DBG_ALLOC(h_tackon(contxt, rdst, str(newname)));
+        cur->next->copy = DBG_ALLOC(h_dest_tackon(contxt, rdst,
+                                                   str(newname)));
     }
 
     // Not needed anymore, the tree has its own copies.
@@ -2588,9 +2627,9 @@ entry_p n_copylib(entry_p contxt)
     }
 
     // Destination file, old name and new path or new name and new path.
-    char *name = opt(contxt, OPT_NEWNAME) ? DBG_ALLOC(h_tackon(contxt, rdst,
-                 str(opt(contxt, OPT_NEWNAME)))) : DBG_ALLOC(h_tackon(contxt,
-                 rdst, h_fileonly(contxt, src)));
+    entry_p newname = opt(contxt, OPT_NEWNAME);
+    char *name = DBG_ALLOC(h_dest_tackon(contxt, rdst, newname ? str(newname) :
+                                         h_fileonly(contxt, src)));
 
     free(rdst);
 
