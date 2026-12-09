@@ -62,3 +62,7 @@
 (getversion "_gv_") ; "printf '%s' '$VER: name 1 .5 (1.2.96)' > _gv_","65541","rm -f _gv_"
 (getversion "_gv_") ; "printf '%s' '$VER:  2.3 name 4.5' > _gv_","262149","rm -f _gv_"
 (getversion "_gv_") ; "rm -Rf _gv_ && cp ../test/data.getversion.i2.romtag_far _gv_","0","rm -Rf _gv_"
+(getversion "_gv_") ; "rm -Rf _gv_ && cp ../test/data.getversion.i3.autoinit_38_1266 _gv_","2491634","rm -Rf _gv_"
+(getversion "_gv_") ; "rm -Rf _gv_ && cp ../test/data.getversion.i3.autoinit_39_5 _gv_","2555909","rm -Rf _gv_"
+(getversion "_gv_") ; "rm -Rf _gv_ && cp ../test/data.getversion.i3.autoinit_noflag _gv_","0","rm -Rf _gv_"
+(getversion "_gv_") ; "rm -Rf _gv_ && cp ../test/data.getversion.i3.autoinit_ids _gv_","2621442","rm -Rf _gv_"

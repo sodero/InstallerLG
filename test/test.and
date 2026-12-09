@@ -26,3 +26,6 @@
 (and 0 0) ; "","0",""
 (and "a" "b") ; "","0",""
 (AND ((set a 1) 1) ((set b 2) 1)) ; "","1",""
+(set a 0) (AND 0 ((set a 1) 1)) (+ a 0) ; "","1",""
+(set a 0) (AND 0 0 ((set a 2) 1)) (+ a 0) ; "","2",""
+(set a 0) (AND 0 (abort "x") (message "y")) ; "","x0",""
