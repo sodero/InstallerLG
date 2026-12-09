@@ -459,6 +459,11 @@ Russian translation.
   gave: ShowConfigEnh's knew none of InstallerLG's and stopped with
   "Wrong checksum", and the akDT datatype installers named their
   backups with another number.
+- (openwbobject), (showwbobject) and (closewbobject) give -1, not
+  supported, when workbench.library is older than V44 (AmigaOS 3.5),
+  as on AmigaOS 3.1. The functions they call aren't there, so they
+  ended in a Software Failure (the FACTS installer, which calls them
+  when @installer-version is 44 or more).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

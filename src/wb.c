@@ -18,6 +18,24 @@
 #include <proto/wb.h>
 #endif
 
+#if defined(AMIGA) && !defined(LG_TEST)
+//------------------------------------------------------------------------------
+// Name:        h_wb_v44
+// Description: Check that workbench.library has the V44 functions used below.
+//              Older versions, such as V40 of AmigaOS 3.1, don't have them, and
+//              calling one jumps past the end of the library's function table
+//              (a Software Failure). Scripts call them when @installer-version
+//              is 44 or more (facts).
+// Input:       -
+// Return:      bool:   'true' if workbench.library is V44 or newer.
+//------------------------------------------------------------------------------
+static bool h_wb_v44(void)
+{
+    return WorkbenchBase &&
+           ((struct Library *) WorkbenchBase)->lib_Version >= 44;
+}
+#endif
+
 //------------------------------------------------------------------------------
 // (openwbobject <argument> ...)                                           (V44)
 //      open a workbench object which can be a disk, a drawer, a trashcan, a
@@ -41,6 +59,12 @@ entry_p n_openwbobject(entry_p contxt)
         str(opt(contxt, OPT_HELP)), str(opt(contxt, OPT_PROMPT))))
     {
         #if defined(AMIGA) && !defined(LG_TEST)
+        if(!h_wb_v44())
+        {
+            // Not supported by workbench.library.
+            R_NUM(-1);
+        }
+
         R_NUM(OpenWorkbenchObjectA(str(C_ARG(1)), NULL) ? LG_TRUE : LG_FALSE);
         #else
         // If not supported by workbench.library -1 is to be returned.
@@ -67,6 +91,12 @@ entry_p n_showwbobject(entry_p contxt)
     C_SANE(1, NULL);
 
     #if defined(AMIGA) && !defined(LG_TEST)
+    if(!h_wb_v44())
+    {
+        // Not supported by workbench.library.
+        R_NUM(-1);
+    }
+
     R_NUM(MakeWorkbenchObjectVisibleA(str(C_ARG(1)), NULL)? LG_TRUE : LG_FALSE);
     #else
     // If not supported by workbench.library -1 is to be returned.
@@ -89,6 +119,12 @@ entry_p n_closewbobject(entry_p contxt)
     C_SANE(1, NULL);
 
     #if defined(AMIGA) && !defined(LG_TEST)
+    if(!h_wb_v44())
+    {
+        // Not supported by workbench.library.
+        R_NUM(-1);
+    }
+
     R_NUM(CloseWorkbenchObjectA(str(C_ARG(1)), NULL) ? LG_TRUE : LG_FALSE);
     #else
     // If not supported by workbench.library -1 is to be returned.
