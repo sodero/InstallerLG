@@ -158,6 +158,10 @@ CLASS_DEF(IG)
 
     // String buffer.
     char Buf[1 << 10];
+
+    // The file name shown in the gauge. The gauge keeps a pointer to its
+    // text, not a copy.
+    char Cur[1 << 8];
 };
 
 //------------------------------------------------------------------------------
@@ -1372,16 +1376,25 @@ MUIDSP IGCopyFilesSetCur(Class *cls, Object *obj,
         IPTR max = TextFit(_rp(my->Progress), file, len, &ext, NULL, 1,
                             _mwidth(my->Progress), _mheight(my->Progress));
 
-        // Do we need to truncate the file string to not wreck the gauge?
-        if(len > max)
-        {
-            // The gauge might have room for more than the temporary my->Buffer.
-            len = max < sizeof(my->Buf) ? max : sizeof(my->Buf);
+        // Copy as much as fits. The gauge redraws from the pointer it's given,
+        // and the caller frees the file name when (copyfiles) ends; a redraw
+        // after that read freed memory and crashed (Beam68). The gauge reads
+        // its text as a format string (%ld is the current value), so every '%'
+        // is doubled.
+        size_t pos = 0;
 
-            // Truncate and switch.
-            snprintf(my->Buf, len, "%s", file);
-            file = my->Buf;
+        for(size_t i = 0; i < len && i < max && pos + 2 < sizeof(my->Cur); i++)
+        {
+            if(file[i] == '%')
+            {
+                my->Cur[pos++] = '%';
+            }
+
+            my->Cur[pos++] = file[i];
         }
+
+        my->Cur[pos] = '\0';
+        file = my->Cur;
 
         // Update progress bar. Text and number.
         if(!msg->NoGauge)
