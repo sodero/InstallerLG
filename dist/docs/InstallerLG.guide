@@ -433,6 +433,10 @@ Russian translation.
   in ENV: was not written and a temp file such as ENV:DELICONFIG.A09424
   was left (DeliTracker, PGPAmi), on Linux the expanded file or drawer
   took the place of the (dest).
+- (AND) and (OR) evaluate all their arguments, as the CBM installer
+  does, also those after the result is known; the side effects of the
+  later ones, such as an (askchoice) or a (set), were left out (PGPAmi
+  chose its 68000 program on a 68020).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

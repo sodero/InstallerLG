@@ -21,19 +21,21 @@
 //
 // Contrary to what the documentation says, the 3.9 implementation supports any
 // number of arguments greater than 0, including 1 (which doesn't make sense).
+//
+// Like the CBM installer (43.3), every argument is evaluated, also those after
+// a false one: they may have side effects, such as an (askchoice) or a (set).
 //------------------------------------------------------------------------------
 entry_p n_and(entry_p contxt)
 {
     // One or more arguments.
     C_SANE(1, NULL);
 
-    // Start with the truth value of the first argument.
-    uint32_t res = num(C_ARG(1)) ? LG_TRUE : LG_FALSE;
+    uint32_t res = LG_TRUE;
 
-    // Repeat until there are no more arguments or one them is false.
-    for(size_t arg = 2; res == LG_TRUE && exists(C_ARG(arg)); arg++)
+    // Evaluate all arguments, stop only on error or (abort) / (exit).
+    for(size_t arg = 1; NOT_ERR && exists(C_ARG(arg)); arg++)
     {
-        res = num(C_ARG(arg)) ? LG_TRUE : LG_FALSE;
+        res = (num(C_ARG(arg)) && res) ? LG_TRUE : LG_FALSE;
     }
 
     // Set and return.
@@ -184,19 +186,21 @@ entry_p n_in(entry_p contxt)
 //
 // Contrary to what the documentation says, the 3.9 implementation supports any
 // number of arguments greater than 0, including 1 (which doesn't make sense).
+//
+// Like the CBM installer (43.3), every argument is evaluated, also those after
+// a true one: they may have side effects, such as an (askchoice) or a (set).
 //------------------------------------------------------------------------------
 entry_p n_or(entry_p contxt)
 {
     // One or more arguments.
     C_SANE(1, NULL);
 
-    // Start with the truth value of the first argument.
-    uint32_t res = num(C_ARG(1)) ? LG_TRUE : LG_FALSE;
+    uint32_t res = LG_FALSE;
 
-    // Repeat until there are no more arguments or one them is true.
-    for(size_t arg = 2; res == LG_FALSE && exists(C_ARG(arg)); arg++)
+    // Evaluate all arguments, stop only on error or (abort) / (exit).
+    for(size_t arg = 1; NOT_ERR && exists(C_ARG(arg)); arg++)
     {
-        res = num(C_ARG(arg)) ? LG_TRUE : LG_FALSE;
+        res = (num(C_ARG(arg)) || res) ? LG_TRUE : LG_FALSE;
     }
 
     // Set and return.
