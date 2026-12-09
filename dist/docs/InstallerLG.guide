@@ -453,6 +453,12 @@ Russian translation.
   installer sets +s on a script with (protect) and then rewrites it; the
   script lost its s bit. The archive bit is cleared, and a file that
   couldn't be written is made writable, as before.
+- (getsum) gives the CBM installer's checksum, the sum of the file's
+  32-bit big-endian words with the last one padded with zeroes, instead
+  of Adler-32. Installers compare it with sums that the CBM installer
+  gave: ShowConfigEnh's knew none of InstallerLG's and stopped with
+  "Wrong checksum", and the akDT datatype installers named their
+  backups with another number.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

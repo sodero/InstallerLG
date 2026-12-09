@@ -841,23 +841,35 @@ entry_p n_getsum(entry_p contxt)
 
     if(file)
     {
-        int chr = getc(file), alfa = 1, beta = 0;
+        // The CBM installer's checksum: the sum of the file's 32-bit big
+        // endian words, modulo 2^32, the last one padded with zeroes. Scripts
+        // compare it with values that the CBM installer gave (ShowConfigEnh).
+        uint32_t sum = 0;
+        unsigned char lwd[4];
+        size_t len;
 
-        // Adler-32 checksum.
-        while(chr != EOF)
+        // Like the CBM installer, stop after the first short read.
+        do
         {
-            alfa = (alfa + chr) % 65521;
-            beta = (alfa + beta) % 65521;
-            chr = getc(file);
-        }
+            uint32_t val = 0;
+            len = fread(lwd, 1, sizeof(lwd), file);
 
-        if(feof(file))
+            for(size_t i = 0; i < sizeof(lwd); i++)
+            {
+                val = (val << 8) | (i < len ? lwd[i] : 0U);
+            }
+
+            sum += val;
+        }
+        while(len == sizeof(lwd));
+
+        if(!ferror(file))
         {
             // File completed.
             h_fclose(&file);
 
-            // Return checksum.
-            R_NUM((beta << 16) | alfa);
+            // Return checksum, a signed number like the CBM installer's.
+            R_NUM((int32_t) sum);
         }
 
         // I/O error. Close and bail.
