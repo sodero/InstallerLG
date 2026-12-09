@@ -4074,11 +4074,22 @@ static int32_t h_textfile(entry_p contxt)
         return LG_FALSE;
     }
 
+    // The name of the temp file. Not in the shared buffer: the (append) and
+    // (include) options are evaluated while it's in use, and functions such
+    // as (expandpath) write their result to that buffer.
+    size_t len = strlen(dst) + sizeof(".XXXXXX");
+    char *tnm = DBG_ALLOC(malloc(len));
+
+    if(!tnm && PANIC(contxt))
+    {
+        return LG_FALSE;
+    }
+
     // Like the CBM installer ("Can't open file"), a file that can't be
     // written, e.g. in a drawer that doesn't exist, is an error. Check the
     // descriptor first: not every C library fails fdopen() of -1.
-    snprintf(buf_get(B_KEY), buf_len(), "%s.XXXXXX", dst);
-    int fd = mkstemp(buf_get(B_KEY));
+    snprintf(tnm, len, "%s.XXXXXX", dst);
+    int fd = mkstemp(tnm);
     FILE *tmp = fd < 0 ? NULL : DBG_FOPEN(fdopen(fd, "a"));
 
     if(!tmp)
@@ -4087,10 +4098,10 @@ static int32_t h_textfile(entry_p contxt)
         if(fd >= 0)
         {
             (void) close(fd);
-            (void) remove(buf_get(B_KEY));
+            (void) remove(tnm);
         }
 
-        buf_put(B_KEY);
+        free(tnm);
         ERR(ERR_WRITE_FILE, dst);
         return LG_FALSE;
     }
@@ -4147,7 +4158,9 @@ static int32_t h_textfile(entry_p contxt)
     if(DID_ERR)
     {
         // Something went wrong. Delete temp file.
-        return remove(buf_get(B_KEY)) ? LG_FALSE : LG_TRUE;
+        int32_t res = remove(tnm) ? LG_FALSE : LG_TRUE;
+        free(tnm);
+        return res;
     }
 
     // Force deletion.
@@ -4156,14 +4169,15 @@ static int32_t h_textfile(entry_p contxt)
 
     // Rename temp file to its proper (output) name. If that fails, nothing is
     // written, so say so (see above).
-    if(rename(buf_get(B_KEY), dst))
+    if(rename(tnm, dst))
     {
-        (void) remove(buf_put(B_KEY));
+        (void) remove(tnm);
+        free(tnm);
         ERR(ERR_WRITE_FILE, dst);
         return LG_FALSE;
     }
 
-    buf_put(B_KEY);
+    free(tnm);
     return LG_TRUE;
 }
 
