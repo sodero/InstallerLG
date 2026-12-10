@@ -255,6 +255,65 @@ int32_t h_exists(const char *name)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_vol_gone
+// Description: Tell, without requesters, whether the device, volume or assign
+//              of a path is missing. Every DOS call on a path whose volume is
+//              missing puts up a 'Please insert volume' requester. The CBM
+//              installer makes no more than a Lock() and a CreateDir() on the
+//              destination of (copyfiles), (copylib) and (makedir) and stops
+//              when they fail. After the first call, which gives the user the
+//              chance to insert the volume, InstallerLG uses this to stop
+//              instead of asking again and again (libjpeg8, HTMLread).
+// Input:       const char *path:   The path.
+// Return:      bool:               'true' if the path has a device, volume or
+//                                  assign part that can't be locked.
+//------------------------------------------------------------------------------
+static bool h_vol_gone(const char *path)
+{
+    #if defined(AMIGA)
+    const char *col = path ? strchr(path, ':') : NULL;
+
+    // Relative paths and paths on the current volume (":x") have none.
+    if(!col || col == path)
+    {
+        return false;
+    }
+
+    size_t len = (size_t) (col - path) + 1;
+    char *vol = DBG_ALLOC(malloc(len + 1));
+
+    if(!vol)
+    {
+        return false;
+    }
+
+    memcpy(vol, path, len);
+    vol[len] = '\0';
+
+    // No requesters while looking.
+    struct Process *p = (struct Process *) FindTask(NULL);
+    APTR w = p->pr_WindowPtr;
+    p->pr_WindowPtr = (APTR) -1L;
+
+    BPTR lock = (BPTR) Lock(vol, ACCESS_READ);
+
+    p->pr_WindowPtr = w;
+    free(vol);
+
+    if(lock)
+    {
+        UnLock(lock);
+        return false;
+    }
+
+    return true;
+    #else
+    (void) path;
+    return false;
+    #endif
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_fileonly
 // Description: Get file part from full path.
 // Input:       entry_p contxt:     The execution context.
@@ -1775,6 +1834,12 @@ static bool h_makedir_path(const char *dst)
         return true;
     }
 
+    // If the volume is missing, the call above has asked for it already.
+    if(h_vol_gone(dst))
+    {
+        return false;
+    }
+
     // Create working copy.
     char *buf = buf_get(B_KEY);
     strncpy(buf, dst, buf_len());
@@ -2091,8 +2156,12 @@ entry_p n_copyfiles(entry_p contxt)
         R_STR(DBG_ALLOC(strdup(dst)));
     }
 
-    // Does the destination already exist?
-    if(h_exists(dst) == LG_DIR)
+    // Does the destination already exist? This is the only call on it that
+    // may ask for a missing volume.
+    bool dex = h_exists(dst) == LG_DIR,
+         gone = !dex && h_vol_gone(dst);
+
+    if(dex)
     {
         // Path might be empty.
         size_t dln = strlen(dst);
@@ -2175,8 +2244,7 @@ entry_p n_copyfiles(entry_p contxt)
             {
                 made = true;
 
-                if(!h_makedir_dest(contxt, h_exists(dst) == LG_DIR ? dst :
-                                   tree->copy))
+                if(gone || !h_makedir_dest(contxt, dex ? dst : tree->copy))
                 {
                     // Like the CBM installer, skip the copy without a word if
                     // the destination can't be made and (nofail) is set, e.g.
@@ -2613,8 +2681,9 @@ entry_p n_copylib(entry_p contxt)
     {
         // Clang scan-build dead code false positive.
         #ifndef __clang_analyzer__
-        // Create non-existing directory.
-        if(!h_makedir_path(rdst))
+        // Create non-existing directory. If its volume is missing, the
+        // h_exists() above has asked for it already.
+        if(h_vol_gone(dst) || !h_makedir_path(rdst))
         {
             // Permission problems.
             ERR(ERR_WRITE_DIR, dst);

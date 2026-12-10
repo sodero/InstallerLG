@@ -464,6 +464,11 @@ Russian translation.
   as on AmigaOS 3.1. The functions they call aren't there, so they
   ended in a Software Failure (the FACTS installer, which calls them
   when @installer-version is 44 or more).
+- (copyfiles), (copylib) and (makedir) to a volume or assign that isn't
+  there ask for it once. When that request is cancelled they stop, as
+  the CBM installer does, instead of asking again for every further
+  look at the destination (the libjpeg8, HTMLread and MagicBoard
+  installers).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
