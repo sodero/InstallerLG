@@ -63,3 +63,6 @@
 (= 1 1 2) ; "","1","printf '(= 1 1 2)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
 (= 1 2 (debug "x")) ; "","x 0",""
 (if (= (exists "_eqd_") 0 (makedir "_eqd_")) "t" "f") ; "rm -Rf _eqd_","t","test -d _eqd_ && rm -Rf _eqd_"
+(= 10 "10") ; "","1",""
+(= "010" 10) ; "","0",""
+(set @strict 0) (= x "0") ; "","1",""
