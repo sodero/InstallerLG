@@ -67,3 +67,5 @@
 (<> 1 2 (infos)) ; "","Line 1: Invalid parameter for statement 'infos' 0",""
 (set @strict 0) (<> 1 2 (infos)) ; "","1",""
 (set @strict 0) (= 1 (infos)) ; "","1","printf '(< 1 2 (all))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
+(<> "010" 10) ; "","1",""
+(<> -5 "-5") ; "","0",""

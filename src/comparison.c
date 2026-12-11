@@ -12,6 +12,7 @@
 #include "error.h"
 #include "eval.h"
 #include "util.h"
+#include <stdio.h>
 #include <string.h>
 
 //------------------------------------------------------------------------------
@@ -43,49 +44,39 @@ static bool h_cmp_strings(entry_p alfa, entry_p beta)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_cmp_string_0
-// Description: Test if string can be treated as zero.
-// Input:       entry_p alfa:   String.
-// Return:      bool:           'true' if zero, false 'false'.
+// Name:        h_cmp_text
+// Description: The text of a comparison argument: a string as it is, a number
+//              (or a dangle, 0) in decimal.
+// Input:       entry_p alfa:   Argument.
+//              char *buf:      LG_NUMLEN characters for a number.
+// Return:      const char *:   The text.
 //------------------------------------------------------------------------------
-static bool h_cmp_string_0(entry_p alfa)
+static const char *h_cmp_text(entry_p alfa, char *buf)
 {
-    return alfa->name != NULL && alfa->name[0] == '0' && alfa->name[1] == '\0';
+    if(alfa->type == STRING)
+    {
+        // Don't trust strings, we might be out of memory.
+        return alfa->name != NULL ? alfa->name : "";
+    }
+
+    snprintf(buf, LG_NUMLEN, "%d", (int) alfa->id);
+    return buf;
 }
 
 //------------------------------------------------------------------------------
 // Name:        h_cmp_mixed
-// Description: Compare arguments of different primitive types.
+// Description: Compare a string with a number. Like the CBM implementation,
+//              write the number in decimal and compare the two strings, so
+//              (< 1245219 "459725") is true. TimeGuardian's MUI check
+//              (< MuiVersion "459725") aborts the script that way.
 // Input:       entry_p lhs:    Left argument.
 //              entry_p rhs:    Right argument.
 // Return:      int32_t:        Left - right.
 //------------------------------------------------------------------------------
 static int32_t h_cmp_mixed(entry_p alfa, entry_p beta)
 {
-    if(alfa->type == STRING && alfa->name != NULL)
-    {
-        // Empty strings are less than all numbers.
-        if(*alfa->name == '\0')
-        {
-            // Alfa < Beta.
-            return -1;
-        }
-
-        // Do we have a number != 0 or a '0' string?
-        if(num(alfa) != 0 || h_cmp_string_0(alfa))
-        {
-            return num(alfa) - beta->id;
-        }
-    }
-
-    // Beta is a string. A nonzero number or a '0' string?
-    if(num(beta) != 0 || h_cmp_string_0(beta))
-    {
-        return alfa->id - num(beta);
-    }
-
-    // Alfa > Beta.
-    return 1;
+    char lhs[LG_NUMLEN], rhs[LG_NUMLEN];
+    return (int32_t) strcmp(h_cmp_text(alfa, lhs), h_cmp_text(beta, rhs));
 }
 
 //------------------------------------------------------------------------------
