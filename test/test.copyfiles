@@ -240,3 +240,5 @@
 (copyfiles (source "_cfs_") (dest "_cfd_") (choices "1" "x") (infos)) ; "rm -Rf _cfs_ _cfd_ _cfd_.info && mkdir _cfs_ && touch _cfs_/1","sc N0B0 Line 1: No such file or directory '_cfs_/x' ec 0","test -f _cfd_/1 && test -f _cfd_.info && rm -Rf _cfs_ _cfd_ _cfd_.info"
 (user 0) (copyfiles (source "_cfs_") (dest "_cfd_") (files) (all) (confirm) (prompt "p") (help "h")) ; "rm -Rf _cfs_ _cfd_ && mkdir _cfs_ _cfs_/d && touch _cfs_/f _cfs_/d/g","sc N0B0 ec _cfd_","test -f _cfd_/f && test -f _cfd_/d/g && rm -Rf _cfs_ _cfd_"
 (copyfiles (source "_cfs_") (dest "_cfd:d:")) ; "rm -Rf _cfs_ _cfd:d: _cfd:d:_cfs_ && touch _cfs_","sc N0B0 ec _cfd:d:","test -f _cfd:d:/_cfs_ && test ! -e _cfd:d:_cfs_ && rm -Rf _cfs_ _cfd:d:"
+(copyfiles (choices "1") (source "_cfs_/1") (dest "_cfd_")) ; "rm -Rf _cfd_ _cfs_ && mkdir _cfs_ && touch _cfs_/1","sc N0B0 ec _cfd_","test -f _cfd_/1 && rm -Rf _cfs_ _cfd_"
+(copyfiles (choices "2" "3") (source "_cfs_/1") (dest "_cfd_")) ; "rm -Rf _cfd_ _cfs_ && mkdir _cfs_ && touch _cfs_/1 _cfs_/2","sc N0B0 ec _cfd_","test -f _cfd_/1 && test ! -e _cfd_/2 && rm -Rf _cfs_ _cfd_"

@@ -794,8 +794,9 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
         return NULL;
     }
 
-    // File enumeration.
-    if(choices)
+    // File enumeration. Like the CBM installer, (choices) is only read with a
+    // drawer as source; a file is copied on its own, whatever the choices say.
+    if(choices && type == LG_DIR)
     {
         // No need for recursion. Handle enumerations separately.
         return h_choices(contxt, choices, fonts, infos, src, dst);
