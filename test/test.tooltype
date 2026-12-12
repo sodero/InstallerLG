@@ -36,3 +36,4 @@
 (set c 1) (tooltype (dest "dest") (if c ((settooltype "a" "1") (settooltype "b" "2")) ((settooltype "c" "3") (settooltype "d")))) ; "","ct:dest:A:1 ct:dest:B:2 1",""
 (set c 0) (tooltype (dest "dest") (select c (settooltype "l") (settooltype "l" "e") (settooltype "l" "i"))) ; "","dt:dest:L 1",""
 (set c 2) (tooltype (dest "dest") (select c (settooltype "l") (settooltype "l" "e") (settooltype "l" "i")) (setstack 4096)) ; "","ss:dest:4096 ct:dest:L:i 1",""
+(tooltype (dest "dest") (settooltype "«alt enter» rän" "v")) ; "","ct:dest:«ALT ENTER» RäN:v 1",""

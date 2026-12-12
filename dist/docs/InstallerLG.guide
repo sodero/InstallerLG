@@ -484,6 +484,21 @@ Russian translation.
   by its name as written with .info appended, like the CBM installer:
   "Examples/" has none, so the destination keeps the default drawer
   icon instead of getting Examples.info (the SQLMan installer).
+- (makeassign <name> <path>) goes on when the assign can't be made, as
+  the CBM installer does: it gives 0, and is an error only when @strict
+  is set. InstallerLG stopped the script (the CyberVision64 and
+  Directory Opus 4 installers, at an assign named like their install
+  disk). A path that can't be locked is still an error.
+- (startup) without (command) writes an empty entry, ";BEGIN <name>"
+  and ";END <name>" with no line between them, as the CBM installer
+  does. Installers use it to remove an entry that an older version
+  wrote. InstallerLG stopped with "Missing option 'command'" (the
+  CacheCDFS installer).
+- (settooltype) makes the name upper case by changing a-z only, as the
+  CBM installer does. InstallerLG used toupper() on a signed char: on
+  AmigaOS 3 it read outside its table for characters above 127, such
+  as guillemets (the EPAGrWb installer), and could change them,
+  depending on where the program was loaded.
 - A string that is never closed, which runs to the end of the script,
   is a syntax error, "unterminated string", as in the CBM installer
   ("Unterminated string or comment"). InstallerLG skipped the quote and

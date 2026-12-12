@@ -17,7 +17,6 @@
 #include "resource.h"
 #include "strop.h"
 #include "util.h"
-#include <ctype.h>
 #include <dirent.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -3478,10 +3477,15 @@ entry_p n_makeassign(entry_p contxt)
         // The destination.
         const char *dst = str(C_ARG(2));
 
+        // Did we get a lock on the destination?
+        bool got = false;
+
 #if defined(AMIGA)
         BPTR lock = (BPTR) Lock(dst, ACCESS_READ);
         if(lock)
         {
+            got = true;
+
             // Create the assign. After this the lock will be owned by the OS.
             if(AssignLock(asn, lock))
             {
@@ -3494,11 +3498,22 @@ entry_p n_makeassign(entry_p contxt)
             }
         }
 #else /* !AMIGA */
+        // Test mode: the destination is there, and @beta is the outcome of
+        // AssignLock().
+        got = true;
         res = get_num(contxt, "@beta");
 #endif /* AMIGA */
 
         // Log the outcome.
         h_log(contxt, res ? tr(S_ACRT) : tr(S_ACRE), asn, dst);
+
+        // Like the CBM installer, go on when the assign can't be made, e.g.
+        // when its name is the name of a mounted volume such as the install
+        // disk. Not being able to lock the destination is still an error.
+        if(got && !res && !get_num(contxt, "@strict"))
+        {
+            R_NUM(LG_FALSE);
+        }
     }
     else
     {
@@ -3820,9 +3835,10 @@ entry_p n_startup(entry_p contxt)
     // Expect failure.
     D_NUM = LG_FALSE;
 
-    // We need a command and somewhere to put it.
-    if((!*app && ERR(ERR_INVALID_APP, app)) ||
-       (!command && ERR(ERR_MISSING_OPTION, "command")))
+    // We need somewhere to put it. Like the CBM installer, accept a missing
+    // (command); the entry is then empty. Scripts use that to remove an
+    // entry that an older version wrote.
+    if(!*app && ERR(ERR_INVALID_APP, app))
     {
         R_NUM(LG_FALSE);
     }
@@ -3852,10 +3868,18 @@ entry_p n_startup(entry_p contxt)
 
     const char *fln = get_str(contxt, "@user-startup");
     const size_t len = strlen(";BEGIN ") + strlen(app);
-    size_t ins = strlen(cmd);
+    size_t cpy = strlen(cmd);
 
     // The CBM installer chomps one (and only one) line feed if it exists.
-    ins += (ins == 0 || cmd[ins - 1] != '\n') ? 2 : 1;
+    if(cpy && cmd[cpy - 1] == '\n')
+    {
+        cpy--;
+    }
+
+    // The size of what goes between the header and the footer: the command
+    // and the line feeds around it. Without a (command), the CBM installer
+    // writes nothing but the line feed after the header.
+    size_t ins = (!command && !*cmd) ? 1 : cpy + 2;
 
     char *pre = DBG_ALLOC(calloc(len + 1, 1)),
          *pst = DBG_ALLOC(calloc(len + 1, 1)), *buf = NULL;
@@ -3914,7 +3938,7 @@ entry_p n_startup(entry_p contxt)
                             memmove(beg + len + ins, fin, (buf + osz) - fin + 1);
 
                             // Insert the command string.
-                            memcpy(beg + len + 1, cmd, ins - 2);
+                            memcpy(beg + len + 1, cmd, cpy);
 
                             // Add surrounding line feeds so that the command
                             // won't end up being a comment.
@@ -3927,7 +3951,7 @@ entry_p n_startup(entry_p contxt)
                             memcpy(buf + osz, pre, len);
 
                             // Command.
-                            memcpy(buf + osz + len + 1, cmd, ins - 2);
+                            memcpy(buf + osz + len + 1, cmd, cpy);
 
                             // Footer.
                             memcpy(buf + osz + len + ins, pst, len);
@@ -4791,8 +4815,12 @@ static void h_tooltype_set_option(entry_p contxt, const char *file,
 
     for(size_t i = 0; type[i]; i++)
     {
-        // CBM enforces upper case.
-        type[i] = toupper(type[i]);
+        // CBM enforces upper case, of a-z only. Other characters, such as
+        // a-umlaut or guillemets, are kept as they are.
+        if(type[i] >= 'a' && type[i] <= 'z')
+        {
+            type[i] = (char) (type[i] - 'a' + 'A');
+        }
     }
 
     if(exists(option->children[1]))

@@ -17,3 +17,6 @@
 (if (not (database "os" "Unknown OS")) ((set @pretend 1) (makeassign "_ma_" (safe)) (textfile (dest "ram:_mf_") (append "_ma_") (safe)) (makeassign "_ma_" "ram:" (safe)) (if (= 1 (exists "_ma_:_mf_")) ((debug "yes") (delete "_ma_:_mf_" (safe))) (debug "no")) (makeassign "_ma_" (safe))) (debug "yes")); "","yes 1",""
 (if (not (database "os" "Unknown OS")) ((set @pretend 1) (set @strict 0) (makeassign "_ma_" (safe)) (textfile (dest "ram:_mf_") (append "_ma_") (safe)) (makeassign "_ma_" "ram:" (safe)) (if (= 1 (exists "_ma_:_mf_")) ((debug "yes") (delete "_ma_:_mf_" (safe))) (debug "no")) (makeassign "_ma_" (safe))) (debug "yes") ); "","yes 1",""
 (if (database "os" "Unknown OS") (makeassign "_ma_" ((safe))) (+ 2)) ; "","2",""
+(if (database "os" "Unknown OS") ((set @beta 0) (makeassign "_ma_" "ram:")) (+ 1)) ; "","Line 1: Could not create / remove assign '_ma_' 0",""
+(if (database "os" "Unknown OS") ((set @beta 0) (set @strict 0) (makeassign "_ma_" "ram:") (+ 2)) (+ 2)) ; "","2",""
+(if (database "os" "Unknown OS") ((set @beta 0) (set @strict 0) (makeassign "_ma_" "ram:")) (+ 0)) ; "","0",""
