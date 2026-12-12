@@ -234,3 +234,4 @@
 (copylib (prompt "p") (help "h") (source "_clf_") (dest "_cld_")) ; "rm -Rf _clf_ _cld_ && cp ../test/data.getversion.i3.autoinit_38_1266 _clf_","1","cmp ../test/data.getversion.i3.autoinit_38_1266 _cld_/_clf_ && rm -Rf _clf_ _cld_"
 (copylib (prompt "p") (help "h") (source "_clf_") (dest "_cld_")) ; "rm -Rf _clf_ _cld_ && cp ../test/data.getversion.i3.autoinit_noflag _clf_","0","test -d _cld_ && test ! -f _cld_/_clf_ && rm -Rf _clf_ _cld_"
 (copylib (prompt "p") (help "h") (source "_clf_") (dest "_cld:d:")) ; "rm -Rf _clf_ _cld:d: _cld:d:_clf_ && cp ../test/data.copylib.i4.romtag_hunk1 _clf_","1","cmp _clf_ _cld:d:/_clf_ && test ! -e _cld:d:_clf_ && rm -Rf _clf_ _cld:d:"
+(copylib (help "h") (prompt "p") (source "_cs_") (dest "_cld_") (newname "nn" "mm")) ; "rm -Rf _cld_ _cs_ && cp ../test/data.copylib.i1.TheBar_2617_Aros_i386 _cs_ && mkdir _cld_","Line 1: Too many arguments 'newname' 0","test ! -e _cld_/nn && rm -Rf _cld_ _cs_"

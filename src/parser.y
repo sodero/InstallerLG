@@ -252,7 +252,7 @@ static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, 
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Token data types                                                                                                                                                                     */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-%type<e> /* all nodes    */ start s p pp ps vs vos oos nvs xo ivp vp vps sqv ovs dynopt opt opts xpb xpbs np nps cp sps spsx sargs par c cv cvv add sub lt lte neq gt gte eq set cus dcl fmt if while until and or xor bitand
+%type<e> /* all nodes    */ start s p pp ps vs vos oos nvs xo ivp vp vps sqv ovs onps dynopt opt opts xpb xpbs np nps cp sps spsx sargs par c cv cvv add sub lt lte neq gt gte eq set cus dcl fmt if while until and or xor bitand
        /*                */ bitor bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk cat exists expandpath not
        /*                */ earlier fileonly getassign getdefaulttool getposition getstack gettooltype getdevice getdiskspace getenv getsize getsum getversion iconinfo querydisplay
        /*                */ pathonly patmatch div select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib database debug delete execute exit
@@ -270,7 +270,7 @@ static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, 
 /* Primitive strings are freed like you would expect                                                                                                                                    */
 %destructor { free($$); }   SYM STR sym
 /* Complex types are freed using the del() function found in alloc.c                                                                                                                   */
-%destructor { del($$); }    s p pp ps vs vos oos nvs xo ivp vp vps sqv ovs dynopt opt opts xpb xpbs np nps cp sps spsx sargs par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
+%destructor { del($$); }    s p pp ps vs vos oos nvs xo ivp vp vps sqv ovs onps dynopt opt opts xpb xpbs np nps cp sps spsx sargs par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
                             bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk exists expandpath earlier not
                             fileonly getassign pattern getdefaulttool getposition getstack gettooltype optional resident override source getdevice getdiskspace getenv getsize getsum
                             getversion iconinfo querydisplay pathonly patmatch select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib
@@ -350,6 +350,10 @@ np:             INT                              { $$ = new_number($1); } |
                 STR                              { $$ = new_string($1); } |
                 sym                              { $$ = new_symref($1, LINE); } |
                 OOM                              { $$ = NULL; YYFPRINTF(stderr, "Out of memory in line %d\n", LINE); YYABORT; };
+/* Options first, then plain values among more options, which are ignored, (startup "a" (command "c") "x" (help "h")). See ovs.                                                     */
+onps:           opts np                          { yywarn(scanner, $2, "warning, value among options is ignored"); del($2); $$ = $1; } |
+                onps np                          { yywarn(scanner, $2, "warning, value among options is ignored"); del($2); $$ = $1; } |
+                onps opt                         { $$ = push($1, $2); };
 nps:            nps np                           { $$ = push($1, $2); } |
                 np                               { $$ = push(new_contxt(), $1); };
 cp:             INT                              { $$ = new_number($1); } |
@@ -620,6 +624,7 @@ protect:        '(' PROTECT vos ')'              { $$ = h_cmd(scanner, "protect"
 /* The CBM Installer uses the first value of (startup) as the name of the application, and evaluates the other values and ignores them, (startup @app-name "" (command "c")).           */
 /* They have no effect, so they are dropped here. SYNTAX warns about them.                                                                                                              */
 startup:        '(' STARTUP p opts ')'           { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $3), $4), false), NUMBER); } |
+                '(' STARTUP p onps ')'           { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $3), $4), false), NUMBER); } |
                 '(' STARTUP p nps opts ')'       { yywarn(scanner, $4->children[0], "warning, extra value to (startup) is ignored"); del($4); $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $3), $5), false), NUMBER); } |
                 '(' STARTUP opts p ')'           { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $4), $3), false), NUMBER); } |
                 '(' STARTUP opts p opts ')'      { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $4), merge($3, $5)), false), NUMBER); } |
@@ -772,7 +777,8 @@ default:        '(' DEFAULT p xo ')'             { $$ = new_option(DBG_ALLOC(str
 delopts:        '(' DELOPTS ps xo ')'            { $$ = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, h_nest($3, $4)); } |
                 '(' DELOPTS ')'                  { $$ = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); } |
                 '(' DELOPTS opts ')'             { $$ = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE)), nest($3))); };
-dest:           '(' DEST p xo ')'                { $$ = new_option(DBG_ALLOC(strdup("dest")), OPT_DEST, h_nest(push(new_contxt(), $3), $4)); };
+dest:           '(' DEST p xo ')'                { $$ = new_option(DBG_ALLOC(strdup("dest")), OPT_DEST, h_nest(push(new_contxt(), $3), $4)); } |
+                '(' DEST p ps xo ')'             { $$ = new_option(DBG_ALLOC(strdup("dest")), OPT_DEST, h_nest(push(new_contxt(), h_count(scanner, "dest", LINE, merge(push(new_contxt(), $3), $4), 1, 1, true)), $5)); };
 disk:           '(' DISK nvs ')'                 { $$ = h_flag(scanner, "disk", OPT_DISK, $3); };
 dynopt:         '(' IF p opts ')'                { $$ = new_option(DBG_ALLOC(strdup("ifopt")), OPT_IFOPT, push(push(new_contxt(), $3), $4)); } |
                 '(' IF p opts opts ')'           { $$ = new_option(DBG_ALLOC(strdup("ifopt")), OPT_IFOPT, push(push(push(new_contxt(), $3), $4), $5)); } |
@@ -787,7 +793,8 @@ help:           '(' HELP ps xo ')'               { $$ = new_option(DBG_ALLOC(str
                 '(' HELP ')'                     { $$ = new_option(DBG_ALLOC(strdup("help")), OPT_HELP, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); };
 infos:          '(' INFOS nvs ')'                { $$ = h_flag(scanner, "infos", OPT_INFOS, $3); };
 include:        '(' INCLUDE p xo ')'             { $$ = new_option(DBG_ALLOC(strdup("include")), OPT_INCLUDE, h_nest(push(new_contxt(), $3), $4)); };
-newname:        '(' NEWNAME p xo ')'             { $$ = new_option(DBG_ALLOC(strdup("newname")), OPT_NEWNAME, h_nest(push(new_contxt(), $3), $4)); };
+newname:        '(' NEWNAME p xo ')'             { $$ = new_option(DBG_ALLOC(strdup("newname")), OPT_NEWNAME, h_nest(push(new_contxt(), $3), $4)); } |
+                '(' NEWNAME p ps xo ')'          { $$ = new_option(DBG_ALLOC(strdup("newname")), OPT_NEWNAME, h_nest(push(new_contxt(), h_count(scanner, "newname", LINE, merge(push(new_contxt(), $3), $4), 1, 1, true)), $5)); };
 newpath:        '(' NEWPATH ')'                  { $$ = new_option(DBG_ALLOC(strdup("newpath")), OPT_NEWPATH, NULL); } |
                 '(' NEWPATH p xo ')'             { $$ = new_option(DBG_ALLOC(strdup("newpath")), OPT_NEWPATH, h_nest(push(new_contxt(), $3), $4)); };
 nogauge:        '(' NOGAUGE nvs ')'              { $$ = h_flag(scanner, "nogauge", OPT_NOGAUGE, $3); };
@@ -809,7 +816,8 @@ setposition:    '(' SETPOSITION pp xo ')'        { $$ = new_option(DBG_ALLOC(str
 setstack:       '(' SETSTACK p xo ')'            { $$ = new_option(DBG_ALLOC(strdup("setstack")), OPT_SETSTACK, h_nest(push(new_contxt(), $3), $4)); };
 settooltype:    '(' SETTOOLTYPE pp xo ')'        { $$ = new_option(DBG_ALLOC(strdup("settooltype")), OPT_SETTOOLTYPE, h_nest($3, $4)); } |
                 '(' SETTOOLTYPE p xo ')'         { $$ = new_option(DBG_ALLOC(strdup("settooltype")), OPT_SETTOOLTYPE, h_nest(push(new_contxt(), $3), $4)); };
-source:         '(' SOURCE p xo ')'              { $$ = new_option(DBG_ALLOC(strdup("source")), OPT_SOURCE, h_nest(push(new_contxt(), $3), $4)); };
+source:         '(' SOURCE p xo ')'              { $$ = new_option(DBG_ALLOC(strdup("source")), OPT_SOURCE, h_nest(push(new_contxt(), $3), $4)); } |
+                '(' SOURCE p ps xo ')'           { $$ = new_option(DBG_ALLOC(strdup("source")), OPT_SOURCE, h_nest(push(new_contxt(), h_count(scanner, "source", LINE, merge(push(new_contxt(), $3), $4), 1, 1, true)), $5)); };
 swapcolors:     '(' SWAPCOLORS nvs ')'           { $$ = h_flag(scanner, "swapcolors", OPT_SWAPCOLORS, $3); };
 unix:           '(' UNIX ')'                     { $$ = new_option(DBG_ALLOC(strdup("unix")), OPT_UNIX, NULL); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/

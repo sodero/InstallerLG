@@ -68,3 +68,6 @@
 (set @user-startup "_st_") (startup "x" (prompt "p") (help "h") (command "a") (select 0 (command "b") (command "z")) (command "c")) ; "rm -f _st_","1","grep -qx abc _st_ && rm -f _st_"
 (set @user-startup "_st_") (startup "x" (prompt "p") (help "h") (command "a") (if 1 ((command "b") (if 0 (command "z") (command "y")))) (command "c")) ; "rm -f _st_","1","grep -qx abyc _st_ && rm -f _st_"
 (set @user-startup "_st_") (startup "x" (prompt "p") (help "h") (if 1 (command "b"))) ; "rm -f _st_","1","grep -qx b _st_ && rm -f _st_"
+(user 0) (set @user-startup "_st_") (startup "ace" (prompt "p") (help "h") (command "paul" "gene" "ace" "peter") "x") ; "cp ../test/data.startup.i3 _st_","1","cmp _st_ ../test/data.startup.o13 && rm -f _st_"
+(user 0) (set @user-startup "_st_") (startup "ace" (prompt "p") "x" (help "h") (command "paul" "gene" "ace" "peter") "y" "z") ; "cp ../test/data.startup.i3 _st_","1","cmp _st_ ../test/data.startup.o13 && rm -f _st_"
+(user 0) (set @user-startup "_st_") (startup "ace" (prompt "p") (help "h") (command "paul" "gene" "ace" "peter") (set a 3)) (+ a 0) ; "cp ../test/data.startup.i3 _st_","3","cmp _st_ ../test/data.startup.o13 && rm -f _st_"

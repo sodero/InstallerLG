@@ -2146,7 +2146,15 @@ entry_p n_copyfiles(entry_p contxt)
         R_EST;
     }
 
-    const char *src = str(source), *dst = str(dest);
+    const char *src = str(source), *dst = str(dest),
+               *nnm = newname ? str(newname) : NULL;
+
+    // Like the CBM installer, stop if working out an option failed, such as
+    // too many values, (dest "a" "b"), or (dest (tackon "a")).
+    if(DID_ERR)
+    {
+        R_EST;
+    }
 
     // If source is a directory (all)/(choices)/(pattern) are needed.
     if(h_exists(src) == LG_DIR && !all && !choices && !pattern)
@@ -2213,8 +2221,7 @@ entry_p n_copyfiles(entry_p contxt)
        cur->next->type == LG_FILE && !cur->next->next)
     {
         free(cur->next->copy);
-        cur->next->copy = DBG_ALLOC(h_dest_tackon(contxt, rdst,
-                                                   str(newname)));
+        cur->next->copy = DBG_ALLOC(h_dest_tackon(contxt, rdst, nnm));
     }
 
     // Not needed anymore, the tree has its own copies.
@@ -2626,7 +2633,16 @@ entry_p n_copylib(entry_p contxt)
         R_NUM(LG_FALSE);
     }
 
-    const char *src = str(source), *dst = str(dest);
+    entry_p newname = opt(contxt, OPT_NEWNAME);
+    const char *src = str(source), *dst = str(dest),
+               *nnm = newname ? str(newname) : NULL;
+
+    // Like the CBM installer, stop if working out an option failed, such as
+    // too many values, (dest "a" "b"), or (dest (tackon "a")).
+    if(DID_ERR)
+    {
+        R_NUM(LG_FALSE);
+    }
 
     // Does the source file exist?
     int32_t stp = h_exists(src);
@@ -2701,8 +2717,7 @@ entry_p n_copylib(entry_p contxt)
     }
 
     // Destination file, old name and new path or new name and new path.
-    entry_p newname = opt(contxt, OPT_NEWNAME);
-    char *name = DBG_ALLOC(h_dest_tackon(contxt, rdst, newname ? str(newname) :
+    char *name = DBG_ALLOC(h_dest_tackon(contxt, rdst, nnm ? nnm :
                                          h_fileonly(contxt, src)));
 
     free(rdst);
@@ -4856,6 +4871,13 @@ entry_p n_tooltype(entry_p contxt)
 
     // Destination file is 'dest'.info
     const char *file = str(opt(contxt, OPT_DEST));
+
+    // Like the CBM installer, stop if working out an option failed, such as
+    // too many values, (dest "a" "b"), or (dest (tackon "a")).
+    if(DID_ERR)
+    {
+        R_NUM(LG_FALSE);
+    }
 
     if(opt(contxt, OPT_SETSTACK))
     {
