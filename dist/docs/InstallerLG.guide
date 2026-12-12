@@ -553,6 +553,10 @@ Russian translation.
   for ";BEGIN name" and ";END name" anywhere, with regard to case, so an
   entry the CBM installer wrote in another case got a second one (the
   OS4Emu installer). Every line of the file now ends with a line feed.
+- (copyfiles) with (fonts) and (pattern) copies the .font file only of
+  an entry it copies. An entry the pattern left out brought its .font
+  file along all the same, and with it the destination and its icon
+  (the SwosEditor installer: swosed.font and FONTS:.info).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
