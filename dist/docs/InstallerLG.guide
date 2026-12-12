@@ -507,6 +507,11 @@ Russian translation.
   the CBM installer does; it is an error only when @strict is set.
   InstallerLG stopped the script (the ANIM Workshop installers, whose
   newname is the name of the volume they ask for).
+- (copyfiles) with (fonts) and a (pattern), or with (all) when
+  (confirm) applies, copies the .font file of each entry it copies and
+  leaves the other .font files out, as the CBM installer does. A
+  pattern that named only a font drawer left its .font file out, so
+  the font couldn't be used (the Novell NetWare client installer).
 - A string that is never closed, which runs to the end of the script,
   is a syntax error, "unterminated string", as in the CBM installer
   ("Unterminated string or comment"). InstallerLG skipped the quote and
