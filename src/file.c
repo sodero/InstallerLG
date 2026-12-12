@@ -3980,6 +3980,147 @@ entry_p n_protect(entry_p contxt)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_startup_cmp
+// Description: n_startup helper: does a line begin with a marker? Like the CBM
+//              installer (strnicmp, 0x8c2c), ignore the case of a-z only and
+//              compare no more than the length of the marker.
+// Input:       const char *lin: The line, terminated.
+//              const char *mrk: The marker.
+//              size_t len:      The length of the marker.
+// Return:      bool:            'true' if the line begins with the marker.
+//------------------------------------------------------------------------------
+static bool h_startup_cmp(const char *lin, const char *mrk, size_t len)
+{
+    for(size_t i = 0; i < len; i++)
+    {
+        int c_l = (unsigned char) lin[i], c_m = (unsigned char) mrk[i];
+        c_l = (c_l >= 'a' && c_l <= 'z') ? c_l - ('a' - 'A') : c_l;
+        c_m = (c_m >= 'a' && c_m <= 'z') ? c_m - ('a' - 'A') : c_m;
+
+        if(c_l != c_m)
+        {
+            return false;
+        }
+
+        if(!c_l)
+        {
+            break;
+        }
+    }
+
+    return true;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_startup_put
+// Description: n_startup helper: write a line and a line feed.
+// Input:       char *out:       Where to write.
+//              const char *lin: The line.
+//              size_t len:      The length of the line.
+// Return:      char *:          Where to write next.
+//------------------------------------------------------------------------------
+static char *h_startup_put(char *out, const char *lin, size_t len)
+{
+    memcpy(out, lin, len);
+    out[len] = '\n';
+    return out + len + 1;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_startup_merge
+// Description: n_startup helper: put an entry in the startup file the way the
+//              CBM installer does (0xfb6c), line by line. The entry begins at
+//              the first line starting with ';BEGIN ' and the name, ignoring
+//              case and anything after the name. It ends at the next line
+//              starting with ';END ', whatever name follows, or at the next
+//              line starting with ';BEGIN ', which is kept. With new lines,
+//              the old ';BEGIN' and ';END' lines are kept as they are and the
+//              lines between them replaced; without, the entry is removed.
+//              Without an entry, a new one is added at the end, empty when
+//              there are no lines. Every line of the result ends with a line
+//              feed. InstallerLG used to look for ';BEGIN name' and ';END name'
+//              anywhere, case sensitive, and added a second entry when the old
+//              one had another case (';BEGIN OS4EMU' for OS4Emu).
+// Input:       char *old:       The old file, terminated. Changed.
+//              char *out:       The new file, big enough.
+//              const char *app: The name of the entry.
+//              const char *cmd: The lines of the entry.
+//              size_t cpy:      The length of cmd, without its last line feed.
+//              bool cmds:       There are lines (a (command)).
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_startup_merge(char *old, char *out, const char *app,
+                            const char *cmd, size_t cpy, bool cmds)
+{
+    const size_t aln = strlen(app);
+
+    // 0: before the entry, 1: in it, 2: after it.
+    int blk = 0;
+
+    for(char *lin = old, *nxt; *lin; lin = nxt)
+    {
+        // Terminate the line. The last one may have no line feed.
+        const char *eol = strchr(lin, '\n');
+        size_t len = eol ? (size_t) (eol - lin) : strlen(lin);
+        nxt = lin + len + (eol ? 1 : 0);
+        lin[len] = '\0';
+
+        if(h_startup_cmp(lin, ";BEGIN ", 7))
+        {
+            // The beginning of the entry.
+            if(!blk && h_startup_cmp(lin + 7, app, aln))
+            {
+                if(cmds)
+                {
+                    out = h_startup_put(out, lin, len);
+                    out = h_startup_put(out, cmd, cpy);
+                }
+
+                blk = 1;
+                continue;
+            }
+
+            // Another entry ends this one.
+            blk = blk ? 2 : 0;
+        }
+        else if(blk == 1)
+        {
+            // The end of the entry. What is in it goes.
+            if(h_startup_cmp(lin, ";END ", 5))
+            {
+                if(cmds)
+                {
+                    out = h_startup_put(out, lin, len);
+                }
+
+                blk = 2;
+            }
+
+            continue;
+        }
+
+        out = h_startup_put(out, lin, len);
+    }
+
+    // No entry. Add one at the end.
+    if(!blk)
+    {
+        memcpy(out, ";BEGIN ", 7);
+        out = h_startup_put(out + 7, app, aln);
+
+        if(cmds)
+        {
+            out = h_startup_put(out, cmd, cpy);
+        }
+
+        memcpy(out, ";END ", 5);
+        out = h_startup_put(out + 5, app, aln);
+    }
+
+    *out = '\0';
+}
+
+//------------------------------------------------------------------------------
 // (startup (prompt..) (command..))
 //     add a command to the boot scripts (startup-sequence, user-startup)
 //
@@ -4000,8 +4141,8 @@ entry_p n_startup(entry_p contxt)
     D_NUM = LG_FALSE;
 
     // We need somewhere to put it. Like the CBM installer, accept a missing
-    // (command); the entry is then empty. Scripts use that to remove an
-    // entry that an older version wrote.
+    // (command): an entry of that name is then removed, or an empty one
+    // added. Scripts use that to remove an entry that an older version wrote.
     if(!*app && ERR(ERR_INVALID_APP, app))
     {
         R_NUM(LG_FALSE);
@@ -4031,7 +4172,6 @@ entry_p n_startup(entry_p contxt)
     }
 
     const char *fln = get_str(contxt, "@user-startup");
-    const size_t len = strlen(";BEGIN ") + strlen(app);
     size_t cpy = strlen(cmd);
 
     // The CBM installer chomps one (and only one) line feed if it exists.
@@ -4040,120 +4180,71 @@ entry_p n_startup(entry_p contxt)
         cpy--;
     }
 
-    // The size of what goes between the header and the footer: the command
-    // and the line feeds around it. Without a (command), the CBM installer
-    // writes nothing but the line feed after the header.
-    size_t ins = (!command && !*cmd) ? 1 : cpy + 2;
+    char *buf = NULL;
 
-    char *pre = DBG_ALLOC(calloc(len + 1, 1)),
-         *pst = DBG_ALLOC(calloc(len + 1, 1)), *buf = NULL;
+    // We don't need to write yet.
+    FILE *inp = DBG_FOPEN(h_fopen(contxt, fln, "r", false));
 
-    if(pre && pst)
+    // If the file doesn't exist, try to create it.
+    if(!inp && h_exists(fln) == LG_NONE)
     {
-        // We don't need to write yet.
-        FILE *file = DBG_FOPEN(h_fopen(contxt, fln, "r", false));
+        inp = DBG_FOPEN(h_fopen(contxt, fln, "w", false));
 
-        // If the file doesn't exist, try to create it.
-        if(!file && h_exists(fln) == LG_NONE)
+        // If successful, close and reopen as read only.
+        if(inp)
         {
-            file = DBG_FOPEN(h_fopen(contxt, fln, "w", false));
-
-            // If successful, close and reopen as read only.
-            if(file)
-            {
-                h_fclose(&file);
-                file = DBG_FOPEN(h_fopen(contxt, fln, "r", false));
-            }
+            h_fclose(&inp);
+            inp = DBG_FOPEN(h_fopen(contxt, fln, "r", false));
         }
+    }
 
-        if(file)
+    if(inp)
+    {
+        // Seek to the end so that we can use ftell below to get the size of
+        // the file.
+        if(!DBG_ZERO(fseek(inp, 0L, SEEK_END)))
         {
-            // Seek to the end so that we can use ftell below to get the size of
-            // the file.
-            if(!DBG_ZERO(fseek(file, 0L, SEEK_END)))
+            size_t osz = (size_t) ftell(inp);
+
+            // The old file, terminated, and the new one. Worst case: the old
+            // file + a line feed after its last line + header and footer and
+            // their line feeds + the command and its line feed + terminating 0.
+            char *old = DBG_ALLOC(calloc(osz + 1, 1));
+            buf = DBG_ALLOC(calloc(osz + 2 * (strlen(";BEGIN ") + strlen(app))
+                                   + cpy + 4, 1));
+
+            if(old && buf)
             {
-                // Worst case: empty file + 3 NL + terminating 0 + BEGIN and END
-                // markers + command.
-                size_t osz = (size_t) ftell(file),
-                       nsz = osz + 2 * len + ins;
-
-                // Allocate enough memory so that we can keep the old file + any
-                // changes that we need to do in memory at the same time.
-                buf = DBG_ALLOC(calloc(nsz, 1));
-
-                if(buf)
+                // Read the whole file in one go.
+                if(!fseek(inp, 0L, SEEK_SET) &&
+                    fread(old, 1, osz, inp) == osz)
                 {
-                    // Read the whole file in one go.
-                    if(!fseek(file, 0L, SEEK_SET) &&
-                        fread(buf, 1, osz, file) == osz)
-                    {
-                        // Prepare the header and footer.
-                        snprintf(pre, len + 1, ";BEGIN %s", app);
-                        snprintf(pst, len + 1, ";END %s", app);
-
-                        // Do we already have an entry in the current file?
-                        char *beg = strstr(buf, pre), *fin = strstr(buf, pst);
-
-                        // Replace the current entry by inserting the new one at
-                        // the same location.
-                        if(beg && fin)
-                        {
-                            // Move the tail of the buffer to the right place.
-                            memmove(beg + len + ins, fin, (buf + osz) - fin + 1);
-
-                            // Insert the command string.
-                            memcpy(beg + len + 1, cmd, cpy);
-
-                            // Add surrounding line feeds so that the command
-                            // won't end up being a comment.
-                            beg[len + ins - 1] = beg[len] = '\n';
-                        }
-                        // No existing entry. Append the new entry.
-                        else
-                        {
-                            // Header.
-                            memcpy(buf + osz, pre, len);
-
-                            // Command.
-                            memcpy(buf + osz + len + 1, cmd, cpy);
-
-                            // Footer.
-                            memcpy(buf + osz + len + ins, pst, len);
-
-                            // Add surrounding line feeds so that the command
-                            // won't end up being a comment.
-                            buf[osz + len + ins - 1] = buf[osz + len] = '\n';
-
-                            // Add a newline at the end.
-                            buf[osz + len + ins + strlen(pst)] = '\n';
-                        }
-                    }
-                    else
-                    {
-                        // Read problem, error will be set further down if
-                        // buf == NULL.
-                        free(buf);
-                        buf = NULL;
-                    }
+                    // Without a (command) there are no lines for the entry.
+                    h_startup_merge(old, buf, app, cmd, cpy, command || *cmd);
                 }
                 else
                 {
-                    PANIC(contxt);
+                    // Read problem, error will be set further down if
+                    // buf == NULL.
+                    free(buf);
+                    buf = NULL;
                 }
             }
+            else
+            {
+                free(buf);
+                buf = NULL;
+                PANIC(contxt);
+            }
 
-            // Reading done.
-            h_fclose(&file);
+            free(old);
         }
-    }
-    else
-    {
-        PANIC(contxt);
+
+        // Reading done.
+        h_fclose(&inp);
     }
 
-    // We have no longer any use for the header, footer or command string.
-    free(pre);
-    free(pst);
+    // We have no longer any use for the command string.
     free(cmd);
 
     // No buffer == I/O error / or OOM (then we already have a PANIC).

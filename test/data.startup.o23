@@ -1,0 +1,6 @@
+echo ;BEGIN app
+;END app
+x
+;BEGIN app
+new
+;END app
