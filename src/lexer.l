@@ -218,6 +218,14 @@ static char *strduptr(const char *str);
     return yylval->s ? STR : OOM;
 }
 
+    /* A string that is never closed runs to the end of the file. Like the CBM Installer, which stops there ("Unterminated string or comment"), that is a syntax error. The closed      */
+    /* string above is always the longer match when there is a closing quote. Report the quote, not the rest of the file.                                                               */
+\"(\\(.|\n)|[^"\\])*\\?        |
+'(\\(.|\n)|[^'\\])*\\?          {
+    yyless(1);
+    return UNTERM;
+}
+
     /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
     /* C-style comments                                                                                                                                                                 */
     /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
