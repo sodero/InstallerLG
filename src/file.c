@@ -2291,7 +2291,8 @@ entry_p n_copyfiles(entry_p contxt)
     // Start copy unless skip / abort / back.
     if(grc == G_TRUE)
     {
-        // Set if the destination can't be made and (nofail) is set.
+        // Set if the destination can't be made: then nothing of the tree
+        // exists, and its drawers get no comments or protection bits.
         bool nodest = false;
 
         // Like the CBM installer (0x5172 in 0x52c8 and 0x59da), the
@@ -2320,13 +2321,19 @@ entry_p n_copyfiles(entry_p contxt)
                     if(nofail)
                     {
                         h_log(contxt, tr(S_NCPY), src, dst);
-                        nodest = true;
                     }
                     else
                     {
                         ERR(ERR_WRITE_DIR, dst);
                     }
 
+                    // Like the CBM installer, which ends the copy when the
+                    // destination can't be made (0x5172 in 0x52c8 and 0x59da),
+                    // touch nothing of the tree, with or without (nofail).
+                    // Setting comments and protection bits on drawers that
+                    // were never made asked for a missing volume once per
+                    // call (dCN_MT20, FAME:Doors).
+                    nodest = true;
                     grc = G_FALSE;
                     break;
                 }

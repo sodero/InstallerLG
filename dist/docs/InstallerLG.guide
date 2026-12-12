@@ -536,6 +536,11 @@ Russian translation.
   installer ("unexpected character"), except at the end of a line,
   which goes on on the next one, or as part of a symbol, a\b.
   InstallerLG read it as the name of a variable.
+- When (copyfiles) can't make its destination, it touches nothing
+  else, as the CBM installer does. It went on to set comments and
+  protection bits on the drawers it would have made, so a missing
+  volume was asked for again and again after the error (the dCN!mULTiTOP
+  installer).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
