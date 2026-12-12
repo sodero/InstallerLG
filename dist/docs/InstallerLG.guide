@@ -484,6 +484,10 @@ Russian translation.
   by its name as written with .info appended, like the CBM installer:
   "Examples/" has none, so the destination keeps the default drawer
   icon instead of getting Examples.info (the SQLMan installer).
+- A string that is never closed, which runs to the end of the script,
+  is a syntax error, "unterminated string", as in the CBM installer
+  ("Unterminated string or comment"). InstallerLG skipped the quote and
+  read on (the SPatch installer: "...C:\")).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
