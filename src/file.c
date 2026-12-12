@@ -5020,15 +5020,25 @@ static void h_tooltype_creupd_tooltype(entry_p contxt, const char *file,
 }
 
 //------------------------------------------------------------------------------
+// A (settooltype) of a (tooltype), see h_tooltype_set_tooltype.
+//------------------------------------------------------------------------------
+struct tt_set_t
+{
+    struct tt_set_t *next;
+    char *type, *value;
+};
+
+//------------------------------------------------------------------------------
 // Name:        h_tooltype_set_option
-// Description: h_tooltype_set_tooltype helper. Set or delete the tool type of a
-//              (settooltype), or of those that a conditional option gives.
-// Input:       entry_p contxt:     The execution context.
-//              const char *file:   Disk object.
-//              entry_p option:     An option of (tooltype).
+// Description: h_tooltype_set_tooltype helper. Put the (settooltype) of an
+//              option, or those that a conditional option gives, on the front
+//              of a list, as the CBM installer does (0x11e0a).
+// Input:       entry_p contxt:         The execution context.
+//              struct tt_set_t **head: The list.
+//              entry_p option:         An option of (tooltype).
 // Return:      -
 //------------------------------------------------------------------------------
-static void h_tooltype_set_option(entry_p contxt, const char *file,
+static void h_tooltype_set_option(entry_p contxt, struct tt_set_t **head,
                                   entry_p option)
 {
     // Like the CBM installer, use the (settooltype) options that an (if) or a
@@ -5048,7 +5058,7 @@ static void h_tooltype_set_option(entry_p contxt, const char *file,
         // of options, and resolves to the last one. Use all options in it.
         if(option->id == OPT_SELOPT || res->parent->type != CONTXT)
         {
-            h_tooltype_set_option(contxt, file, res);
+            h_tooltype_set_option(contxt, head, res);
             return;
         }
 
@@ -5056,7 +5066,7 @@ static void h_tooltype_set_option(entry_p contxt, const char *file,
         {
             if(res->parent->children[i]->type == OPTION)
             {
-                h_tooltype_set_option(contxt, file, res->parent->children[i]);
+                h_tooltype_set_option(contxt, head, res->parent->children[i]);
             }
         }
 
@@ -5070,34 +5080,53 @@ static void h_tooltype_set_option(entry_p contxt, const char *file,
     }
 
     LG_ASSERT(c_sane(option, 1), LG_VOID);
-    char *type = str(option->children[0]);
 
-    for(size_t i = 0; type[i]; i++)
+    // The name and the value are worked out now, in the order of the script.
+    struct tt_set_t *set = DBG_ALLOC(calloc(1, sizeof(struct tt_set_t)));
+
+    if(!set)
+    {
+        PANIC(contxt);
+        return;
+    }
+
+    set->type = DBG_ALLOC(strdup(str(option->children[0])));
+    bool val = exists(option->children[1]);
+    set->value = val ? DBG_ALLOC(strdup(str(option->children[1]))) : NULL;
+
+    if(!set->type || (val && !set->value))
+    {
+        free(set->type);
+        free(set->value);
+        free(set);
+        PANIC(contxt);
+        return;
+    }
+
+    for(size_t i = 0; set->type[i]; i++)
     {
         // CBM enforces upper case, of a-z only. Other characters, such as
         // a-umlaut or guillemets, are kept as they are.
-        if(type[i] >= 'a' && type[i] <= 'z')
+        if(set->type[i] >= 'a' && set->type[i] <= 'z')
         {
-            type[i] = (char) (type[i] - 'a' + 'A');
+            set->type[i] = (char) (set->type[i] - 'a' + 'A');
         }
     }
 
-    if(exists(option->children[1]))
-    {
-        // Create or update tool type.
-        const char *value = str(option->children[1]);
-        h_tooltype_creupd_tooltype(contxt, file, type, value);
-    }
-    else
-    {
-        // No value. Delete tool type.
-        h_tooltype_delete_tooltype(contxt, file, type);
-    }
+    set->next = *head;
+    *head = set;
 }
 
 //------------------------------------------------------------------------------
 // Name:        h_tooltype_set_tooltype
-// Description: n_tooltype helper. Set or delete tool type.
+// Description: n_tooltype helper. Set or delete tool types. Like the CBM
+//              installer, the (settooltype)s are applied last first: its
+//              SETTOOLTYPE puts each one on the front of a list (0x11e0a) and
+//              0x4b64 walks that list from its head. So when two of them set
+//              the same tool type, the first one in the script wins (the
+//              HFMounter configuration script sets four tool types and then
+//              removes them, and they stay). InstallerLG applied them in the
+//              order of the script.
 // Input:       entry_p contxt:     The execution context.
 //              const char *file:   Disk object.
 // Return:      -
@@ -5106,13 +5135,37 @@ static void h_tooltype_set_tooltype(entry_p contxt, const char *file)
 {
     LG_ASSERT(opt(contxt, OPT_SETTOOLTYPE) && file, LG_VOID);
 
+    struct tt_set_t *head = NULL;
+
     for(size_t arg = 1; exists(C_ARG(arg)); arg++)
     {
         // Skip non-options.
         if(C_ARG(arg)->type == OPTION)
         {
-            h_tooltype_set_option(contxt, file, C_ARG(arg));
+            h_tooltype_set_option(contxt, &head, C_ARG(arg));
         }
+    }
+
+    // Apply them from the head of the list, the last one first.
+    while(head)
+    {
+        struct tt_set_t *set = head;
+        head = set->next;
+
+        if(set->value)
+        {
+            // Create or update tool type.
+            h_tooltype_creupd_tooltype(contxt, file, set->type, set->value);
+        }
+        else
+        {
+            // No value. Delete tool type.
+            h_tooltype_delete_tooltype(contxt, file, set->type);
+        }
+
+        free(set->type);
+        free(set->value);
+        free(set);
     }
 }
 
