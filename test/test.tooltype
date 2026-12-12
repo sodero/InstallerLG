@@ -1,7 +1,7 @@
 (set @strict 0) (tooltype (dest "dest") (confirm)) ; "","1",""
 (set @strict 0) (tooltype (help "h") (dest "dest") (confirm)) ; "","1",""
 (set @strict 0) (tooltype (prompt "p") (dest "dest") (confirm)) ; "","1",""
-(tooltype (dest "dest" err) (help "help")) ; "","Line 1: syntax error, unexpected SYM, expecting ')' 'err'",""
+(tooltype (dest "dest" err) (help "help")) ; "","Line 1: Too many arguments 'dest' 0",""
 (tooltype (dest "dest") (confirm)) ; "","Line 1: Missing option 'prompt' 0",""
 (tooltype (dest "dest") (help "help")) ; "","1",""
 (tooltype (dest "dest") (noposition)) ; "","sp:dest:no_pos 1",""

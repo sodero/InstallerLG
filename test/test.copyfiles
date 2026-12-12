@@ -243,3 +243,7 @@
 (copyfiles (choices "1") (source "_cfs_/1") (dest "_cfd_")) ; "rm -Rf _cfd_ _cfs_ && mkdir _cfs_ && touch _cfs_/1","sc N0B0 ec _cfd_","test -f _cfd_/1 && rm -Rf _cfs_ _cfd_"
 (copyfiles (choices "2" "3") (source "_cfs_/1") (dest "_cfd_")) ; "rm -Rf _cfd_ _cfs_ && mkdir _cfs_ && touch _cfs_/1 _cfs_/2","sc N0B0 ec _cfd_","test -f _cfd_/1 && test ! -e _cfd_/2 && rm -Rf _cfs_ _cfd_"
 (set @strict 0) (copyfiles (choices "_cf1_/") (source "") (dest "_cfd_/_cf1_") (infos)) ; "rm -Rf _cfd_ _cf1_ _cf1_.info && mkdir _cf1_ && touch _cf1_/a && echo package > _cf1_.info","sc N0B0 ec _cfd_/_cf1_","test -f _cfd_/_cf1_/a && grep -qx icon _cfd_/_cf1_.info && rm -Rf _cfd_ _cf1_ _cf1_.info"
+(copyfiles (source "_cfs_" "x") (dest "_cfd_") (all)) ; "rm -Rf _cfd_ _cfs_ && mkdir _cfs_ && touch _cfs_/1","Line 1: Too many arguments 'source' 0","test ! -e _cfd_ && rm -Rf _cfs_"
+(copyfiles (source "_cfs_") (dest "_cfd_" "x") (all)) ; "rm -Rf _cfd_ _cfs_ && mkdir _cfs_ && touch _cfs_/1","Line 1: Too many arguments 'dest' 0","test ! -e _cfd_ && test ! -e 1 && rm -Rf _cfs_"
+(copyfiles (source "_cfs_/1") (dest "_cfd_") (newname "a" "b")) ; "rm -Rf _cfd_ _cfs_ && mkdir _cfs_ && touch _cfs_/1","Line 1: Too many arguments 'newname' 0","test ! -e _cfd_ && rm -Rf _cfs_"
+(copyfiles (source "_cfs_") (dest (tackon "_cfd_")) (all)) ; "rm -Rf _cfd_ _cfs_ && mkdir _cfs_ && touch _cfs_/1","Line 1: Too few arguments 'tackon' 0","test ! -e _cfd_ && test ! -e 1 && rm -Rf _cfs_"

@@ -2122,6 +2122,13 @@ entry_p n_iconinfo(entry_p contxt)
     // Suffix isn't needed.
     const char *file = str(dst);
 
+    // Like the CBM installer, stop if working out an option failed, such as
+    // too many values, (dest "a" "b"), or (dest (tackon "a")).
+    if(DID_ERR)
+    {
+        R_NUM(LG_FALSE);
+    }
+
 #if defined(AMIGA) && !defined(LG_TEST)
     // Get icon information.
     struct DiskObject *obj = (struct DiskObject *) GetDiskObject((STRPTR) file);

@@ -488,6 +488,20 @@ Russian translation.
   is a syntax error, "unterminated string", as in the CBM installer
   ("Unterminated string or comment"). InstallerLG skipped the quote and
   read on (the SPatch installer: "...C:\")).
+- (startup) takes plain values among its options after the first one,
+  (startup "a" (prompt "p") (help "h") (command "c") "x"), and ignores
+  them with a warning in SYNTAX, like the CBM installer. They were a
+  syntax error.
+- More than one value in (source), (dest) or (newname) is an error when
+  the command is executed, "Too many arguments", like in the CBM
+  installer, instead of a syntax error. A command whose options could
+  not be worked out, (dest "a" "b") or (dest (tackon "a")), stops
+  without copying or writing anything; (copyfiles) copied to the current
+  drawer.
+- A backslash outside a string is a syntax error, as in the CBM
+  installer ("unexpected character"), except at the end of a line,
+  which goes on on the next one, or as part of a symbol, a\b.
+  InstallerLG read it as the name of a variable.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

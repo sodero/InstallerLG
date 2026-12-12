@@ -382,6 +382,14 @@ entry_p n_askdisk(entry_p contxt)
     // Append ':' to turn 'dest' into something we can lock.
     snprintf(buf_get(B_KEY), buf_len(), "%s:", str(dest));
 
+    // Like the CBM installer, stop if working out (dest) failed, such as too
+    // many values, (dest "a" "b").
+    if(DID_ERR)
+    {
+        (void) buf_put(B_KEY);
+        R_NUM(LG_FALSE);
+    }
+
     // Volume names must be > 0 (+ :) characters long.
     if(strlen(buf_get(B_KEY)) < 2)
     {
@@ -468,7 +476,7 @@ entry_p n_askdisk(entry_p contxt)
             const char *nn = str(newname);
 
             // Assigns must be > 0 characters long.
-            if(*nn)
+            if(*nn && !DID_ERR)
             {
                 // On success, the lock belongs to
                 // the system. Do not UnLock().

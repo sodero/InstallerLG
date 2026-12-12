@@ -34,3 +34,6 @@
 (message "a) ; "","Line 1: syntax error, unexpected unterminated string, expecting ')' '"'",""
 (message 'a) ; "","Line 1: syntax error, unexpected unterminated string, expecting ')' '''",""
 (message "a\") ; "","Line 1: syntax error, unexpected unterminated string, expecting ')' '"'",""
+(message "a" \\ "b") ; "","Line 1: syntax error, unexpected backslash outside a string, expecting ')' '\\'",""
+(set a\\b "x") (message a\\b) ; "","x01",""
+(message "a" \\\\\\n "b") ; "","ab01",""
