@@ -1794,10 +1794,10 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
 //------------------------------------------------------------------------------
 // Name:        h_makedir_create_icon
 // Description: Give a directory the default drawer icon, unless it already has
-//              one. Like the CBM installer, the icon is the name as it is with
-//              '.info' appended: "C:" gets C:.info and "SYS:Prefs/" gets
-//              SYS:Prefs/.info. The empty string gets no icon (it would end up
-//              as .info in the current directory).
+//              one that can be read. Like the CBM installer, the icon is the
+//              name as it is with '.info' appended: "C:" gets C:.info and
+//              "SYS:Prefs/" gets SYS:Prefs/.info. The empty string gets no
+//              icon (it would end up as .info in the current directory).
 // Input:       entry_p contxt:     The execution context.
 //              const char *dst:    The directory.
 // Return:      bool:               On success 'true', else 'false'.
@@ -1826,6 +1826,26 @@ static bool h_makedir_create_icon(entry_p contxt, const char *dst)
 
     // Don't overwrite existing icons.
     bool done = h_exists(icn) == LG_FILE;
+
+    #if defined(AMIGA) && !defined(LG_TEST)
+    // Like the CBM installer (0x4ab0), keep an existing icon only if it can
+    // be read; otherwise write the default drawer icon over it. An icon that
+    // this icon.library can't read, e.g. a PNG file on AmigaOS 3.1, would
+    // leave the drawer without an icon that can be shown.
+    if(done)
+    {
+        struct DiskObject *old = (struct DiskObject *)
+                                 GetDiskObject((STRPTR) dst);
+        if(old)
+        {
+            FreeDiskObject(old);
+        }
+        else
+        {
+            done = false;
+        }
+    }
+    #endif
 
     if(!done)
     {
