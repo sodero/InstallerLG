@@ -14,3 +14,5 @@
 (foreach "1" "2") ; "","Line 1: Could not read directory '1' 0",""
 (foreach "1") ; "","Line 1: syntax error, unexpected ')' ')'",""
 (foreach) ; "","Line 1: syntax error, unexpected ')' ')'",""
+(set s "") (foreach "_fed_" "p" (set s (cat s "." @each-name))) (debug s) ; "rm -Rf _fed_ && mkdir _fed_ && touch _fed_/b _fed_/AboutWindow _fed_/Aboutbox _fed_/a _fed_/zz _fed_/_x && mkdir _fed_/C _fed_/0d",".a.Aboutbox.AboutWindow.b.zz._x.0d.C 1","rm -Rf _fed_"
+(set s "") (foreach "_fed_" "p" (set s (cat s @each-type))) (debug s) ; "rm -Rf _fed_ && mkdir _fed_ && touch _fed_/b _fed_/AboutWindow _fed_/Aboutbox _fed_/a _fed_/zz _fed_/_x && mkdir _fed_/C _fed_/0d","11111122 1","rm -Rf _fed_"
