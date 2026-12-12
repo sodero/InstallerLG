@@ -476,6 +476,10 @@ Russian translation.
 - (copyfiles) with a file as (source) copies that file and ignores
   (choices), like the CBM installer, instead of looking for the choices
   in a drawer of that name (the XMouseD installer).
+- (startup) writes the (command) options that an (if) or a (select)
+  among its options gives too, in their order, like the CBM installer
+  (the Zeus BBS installer). A (startup) whose only (command) was in an
+  (if) failed.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

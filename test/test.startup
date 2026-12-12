@@ -63,3 +63,8 @@
 (user 2) (set @user-startup "_st_") (startup "app" (set c "loadwb") (prompt "p") (help "h") (command c)) ; "rm -f _st_","ph0 1","grep -q loadwb _st_ && rm _st_"
 (user 2) (set @user-startup "_st_") (startup "ace" "" (confirm) (prompt "p") (help "h") (command "paul" "gene" "ace" "peter")) ; "cp ../test/data.startup.i3 _st_","ph0 1","cmp _st_ ../test/data.startup.o13 && rm -f _st_"
 (user 2) (set @user-startup "_st_") (startup "ace" x 2 (confirm) (prompt "p") (help "h") (command "paul" "gene" "ace" "peter")) ; "cp ../test/data.startup.i3 _st_","ph0 1","cmp _st_ ../test/data.startup.o13 && rm -f _st_ && printf '(startup 1 x (prompt 1) (help 1) (command 1))' > _w && $prg _w SYNTAX 2>&1 | grep -q 'extra value to (startup) is ignored .x.$' && rm _w"
+(set @user-startup "_st_") (set a 0 b 1) (startup "x" (prompt "p") (help "h") (command "a") (if (= a 0) (if (= b 1) (command "b"))) (command "c")) ; "rm -f _st_","1","grep -qx abc _st_ && rm -f _st_"
+(set @user-startup "_st_") (startup "x" (prompt "p") (help "h") (command "a") (if 0 (command "b")) (command "c")) ; "rm -f _st_","1","grep -qx ac _st_ && rm -f _st_"
+(set @user-startup "_st_") (startup "x" (prompt "p") (help "h") (command "a") (select 0 (command "b") (command "z")) (command "c")) ; "rm -f _st_","1","grep -qx abc _st_ && rm -f _st_"
+(set @user-startup "_st_") (startup "x" (prompt "p") (help "h") (command "a") (if 1 ((command "b") (if 0 (command "z") (command "y")))) (command "c")) ; "rm -f _st_","1","grep -qx abyc _st_ && rm -f _st_"
+(set @user-startup "_st_") (startup "x" (prompt "p") (help "h") (if 1 (command "b"))) ; "rm -f _st_","1","grep -qx b _st_ && rm -f _st_"

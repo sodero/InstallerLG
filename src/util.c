@@ -808,83 +808,138 @@ char *get_str(entry_p contxt, char *var)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_optstr_cat
+// Description: get_optstr helper. Append a string to another.
+// Input:       char **ret:        The string so far, replaced by a longer one.
+//              size_t *len:       Its length, updated.
+//              const char *add:   The string to append.
+// Return:      bool:              'false' if out of memory.
+//------------------------------------------------------------------------------
+static bool h_optstr_cat(char **ret, size_t *len, const char *add)
+{
+    size_t cnt = strlen(add);
+    char *cat = DBG_ALLOC(calloc(*len + cnt + 1, 1));
+
+    if(!cat)
+    {
+        // Out of memory.
+        return false;
+    }
+
+    memcpy(cat, *ret, *len);
+    memcpy(cat + *len, add, cnt);
+    free(*ret);
+    *ret = cat;
+    *len += cnt;
+    return true;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_optstr_add
+// Description: get_optstr helper. Append the strings of an option of a given
+//              type, or of the options of that type that a conditional option
+//              gives, to a string.
+// Input:       entry_p option:    An option.
+//              opt_t type:        The option type.
+//              char **ret:        The string so far, replaced by a longer one.
+//              size_t *len:       Its length, updated.
+// Return:      bool:              'false' if out of memory.
+//------------------------------------------------------------------------------
+static bool h_optstr_add(entry_p option, opt_t type, char **ret, size_t *len)
+{
+    // Like the CBM installer, use the options that an (if) or a (select) among
+    // the options gives too, in their order, also when nested. The conditional
+    // option is resolved once per call, as for the option cache.
+    if(option->id == OPT_IFOPT || option->id == OPT_SELOPT)
+    {
+        entry_p res = opt_cond(option), top = option;
+
+        // The items of a (select) are in a block of their own.
+        if(option->id == OPT_SELOPT && option->children &&
+           exists(option->children[0]) && exists(option->children[1]))
+        {
+            top = option->children[1];
+        }
+
+        // Nothing on this path.
+        if(res->type != OPTION)
+        {
+            return true;
+        }
+
+        // Find the branch of the (if) or the item of the (select) that the
+        // value comes from; an (if) resolves to the last option of a branch.
+        while(res->parent && res->parent != top)
+        {
+            res = res->parent;
+        }
+
+        if(!res->parent)
+        {
+            // Not one of ours.
+            return true;
+        }
+
+        if(res->type != CONTXT)
+        {
+            // A single option.
+            return h_optstr_add(res, type, ret, len);
+        }
+
+        // A block of options. Other things in it have been evaluated already.
+        for(size_t i = 0; exists(res->children[i]); i++)
+        {
+            if(res->children[i]->type == OPTION &&
+               !h_optstr_add(res->children[i], type, ret, len))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    if(option->id != (int32_t) type)
+    {
+        // Not what we're looking for.
+        return true;
+    }
+
+    // Evaluate the option and append its string.
+    char *cur = get_chlstr(option, false);
+    bool done = cur && h_optstr_cat(ret, len, cur);
+
+    free(cur);
+    return done;
+}
+
+//------------------------------------------------------------------------------
 // Name:        get_optstr
-// Description: Concatenate all the strings in all the options of a given type.
+// Description: Concatenate all the strings in all the options of a given type,
+//              including those that conditional options give.
 // Input:       entry_p contxt:    The context.
 //              opt_t type:        The option type.
-// Return:      char *:            A concatenation of all the strings found.
+// Return:      char *:            A concatenation of all the strings found, ""
+//                                 if there are none, NULL if out of memory.
 //------------------------------------------------------------------------------
 char *get_optstr(entry_p contxt, opt_t type)
 {
-    size_t cnt = 0;
-    entry_p *child = contxt->children;
+    // Validate input.
+    LG_ASSERT(contxt && contxt->children, NULL);
 
-    // Count options of the given type.
-    while(exists(*child))
+    size_t len = 0;
+    char *ret = DBG_ALLOC(calloc(1, 1));
+
+    // Evaluate options once, in their order.
+    for(entry_p *child = contxt->children; ret && exists(*child); child++)
     {
-        if((*child)->type == OPTION && (*child)->id == (int32_t) type)
+        if((*child)->type == OPTION && !h_optstr_add(*child, type, &ret, &len))
         {
-            // Found one.
-            cnt++;
-        }
-
-        // Next child.
-        child++;
-    }
-
-    // Did we find the right type?
-    if(!cnt)
-    {
-        // Not found.
-        return NULL;
-    }
-
-    // References to strings of options of the right type.
-    char **val = DBG_ALLOC(calloc(cnt + 1, sizeof(char *)));
-
-    // Exit on OOM.
-    LG_ASSERT(val, NULL);
-
-    // Empty string.
-    child = contxt->children;
-    size_t len = 1;
-
-    // Evaluate options once and save strings.
-    for(size_t i = 0; i < cnt && exists(*child); child++)
-    {
-        if((*child)->id == (int32_t) type && (*child)->type == OPTION)
-        {
-            // Sum up the length.
-            char *cur = get_chlstr(*child, false);
-
-            if(cur)
-            {
-                val[i++] = cur;
-                len += strlen(cur);
-            }
+            // Out of memory.
+            free(ret);
+            ret = NULL;
         }
     }
-
-    // Memory for the sum of all strings.
-    char *ret = DBG_ALLOC(calloc(len, 1));
-
-    if(ret)
-    {
-        // Concatenate substrings.
-        for(size_t i = 0; val[i]; i++)
-        {
-            strncat(ret, val[i], len - strlen(ret));
-        }
-    }
-
-    // Free substrings.
-    for(size_t i = 0; val[i]; i++)
-    {
-        free(val[i]);
-    }
-
-    // Free references.
-    free(val);
 
     // Success or out of memory.
     return ret;
