@@ -495,6 +495,18 @@ static char *h_dest_tackon(entry_p contxt, const char *dir, const char *name)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_font_name
+// Description: Whether a name is that of a font file, #?.font.
+// Input:       const char *name:   The name.
+// Return:      bool:               'true' if it ends with .font.
+//------------------------------------------------------------------------------
+static bool h_font_name(const char *name)
+{
+    size_t len = strlen(name);
+    return len >= 5 && !strcasecmp(name + len - 5, ".font");
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_filetree
 // Description: Decl. needed by h_choices(). See description further down.
 //------------------------------------------------------------------------------
@@ -811,6 +823,14 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
     // a whole, see POS_WITH.
     bool top = !strcmp(srt, src);
 
+    // Like the CBM installer, (fonts) matters when the entries of the source
+    // are picked one by one: with a (pattern), or with (all) when (confirm)
+    // applies (0x1ef4). The .font files are left out of the matches (0x82d8),
+    // and each entry that is copied brings its own .font file (0x1dde). (all)
+    // without (confirm) copies the whole source, .font files and all.
+    bool pick = top && fonts &&
+                (pattern || (opt(contxt, OPT_ALL) && opt(contxt, OPT_CONFIRM)));
+
     // Is source a directory?
     if(type == LG_DIR)
     {
@@ -866,8 +886,9 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                 }
 
                 // Some entries are left out.
-                if(type != LG_NONE && h_filetree_skip(contxt, srt, n_src,
-                   entry->d_name, files, pattern, infos))
+                if(type != LG_NONE && (h_filetree_skip(contxt, srt, n_src,
+                   entry->d_name, files, pattern, infos) ||
+                   (pick && h_font_name(entry->d_name))))
                 {
                     type = LG_NONE;
                 }
@@ -915,6 +936,17 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                                 node->next = icn.next;
                                 node = node->next ? node->next : node;
                             }
+
+                            // So does its .font file, see 'pick' above.
+                            if(pick)
+                            {
+                                struct pnode_t fnt = { NULL, n_src, n_dst,
+                                                       LG_DIR, POS_NONE };
+
+                                (void) h_suffix_append(&fnt, "font");
+                                node->next = fnt.next;
+                                node = node->next ? node->next : node;
+                            }
                         }
                         else
                         {
@@ -944,6 +976,9 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                     node->next->copy = n_dst;
                     node->next->pos = top ? POS_WITH : POS_NONE;
                     node = node->next;
+
+                    // Its .font file goes with it, see 'pick' above.
+                    node = pick ? h_suffix_append(node, "font") : node;
                 }
 
                 // Get next entry.
