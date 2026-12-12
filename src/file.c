@@ -3301,6 +3301,101 @@ entry_p n_fileonly(entry_p contxt)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_foreach_cmp
+// Description: Compare two entries of (foreach) as the CBM installer does:
+//              files before drawers, then the names, byte by byte as unsigned
+//              chars, with a-z taken as A-Z and no other case folding (its
+//              compare at 0x185fc).
+// Input:       pnode_p one:    An entry with a name.
+//              pnode_p two:    Another entry with a name.
+// Return:      int:            < 0, 0 or > 0 if one goes before, with or after
+//                              two.
+//------------------------------------------------------------------------------
+static int h_foreach_cmp(pnode_p one, pnode_p two)
+{
+    #if defined(AMIGA) && !defined(LG_TEST)
+    // A negative fib_DirEntryType is a file.
+    int dir_one = one->type >= 0, dir_two = two->type >= 0;
+    #else
+    int dir_one = one->type == LG_DIR, dir_two = two->type == LG_DIR;
+    #endif
+
+    if(dir_one != dir_two)
+    {
+        return dir_one - dir_two;
+    }
+
+    const unsigned char *n_one = (const unsigned char *) one->name;
+    const unsigned char *n_two = (const unsigned char *) two->name;
+
+    for(;; n_one++, n_two++)
+    {
+        int c_one = (*n_one >= 'a' && *n_one <= 'z') ? *n_one - ('a' - 'A') :
+                    *n_one;
+        int c_two = (*n_two >= 'a' && *n_two <= 'z') ? *n_two - ('a' - 'A') :
+                    *n_two;
+
+        if(c_one != c_two || !c_one)
+        {
+            return c_one - c_two;
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_foreach_sort
+// Description: Sort the entries of (foreach) as the CBM installer does. It
+//              reads the drawer in the order the filesystem gives, and inserts
+//              each entry before the first one that goes after it (0x858c-
+//              0x8606, compare h_foreach_cmp), so entries that compare equal
+//              keep that order. Entries without a name go last.
+// Input:       pnode_p head:   The entries, in the order they were read.
+// Return:      pnode_p:        The same entries, sorted.
+//------------------------------------------------------------------------------
+static pnode_p h_foreach_sort(pnode_p head)
+{
+    pnode_p out = NULL, nameless = NULL;
+    pnode_p *last = &nameless;
+
+    while(head)
+    {
+        pnode_p cur = head;
+        head = head->next;
+        cur->next = NULL;
+
+        // Entries without a name are skipped by (foreach); keep them last.
+        if(!cur->name)
+        {
+            *last = cur;
+            last = &cur->next;
+            continue;
+        }
+
+        // Insert before the first entry that goes after this one.
+        pnode_p *pos = &out;
+
+        while(*pos && h_foreach_cmp(*pos, cur) <= 0)
+        {
+            pos = &(*pos)->next;
+        }
+
+        cur->next = *pos;
+        *pos = cur;
+    }
+
+    // Append the entries without a name.
+    last = &out;
+
+    while(*last)
+    {
+        last = &(*last)->next;
+    }
+
+    *last = nameless;
+    return out;
+}
+
+//------------------------------------------------------------------------------
 // (foreach <dir> <pattern> <statements>)
 //     do for entries in directory
 //
@@ -3440,6 +3535,11 @@ entry_p n_foreach(entry_p contxt)
         // We could end up here for a number of reasons. More details perhaps?
         ERR(ERR_READ_DIR, dname);
     }
+
+    // Like the CBM installer, go through the entries in a fixed order, files
+    // before drawers and names without regard to case, not in the order the
+    // filesystem lists them (the up-opmui installer).
+    top = h_foreach_sort(top);
 
     // Iterate over the entire list of files / dirs and free entries one by one.
     // If the pattern matches the current entry, set variables and execute what

@@ -541,6 +541,11 @@ Russian translation.
   protection bits on the drawers it would have made, so a missing
   volume was asked for again and again after the error (the dCN!mULTiTOP
   installer).
+- (foreach) goes through the files of the drawer first and then its
+  drawers, each in name order without regard to case, as the CBM
+  installer does. It went in the order the filesystem lists them, which
+  differs between filesystems (the up-opmui installer wrote its file list
+  in another order).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
