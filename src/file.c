@@ -1727,13 +1727,14 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
         free(icon);
     }
 
-    // Preserve file permissions and comment.
+    // Preserve file permissions and comment. Like the CBM installer, clear
+    // the archive bit: the copy is a new file that hasn't been archived.
     int32_t prm = 0;
 
     if(h_exists(src) != LG_NONE && h_protect_get(contxt, src, &prm))
     {
         (void) h_copy_comment(contxt, src, dst);
-        (void) h_protect_set(contxt, dst, prm);
+        (void) h_protect_set(contxt, dst, prm & ~FIBF_ARCHIVE);
     }
 
     // Reset error codes if necessary.
@@ -1987,10 +1988,11 @@ static void h_preserve_metainfo(entry_p contxt, pnode_p head)
         int32_t prm = 0;
 
         // Only directories. File meta info is preserved by h_copyfile().
+        // Like the CBM installer, clear the archive bit.
         if(cur->type == LG_DIR && h_protect_get(contxt, cur->name, &prm))
         {
             (void) h_copy_comment(contxt, cur->name, cur->copy);
-            (void) h_protect_set(contxt, cur->copy, prm);
+            (void) h_protect_set(contxt, cur->copy, prm & ~FIBF_ARCHIVE);
         }
     }
 }

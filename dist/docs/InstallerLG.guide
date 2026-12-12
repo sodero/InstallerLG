@@ -499,6 +499,10 @@ Russian translation.
   AmigaOS 3 it read outside its table for characters above 127, such
   as guillemets (the EPAGrWb installer), and could change them,
   depending on where the program was loaded.
+- (copyfiles) and (copylib) clear the archive bit of the files and
+  drawers they copy, as the CBM installer does; the other protection
+  bits are copied as before. Files unpacked from an archive with the
+  bit set kept it (the MUI installer of DrawStudio, keno-francais).
 - A string that is never closed, which runs to the end of the script,
   is a syntax error, "unterminated string", as in the CBM installer
   ("Unterminated string or comment"). InstallerLG skipped the quote and
