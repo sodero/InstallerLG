@@ -3478,10 +3478,15 @@ entry_p n_makeassign(entry_p contxt)
         // The destination.
         const char *dst = str(C_ARG(2));
 
+        // Did we get a lock on the destination?
+        bool got = false;
+
 #if defined(AMIGA)
         BPTR lock = (BPTR) Lock(dst, ACCESS_READ);
         if(lock)
         {
+            got = true;
+
             // Create the assign. After this the lock will be owned by the OS.
             if(AssignLock(asn, lock))
             {
@@ -3494,11 +3499,22 @@ entry_p n_makeassign(entry_p contxt)
             }
         }
 #else /* !AMIGA */
+        // Test mode: the destination is there, and @beta is the outcome of
+        // AssignLock().
+        got = true;
         res = get_num(contxt, "@beta");
 #endif /* AMIGA */
 
         // Log the outcome.
         h_log(contxt, res ? tr(S_ACRT) : tr(S_ACRE), asn, dst);
+
+        // Like the CBM installer, go on when the assign can't be made, e.g.
+        // when its name is the name of a mounted volume such as the install
+        // disk. Not being able to lock the destination is still an error.
+        if(got && !res && !get_num(contxt, "@strict"))
+        {
+            R_NUM(LG_FALSE);
+        }
     }
     else
     {
