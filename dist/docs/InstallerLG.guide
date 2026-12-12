@@ -512,6 +512,12 @@ Russian translation.
   leaves the other .font files out, as the CBM installer does. A
   pattern that named only a font drawer left its .font file out, so
   the font couldn't be used (the Novell NetWare client installer).
+- (makedir) with (infos), and (copyfiles) with (infos) for its
+  destination, keep an existing drawer icon only if icon.library can
+  read it, and write the default drawer icon over one it can't, as the
+  CBM installer does. A PNG drawer icon on AmigaOS 3.1 was kept, so
+  the drawer had no icon that could be shown (the AmigaGPT and libsps
+  installers).
 - A string that is never closed, which runs to the end of the script,
   is a syntax error, "unterminated string", as in the CBM installer
   ("Unterminated string or comment"). InstallerLG skipped the quote and
