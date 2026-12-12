@@ -567,8 +567,12 @@ static pnode_p h_choices(entry_p contxt, entry_p choices, entry_p fonts,
         // Create .info and .font nodes if necessary. No need to check node
         // pointer. Bounce and PANIC in h_suffix_append.
         // The icon of a file is copied with it by h_copyfile().
+        // Like the CBM installer, the icon of a drawer is its name as written
+        // with .info appended: "Dir/" has none, Dir/.info would be in it.
         pnode_p own = node;
-        node = infos && type == LG_DIR ? h_suffix_append(node, "info") : node;
+        size_t len = strlen(f_nam);
+        node = infos && type == LG_DIR && (!len || f_nam[len - 1] != '/') ?
+               h_suffix_append(node, "info") : node;
         node->pos = node != own ? POS_SELF : node->pos;
         node = fonts ? h_suffix_append(node, "font") : node;
 
