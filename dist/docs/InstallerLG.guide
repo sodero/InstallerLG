@@ -489,6 +489,11 @@ Russian translation.
   is set. InstallerLG stopped the script (the CyberVision64 and
   Directory Opus 4 installers, at an assign named like their install
   disk). A path that can't be locked is still an error.
+- (startup) without (command) writes an empty entry, ";BEGIN <name>"
+  and ";END <name>" with no line between them, as the CBM installer
+  does. Installers use it to remove an entry that an older version
+  wrote. InstallerLG stopped with "Missing option 'command'" (the
+  CacheCDFS installer).
 - A string that is never closed, which runs to the end of the script,
   is a syntax error, "unterminated string", as in the CBM installer
   ("Unterminated string or comment"). InstallerLG skipped the quote and

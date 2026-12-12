@@ -3836,9 +3836,10 @@ entry_p n_startup(entry_p contxt)
     // Expect failure.
     D_NUM = LG_FALSE;
 
-    // We need a command and somewhere to put it.
-    if((!*app && ERR(ERR_INVALID_APP, app)) ||
-       (!command && ERR(ERR_MISSING_OPTION, "command")))
+    // We need somewhere to put it. Like the CBM installer, accept a missing
+    // (command); the entry is then empty. Scripts use that to remove an
+    // entry that an older version wrote.
+    if(!*app && ERR(ERR_INVALID_APP, app))
     {
         R_NUM(LG_FALSE);
     }
@@ -3868,10 +3869,18 @@ entry_p n_startup(entry_p contxt)
 
     const char *fln = get_str(contxt, "@user-startup");
     const size_t len = strlen(";BEGIN ") + strlen(app);
-    size_t ins = strlen(cmd);
+    size_t cpy = strlen(cmd);
 
     // The CBM installer chomps one (and only one) line feed if it exists.
-    ins += (ins == 0 || cmd[ins - 1] != '\n') ? 2 : 1;
+    if(cpy && cmd[cpy - 1] == '\n')
+    {
+        cpy--;
+    }
+
+    // The size of what goes between the header and the footer: the command
+    // and the line feeds around it. Without a (command), the CBM installer
+    // writes nothing but the line feed after the header.
+    size_t ins = (!command && !*cmd) ? 1 : cpy + 2;
 
     char *pre = DBG_ALLOC(calloc(len + 1, 1)),
          *pst = DBG_ALLOC(calloc(len + 1, 1)), *buf = NULL;
@@ -3930,7 +3939,7 @@ entry_p n_startup(entry_p contxt)
                             memmove(beg + len + ins, fin, (buf + osz) - fin + 1);
 
                             // Insert the command string.
-                            memcpy(beg + len + 1, cmd, ins - 2);
+                            memcpy(beg + len + 1, cmd, cpy);
 
                             // Add surrounding line feeds so that the command
                             // won't end up being a comment.
@@ -3943,7 +3952,7 @@ entry_p n_startup(entry_p contxt)
                             memcpy(buf + osz, pre, len);
 
                             // Command.
-                            memcpy(buf + osz + len + 1, cmd, ins - 2);
+                            memcpy(buf + osz + len + 1, cmd, cpy);
 
                             // Footer.
                             memcpy(buf + osz + len + ins, pst, len);
