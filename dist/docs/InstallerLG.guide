@@ -494,6 +494,11 @@ Russian translation.
   does. Installers use it to remove an entry that an older version
   wrote. InstallerLG stopped with "Missing option 'command'" (the
   CacheCDFS installer).
+- (settooltype) makes the name upper case by changing a-z only, as the
+  CBM installer does. InstallerLG used toupper() on a signed char: on
+  AmigaOS 3 it read outside its table for characters above 127, such
+  as guillemets (the EPAGrWb installer), and could change them,
+  depending on where the program was loaded.
 - A string that is never closed, which runs to the end of the script,
   is a syntax error, "unterminated string", as in the CBM installer
   ("Unterminated string or comment"). InstallerLG skipped the quote and

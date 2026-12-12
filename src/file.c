@@ -17,7 +17,6 @@
 #include "resource.h"
 #include "strop.h"
 #include "util.h"
-#include <ctype.h>
 #include <dirent.h>
 #include <limits.h>
 #include <stdarg.h>
@@ -4816,8 +4815,12 @@ static void h_tooltype_set_option(entry_p contxt, const char *file,
 
     for(size_t i = 0; type[i]; i++)
     {
-        // CBM enforces upper case.
-        type[i] = toupper(type[i]);
+        // CBM enforces upper case, of a-z only. Other characters, such as
+        // a-umlaut or guillemets, are kept as they are.
+        if(type[i] >= 'a' && type[i] <= 'z')
+        {
+            type[i] = (char) (type[i] - 'a' + 'A');
+        }
     }
 
     if(exists(option->children[1]))
