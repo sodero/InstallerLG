@@ -557,6 +557,10 @@ Russian translation.
   an entry it copies. An entry the pattern left out brought its .font
   file along all the same, and with it the destination and its icon
   (the SwosEditor installer: swosed.font and FONTS:.info).
+- (tooltype) applies its (settooltype)s last first, as the CBM installer
+  does, so when two of them set the same tool type the first one wins.
+  It applied them in script order (the HFMounter configuration script
+  sets four tool types and then removes them; they stay).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
