@@ -977,8 +977,12 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                     node->next->pos = top ? POS_WITH : POS_NONE;
                     node = node->next;
 
-                    // Its .font file goes with it, see 'pick' above.
-                    node = pick ? h_suffix_append(node, "font") : node;
+                    // Its .font file goes with it, see 'pick' above, but only
+                    // if it is copied: an entry left out brings nothing, like
+                    // in the CBM installer (0x1dde runs after each entry it
+                    // copies).
+                    node = pick && type != LG_NONE ?
+                           h_suffix_append(node, "font") : node;
                 }
 
                 // Get next entry.
