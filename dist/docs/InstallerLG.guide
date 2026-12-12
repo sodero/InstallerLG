@@ -469,6 +469,10 @@ Russian translation.
   the CBM installer does, instead of asking again for every further
   look at the destination (the libjpeg8, HTMLread and MagicBoard
   installers).
+- (getenv) reads a variable as it is, linefeeds included, like the CBM
+  installer. It stopped at the first linefeed, so a script that cuts
+  the linefeed off a variable written by a redirection lost the last
+  character of the value (the organize installer).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

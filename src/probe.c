@@ -23,6 +23,7 @@
 #ifdef AMIGA
 #include <dos/dos.h>
 #include <dos/dosextens.h>
+#include <dos/var.h>
 #include <exec/execbase.h>
 #include <exec/memory.h>
 #include <exec/resident.h>
@@ -760,19 +761,32 @@ entry_p n_getenv(entry_p contxt)
     // We need a variable name.
     C_SANE(1, NULL);
 
-    const char *var = str(C_ARG(1)), *val =
+    const char *var = str(C_ARG(1)), *val = NULL;
 #ifdef AMIGA
+    // Read the variable as it is, linefeeds included, like the CBM installer
+    // does (GVF_BINARY_VAR). Without it GetVar stops at the first linefeed,
+    // and scripts that cut the linefeed from a variable written by a shell
+    // redirection, (substr v 0 (- (strlen v) 1)), lose the last character.
     // GetVar doesn't seem to terminate strings for binary variables (MorphOS).
     // This is probably why getenv() sometimes returns garbage. Using GetVar()
     // we can check for empty files and terminate the return value ourselves.
     // The CBM installer suffers from the same problem on MorphOS, empty files
     // will generate strange results, typically values of a non-empty variable
     // will show up later in the ones that are supposed to be blank.
-    GetVar(var, buf_get(B_KEY), buf_len(), 0) > 0 ? buf_get(B_KEY) : NULL;
+    char *buf = buf_get(B_KEY);
+    LONG len = GetVar(var, buf, buf_len(), GVF_BINARY_VAR);
+
+    if(len > 0)
+    {
+        // A value that didn't fit is cut short.
+        buf[(size_t) len < buf_len() ? (size_t) len : buf_len() - 1] = '\0';
+        val = buf;
+    }
+
     (void) buf_put(B_KEY);
 #else
     // The civilized way of doing things.
-    DBG_ADDR(getenv(var));
+    val = DBG_ADDR(getenv(var));
 #endif
 
     if(val)
