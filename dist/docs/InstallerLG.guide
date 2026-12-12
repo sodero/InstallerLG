@@ -469,6 +469,21 @@ Russian translation.
   the CBM installer does, instead of asking again for every further
   look at the destination (the libjpeg8, HTMLread and MagicBoard
   installers).
+- (getenv) reads a variable as it is, linefeeds included, like the CBM
+  installer. It stopped at the first linefeed, so a script that cuts
+  the linefeed off a variable written by a redirection lost the last
+  character of the value (the organize installer).
+- (copyfiles) with a file as (source) copies that file and ignores
+  (choices), like the CBM installer, instead of looking for the choices
+  in a drawer of that name (the XMouseD installer).
+- (startup) writes the (command) options that an (if) or a (select)
+  among its options gives too, in their order, like the CBM installer
+  (the Zeus BBS installer). A (startup) whose only (command) was in an
+  (if) failed.
+- (copyfiles) with (infos) looks for the icon of a drawer in (choices)
+  by its name as written with .info appended, like the CBM installer:
+  "Examples/" has none, so the destination keeps the default drawer
+  icon instead of getting Examples.info (the SQLMan installer).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
