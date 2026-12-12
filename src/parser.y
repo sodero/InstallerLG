@@ -246,7 +246,7 @@ static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, 
 %token /* symbol.c|h     */ SET SYMBOLSET SYMBOLVAL
 %token /* wb.c|h         */ OPENWBOBJECT SHOWWBOBJECT CLOSEWBOBJECT
 %token /* options        */ ALL APPEND ASSIGNS BACK CHOICES COMMAND COMPRESSION CONFIRM DEFAULT DELOPTS DEST DISK FILES FONTS GETDEFAULTTOOL GETPOSITION GETSTACK GETTOOLTYPE HELP INFOS
-%token /* lexer          */ UNTERM "unterminated string"
+%token /* lexer          */ UNTERM "unterminated string" BSLASH "backslash outside a string"
        /*                */ INCLUDE NEWNAME NEWPATH NOGAUGE NOPOSITION NOREQ OPTIONAL OVERRIDE PATTERN PROMPT QUIET RANGE RESIDENT SAFE SETDEFAULTTOOL SETPOSITION SETSTACK SETTOOLTYPE
        /*                */ SOURCE SWAPCOLORS UNIX
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/

@@ -248,17 +248,21 @@ static char *strduptr(const char *str);
     /* Symbols                                                                                                                                                                          */
     /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
     /* Like in the CBM Installer, a symbol may start with any character that can't start something else, e.g. *name, +a or //. A lone +, -, * or / is an operator, see above.           */
-[^"' ;\r\n\t\(\)]+  {
+[^"' ;\r\n\t\(\)\\][^"' ;\r\n\t\(\)]*  {
     yylval->s = DBG_ALLOC(strdup(yytext));
     return yylval->s ? SYM : OOM;
 }
 
+    /* Like in the CBM Installer, a backslash outside a string may go on a symbol, a\b, or end a line, which goes on on the next one (see below). Anywhere else it is an "unexpected    */
+    /* character" there, and a syntax error here.                                                                                                                                       */
+\\                      { return BSLASH;                                }
+
     /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
     /* The bottom feeders - Amiga / Unix, Windows and MacOS <= V9 support                                                                                                               */
     /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-\\?[\t ]*\r\n           { yylineno++;                                   }
-\\?[\t ]*\n             { yylineno++;                                   }
-\\?[\t ]*\r             { yylineno++;                                   }
+(\\|[\t ]*)\r\n         { yylineno++;                                   }
+(\\|[\t ]*)\n           { yylineno++;                                   }
+(\\|[\t ]*)\r           { yylineno++;                                   }
 [\t ]+                  {                                               }
 ;                       { BEGIN(comment);                               }
 <comment>\r\n           { BEGIN(INITIAL); yylineno++;                   }
