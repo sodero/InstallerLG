@@ -485,9 +485,15 @@ entry_p n_askdisk(entry_p contxt)
                 // On failure, we need to UnLock() it ourselves.
                 if(ret == LG_FALSE)
                 {
-                    // Could not create 'newname' assign.
-                    ERR(ERR_ASSIGN, str(C_ARG(1)));
                     UnLock(vol);
+
+                    // Like the CBM installer, go on when the assign can't be
+                    // made, e.g. when 'newname' is the name of the volume.
+                    // Only an error in strict mode.
+                    if(get_num(contxt, "@strict"))
+                    {
+                        ERR(ERR_ASSIGN, str(C_ARG(1)));
+                    }
                 }
             }
             else
