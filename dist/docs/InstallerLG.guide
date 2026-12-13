@@ -569,6 +569,10 @@ Russian translation.
   left as it was, so on AmigaOS 3.9, where writing an icon drops an
   empty tool type array, it kept four bytes the CBM installer removes
   (the InfoNexus installer).
+- (copyfiles) with a (pattern) copies a file named .info (the drawer
+  icon of Workbench 1.x) that the pattern matches, as the CBM installer
+  does (44.10); it's still left out with (all) and in the drawers that
+  are copied whole. It was always left out (the MaxonCAD 2.5 installer).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
