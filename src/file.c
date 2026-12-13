@@ -4820,256 +4820,177 @@ static void h_tooltype_set_default_tool(entry_p contxt, const char *file)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_tooltype_delete_tooltype
-// Description: n_tooltype helper. Delete disk object tool type.
-// Input:       entry_p contxt:     The execution context.
-//              const char *file:   Disk object file.
-//              const char *type:    Name of tool type.
-// Return:      -
-//------------------------------------------------------------------------------
-static void h_tooltype_delete_tooltype(entry_p contxt, const char *file,
-    const char *type)
-{
-    LG_ASSERT(file && type, LG_VOID);
-
-    #if defined(AMIGA) && !defined(LG_TEST)
-    struct DiskObject *obj = (struct DiskObject *) GetDiskObject((STRPTR) file);
-
-    // Don't fail in sloppy mode.
-    if(!obj && (!get_num(contxt, "@strict") || ERR(ERR_READ_FILE, file)))
-    {
-        return;
-    }
-
-    const char *rm = FindToolType(obj->do_ToolTypes, (STRPTR) type);
-
-    if(!rm)
-    {
-        // Nothing to delete. The CBM Installer writes the icon back anyway,
-        // see h_tooltype_rewrite().
-        PutDiskObject((STRPTR) file, obj);
-        FreeDiskObject(obj);
-        return;
-    }
-
-    size_t size = 0;
-    char **types = (char **) obj->do_ToolTypes;
-    while(*(types + size++));
-
-    // New temporary tooltype array.
-    char **tmp = calloc(size, sizeof(char *));
-
-    if(!tmp && PANIC(contxt))
-    {
-        FreeDiskObject(obj);
-        return;
-    }
-
-    for(size_t i = 0, j = 0; types[i]; i++)
-    {
-        if((rm < types[i]) || (rm > (types[i] + strlen(types[i]))))
-        {
-            tmp[j++] = types[i];
-        }
-    }
-
-    obj->do_ToolTypes = (STRPTR *) tmp;
-
-    // Don't fail in sloppy mode.
-    if(!PutDiskObject((STRPTR) file, obj) && get_num(contxt, "@strict"))
-    {
-        ERR(ERR_WRITE_FILE, file);
-    }
-
-    // Restore object before free. Refer to the icon.library documentation.
-    obj->do_ToolTypes = (STRPTR *) types;
-    FreeDiskObject(obj);
-    free(tmp);
-    #else
-    (void) contxt;
-    OUT("dt:%s:%s\n", file, type);
-    #endif
-}
-
-//------------------------------------------------------------------------------
-// Name:        h_tooltype_create_tooltype
-// Description: n_tooltype helper. Create disk object tool type.
-// Input:       entry_p contxt:     The execution context.
-//              const char *file:   Disk object file.
-//              const char *type:   Name of tool type.
-//              const char *value:  Tool type value.
-// Return:      -
-//------------------------------------------------------------------------------
-static void h_tooltype_create_tooltype(entry_p contxt, const char *file,
-    const char *type, const char *value)
-{
-    LG_ASSERT(file && type && value, LG_VOID);
-
-    #if defined(AMIGA) && !defined(LG_TEST)
-    struct DiskObject *obj = (struct DiskObject *) GetDiskObject((STRPTR) file);
-
-    // Don't fail in sloppy mode.
-    if(!obj && (!get_num(contxt, "@strict") || ERR(ERR_READ_FILE, file)))
-    {
-        return;
-    }
-
-    char **types = (char **) obj->do_ToolTypes;
-    size_t size = 0;
-
-    while(types[size++]);
-    obj->do_ToolTypes = calloc(size + 1, sizeof(char *));
-
-    if(!obj->do_ToolTypes && PANIC(contxt))
-    {
-        return;
-    }
-
-    if(*value)
-    {
-        snprintf(buf_get(B_KEY), buf_len(), "%s=%s", type, value);
-    }
-    else
-    {
-        snprintf(buf_get(B_KEY), buf_len(), "%s", type);
-    }
-
-    memcpy(obj->do_ToolTypes, types, (size - 1) * sizeof(char *));
-    obj->do_ToolTypes[size - 1] = buf_put(B_KEY);
-
-    if(!PutDiskObject((STRPTR) file, obj) && get_num(contxt, "@strict"))
-    {
-        ERR(ERR_WRITE_FILE, file);
-    }
-
-    free(obj->do_ToolTypes);
-    obj->do_ToolTypes = (STRPTR *) types;
-
-    // Restore object before free. Refer to the icon.library documentation.
-    FreeDiskObject(obj);
-    #else
-    (void) contxt;
-    OUT("ct:%s:%s:%s\n", file, type, value);
-    #endif
-}
-
-#if defined(AMIGA) && !defined(LG_TEST)
-//------------------------------------------------------------------------------
-// Name:        h_tooltype_update_tooltype
-// Description: h_tooltype_creupd_tooltype helper. Update existing tool type.
-// Input:       entry_p contxt:     The execution context.
-//              const char *file:   Disk object file.
-//              const char *type:   Name of tool type.
-//              const char *value:  Tool type value.
-// Return:      -
-//------------------------------------------------------------------------------
-static void h_tooltype_update_tooltype(entry_p contxt, const char *file,
-    const char *type, const char *value)
-{
-    LG_ASSERT(file && type && value, LG_VOID);
-    struct DiskObject *obj = (struct DiskObject *) GetDiskObject((STRPTR) file);
-
-    // Don't fail in sloppy mode.
-    if(!obj && (!get_num(contxt, "@strict") || ERR(ERR_READ_FILE, file)))
-    {
-        return;
-    }
-
-    const char **types = (const char **) obj->do_ToolTypes;
-    const char *oval = FindToolType((STRPTR *) types, (STRPTR) type);
-
-    if(!oval)
-    {
-        // Nothing to do.
-        FreeDiskObject(obj);
-        return;
-    }
-
-    while(*types)
-    {
-        // Find the entry of the value returned by FindToolType().
-        if(oval >= *types && oval <= (*types + strlen(*types)))
-        {
-            const char *save = *types;
-
-            if(*value)
-            {
-                // Tool type with value.
-                snprintf(buf_get(B_KEY), buf_len(), "%s=%s", type, value);
-            }
-            else
-            {
-                // Naked tool type.
-                snprintf(buf_get(B_KEY), buf_len(), "%s", type);
-            }
-
-            *types = buf_put(B_KEY);
-
-            // Don't fail in sloppy mode.
-            if(!PutDiskObject((STRPTR) file, obj) && get_num(contxt, "@strict"))
-            {
-                ERR(ERR_WRITE_FILE, file);
-            }
-
-            *types = save;
-            break;
-        }
-
-        types++;
-    }
-
-    FreeDiskObject(obj);
-}
-#endif
-
-//------------------------------------------------------------------------------
-// Name:        h_tooltype_creupd_tooltype
-// Description: h_tooltype_set_tooltype. Create or update tool type.
-// Input:       entry_p contxt:     The execution context.
-//              const char *file:   Disk object file.
-//              const char *type:   Name of tool type.
-//              const char *value:  Tool type value.
-// Return:      -
-//------------------------------------------------------------------------------
-static void h_tooltype_creupd_tooltype(entry_p contxt, const char *file,
-    const char *type, const char *value)
-{
-    LG_ASSERT(file && type, LG_VOID);
-
-    #if defined(AMIGA) && !defined(LG_TEST)
-    struct DiskObject *obj = (struct DiskObject *) GetDiskObject((STRPTR) file);
-
-    // Don't fail in sloppy mode.
-    if(!obj && (!get_num(contxt, "@strict") || ERR(ERR_READ_FILE, file)))
-    {
-        return;
-    }
-
-    // Like the CBM installer, only a tool type with a value is updated. One
-    // without, "TYPE" or "TYPE=", isn't found there, and the new one is added
-    // after the others.
-    const char *val = (const char *) FindToolType(obj->do_ToolTypes,
-                                                  (STRPTR) type);
-    if(val && *val)
-    {
-        FreeDiskObject(obj);
-        h_tooltype_update_tooltype(contxt, file, type, value);
-        return;
-    }
-
-    FreeDiskObject(obj);
-    #endif
-    h_tooltype_create_tooltype(contxt, file, type, value);
-}
-
-//------------------------------------------------------------------------------
 // A (settooltype) of a (tooltype), see h_tooltype_set_tooltype.
 //------------------------------------------------------------------------------
 struct tt_set_t
 {
     struct tt_set_t *next;
-    char *type, *value;
+    char *type, *value, *entry;
 };
+
+#if defined(AMIGA) && !defined(LG_TEST)
+//------------------------------------------------------------------------------
+// Name:        h_tooltype_apply
+// Description: h_tooltype_write_sets helper. Apply a (settooltype) to the tool
+//              types of an icon, as the CBM installer does (44.10: 0x2c2-0x3ea
+//              of its second code hunk; 43.3: 0x4b64). A tool type that
+//              FindToolType() doesn't find is added after the others, one it
+//              finds is replaced where it is, and the last entry takes the
+//              place of a deleted one. The entry of the value that
+//              FindToolType() returns is looked for by address, and one whose
+//              value is at its very end, "TYPE" or "TYPE=", isn't found: the
+//              new entry then goes into the first free slot without being
+//              counted, so the next new tool type takes that slot, and a
+//              delete of such a tool type deletes the last entry instead.
+// Input:       char **types:       Tool types, with room for all entries the
+//                                  (settooltype)s can add and a NULL.
+//              size_t *cnt:        Number of entries counted.
+//              const char *type:   Name of tool type.
+//              char *entry:        The new entry, or NULL to delete.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_tooltype_apply(char **types, size_t *cnt, const char *type,
+                             char *entry)
+{
+    const char *val = (const char *) FindToolType((STRPTR *) types,
+                                                  (STRPTR) type);
+    size_t ndx = 0;
+
+    if(!val)
+    {
+        // Nothing to delete.
+        if(!entry)
+        {
+            return;
+        }
+
+        // A new one, after the others.
+        ndx = (*cnt)++;
+    }
+    else
+    {
+        // The entry that holds the value, else the first free slot.
+        while(types[ndx] && (val < types[ndx] ||
+              val >= types[ndx] + strlen(types[ndx])))
+        {
+            ndx++;
+        }
+
+        if(!entry)
+        {
+            // The last entry takes its place.
+            if(*cnt)
+            {
+                (*cnt)--;
+                types[ndx] = types[*cnt];
+                types[*cnt] = NULL;
+            }
+
+            return;
+        }
+    }
+
+    types[ndx] = entry;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_tooltype_write_sets
+// Description: h_tooltype_set_tooltype helper. Like the CBM installer, read
+//              the icon once, apply all (settooltype)s to its tool types, see
+//              h_tooltype_apply(), and write it back once. InstallerLG read
+//              and wrote the icon for each (settooltype), added a naked tool
+//              type that the icon had already once more (PEGGER sets the
+//              naked DONOTWAIT of its icon and then three new tool types: the
+//              CBM installer leaves one DONOTWAIT, InstallerLG left two), and
+//              closed the gap of a deleted one.
+// Input:       entry_p contxt:         The execution context.
+//              const char *file:       Disk object file.
+//              struct tt_set_t *head:  The (settooltype)s, the last one first.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_tooltype_write_sets(entry_p contxt, const char *file,
+                                  struct tt_set_t *head)
+{
+    struct DiskObject *obj = (struct DiskObject *) GetDiskObject((STRPTR) file);
+
+    // Don't fail in sloppy mode.
+    if(!obj && (!get_num(contxt, "@strict") || ERR(ERR_READ_FILE, file)))
+    {
+        return;
+    }
+
+    char **old = (char **) obj->do_ToolTypes;
+    size_t cnt = 0, max = 2;
+
+    while(old && old[cnt])
+    {
+        cnt++;
+    }
+
+    for(const struct tt_set_t *set = head; set; set = set->next)
+    {
+        max++;
+    }
+
+    // Room for an entry more for each (settooltype), and a NULL.
+    char **types = DBG_ALLOC(calloc(cnt + max, sizeof(char *)));
+
+    if(!types && PANIC(contxt))
+    {
+        FreeDiskObject(obj);
+        return;
+    }
+
+    if(cnt)
+    {
+        memcpy(types, old, cnt * sizeof(char *));
+    }
+
+    for(struct tt_set_t *set = head; set && NOT_ERR; set = set->next)
+    {
+        if(set->value)
+        {
+            size_t len = strlen(set->type) + strlen(set->value) + 2;
+            set->entry = DBG_ALLOC(malloc(len));
+
+            if(!set->entry && PANIC(contxt))
+            {
+                break;
+            }
+
+            if(*set->value)
+            {
+                // Tool type with value.
+                snprintf(set->entry, len, "%s=%s", set->type, set->value);
+            }
+            else
+            {
+                // Naked tool type.
+                snprintf(set->entry, len, "%s", set->type);
+            }
+        }
+
+        h_tooltype_apply(types, &cnt, set->type, set->entry);
+    }
+
+    if(NOT_ERR)
+    {
+        obj->do_ToolTypes = (STRPTR *) types;
+
+        // Don't fail in sloppy mode.
+        if(!PutDiskObject((STRPTR) file, obj) && get_num(contxt, "@strict"))
+        {
+            ERR(ERR_WRITE_FILE, file);
+        }
+
+        // Restore object before free. Refer to the icon.library documentation.
+        obj->do_ToolTypes = (STRPTR *) old;
+    }
+
+    FreeDiskObject(obj);
+    free(types);
+}
+#endif
 
 //------------------------------------------------------------------------------
 // Name:        h_tooltype_set_option
@@ -5197,24 +5118,34 @@ static void h_tooltype_set_tooltype(entry_p contxt, const char *file)
     }
 
     // Apply them from the head of the list, the last one first.
-    while(head)
+    #if defined(AMIGA) && !defined(LG_TEST)
+    if(head && NOT_ERR)
     {
-        struct tt_set_t *set = head;
-        head = set->next;
-
+        h_tooltype_write_sets(contxt, file, head);
+    }
+    #else
+    for(const struct tt_set_t *set = head; set; set = set->next)
+    {
         if(set->value)
         {
             // Create or update tool type.
-            h_tooltype_creupd_tooltype(contxt, file, set->type, set->value);
+            OUT("ct:%s:%s:%s\n", file, set->type, set->value);
         }
         else
         {
             // No value. Delete tool type.
-            h_tooltype_delete_tooltype(contxt, file, set->type);
+            OUT("dt:%s:%s\n", file, set->type);
         }
+    }
+    #endif
 
+    while(head)
+    {
+        struct tt_set_t *set = head;
+        head = set->next;
         free(set->type);
         free(set->value);
+        free(set->entry);
         free(set);
     }
 }

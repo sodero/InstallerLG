@@ -573,6 +573,13 @@ Russian translation.
   icon of Workbench 1.x) that the pattern matches, as the CBM installer
   does (44.10); it's still left out with (all) and in the drawers that
   are copied whole. It was always left out (the MaxonCAD 2.5 installer).
+- (tooltype) applies its (settooltype)s to the icon's tool types as the
+  CBM installer does (43.3 and 44.10): the icon is read and written once,
+  a deleted tool type's place goes to the last one, and setting a tool
+  type that the icon has without a value adds a new entry that the next
+  new tool type replaces. A tool type without a value was added once
+  more (the PEGGER installer, whose icon got DONOTWAIT twice), and the
+  others moved up when one was deleted.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
