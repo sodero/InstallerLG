@@ -641,15 +641,11 @@ static void h_dclose(DIR **dir)
 // Name:        h_filetree_type
 // Description: Helper for h_filetree. The type of a directory entry, or
 //              LG_NONE if it doesn't match the pattern.
-// Input:       entry_p contxt:     The execution context.
-//              const char *srt:    Source root.
-//              entry_p pattern:    * File / dir pattern.
+// Input:       entry_p pattern:    * File / dir pattern.
 //              const char *src:    The directory entry.
-// Return:      int32_t:            LG_NONE, LG_FILE, LG_DIR or -1 if out of
-//                                  memory.
+// Return:      int32_t:            LG_NONE, LG_FILE or LG_DIR.
 //------------------------------------------------------------------------------
-static int32_t h_filetree_type(entry_p contxt, const char *srt,
-                               entry_p pattern, const char *src)
+static int32_t h_filetree_type(entry_p pattern, const char *src)
 {
     // File or directory?
     if(!pattern)
@@ -657,32 +653,32 @@ static int32_t h_filetree_type(entry_p contxt, const char *srt,
         return h_exists(src);
     }
 
-    // Create full pattern temp buffer.
-    char *pat = DBG_ALLOC(h_tackon(contxt, srt, str(pattern)));
-
-    if(!pat)
-    {
-        // Out of memory.
-        return -1;
-    }
-
+    // Like the CBM installer, match the pattern against the name of the
+    // entry, not its path (44.10 0x60c0 and 43.3 0x83aa: ParsePatternNoCase()
+    // and MatchPatternNoCase() on fib_FileName). InstallerLG matched the
+    // source path and the pattern against the path of the entry, so
+    // wildcards in the path, e.g. a volume with a '#' in its name, made the
+    // pattern match nothing.
+    const char *pat = str(pattern);
     int32_t type = LG_NONE;
 
     #if defined(AMIGA) && !defined(LG_TEST)
+    const char *nam = (const char *) FilePart((STRPTR) src);
+
     // The CBM implementation restricts pattern length to 64.
     // MatchPattern() can use a lot of stack if patterns are
     // long. To preserve stack, keep the static pattern size
     // but increase it to whatever buf_len() is.
-    LONG w = ParsePatternNoCase(pat, buf_get(B_KEY), buf_len());
+    LONG w = ParsePatternNoCase((STRPTR) pat, buf_get(B_KEY), buf_len());
 
     // Use string comparison if we don't have any wildcards.
-    if(w == 0 && strcasecmp(pat, src) == 0)
+    if(w == 0 && strcasecmp(pat, nam) == 0)
     {
         // Get type of match.
         type = h_exists(src);
     }
     // Use pattern matching if we have any wildcards.
-    else if(w > 0 && MatchPatternNoCase(buf_get(B_KEY), (STRPTR) src))
+    else if(w > 0 && MatchPatternNoCase(buf_get(B_KEY), (STRPTR) nam))
     {
         // Get type of match.
         type = h_exists(src);
@@ -694,14 +690,12 @@ static int32_t h_filetree_type(entry_p contxt, const char *srt,
     }
     #else
     // Get rid of warning and increase test coverage.
-    snprintf(buf_get(B_KEY), buf_len(), "%s:%s", srt, src);
+    snprintf(buf_get(B_KEY), buf_len(), "%s", pat);
     type = h_exists(src);
     #endif
 
-
-    // Unlock buffer and release full pattern temp.
+    // Unlock buffer.
     buf_put(B_KEY);
-    free(pat);
 
     return type;
 }
@@ -720,18 +714,15 @@ static int32_t h_filetree_type(entry_p contxt, const char *srt,
 //              or not, whether the file is copied or not. (files) gets here
 //              with a (pattern), or with (all) when (confirm) applies, see
 //              prune_opt() in util.c.
-// Input:       entry_p contxt:     The execution context.
-//              const char *srt:    Source root.
-//              const char *src:    The directory entry.
+// Input:       const char *src:    The directory entry.
 //              const char *nam:    Its name.
 //              entry_p files:      * Files only.
 //              entry_p pattern:    * File / dir pattern.
 //              entry_p infos:      * Include icons.
 // Return:      bool:               'true' if the entry is left out.
 //------------------------------------------------------------------------------
-static bool h_filetree_skip(entry_p contxt, const char *srt, const char *src,
-                            const char *nam, entry_p files, entry_p pattern,
-                            entry_p infos)
+static bool h_filetree_skip(const char *src, const char *nam, entry_p files,
+                            entry_p pattern, entry_p infos)
 {
     // A file named .info, the icon of no entry (Workbench 1.x kept that of
     // the drawer there). The CBM installer leaves it out of a drawer copied
@@ -767,8 +758,7 @@ static bool h_filetree_skip(entry_p contxt, const char *srt, const char *src,
     own[len - 5] = '\0';
 
     // Is it copied?
-    int32_t type = infos ? h_filetree_type(contxt, srt, pattern, own) :
-                   LG_NONE;
+    int32_t type = infos ? h_filetree_type(pattern, own) : LG_NONE;
 
     // Is it a file? With (files), neither (infos) nor the (pattern) matter.
     bool skip = type == LG_FILE || (type == LG_DIR && !files) ||
@@ -883,19 +873,11 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                 }
 
                 // File or directory, if it matches the pattern?
-                type = h_filetree_type(contxt, srt, pattern, n_src);
-
-                if(type < 0)
-                {
-                    // Out of memory.
-                    free(n_src);
-                    free(n_dst);
-                    break;
-                }
+                type = h_filetree_type(pattern, n_src);
 
                 // Some entries are left out.
-                if(type != LG_NONE && (h_filetree_skip(contxt, srt, n_src,
-                   entry->d_name, files, pattern, infos) ||
+                if(type != LG_NONE && (h_filetree_skip(n_src, entry->d_name,
+                   files, pattern, infos) ||
                    (pick && h_font_name(entry->d_name))))
                 {
                     type = LG_NONE;

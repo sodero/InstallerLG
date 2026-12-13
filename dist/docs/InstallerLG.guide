@@ -586,6 +586,12 @@ Russian translation.
   cut down to its nearest existing parent there too, so the ProTracker
   3.33 installer installed into the volume instead of the new drawer
   it offered.
+- (copyfiles) matches its (pattern) against the name of each entry of
+  the source, as the CBM installer does (43.3 and 44.10). It matched the
+  source and the pattern against the path of the entry, so wildcards in
+  the source, such as a '#' in the name of a volume, made the pattern
+  match nothing (the Pisarz 3.0 installer copied none of the drawers of
+  its second disk).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
