@@ -4650,6 +4650,39 @@ entry_p n_textfile(entry_p contxt)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_tooltype_rewrite
+// Description: n_tooltype helper. Read the disk object and write it back as it
+//              is. The CBM Installer always does this in (tooltype), whatever
+//              the options (43.3: 0x10f44 calls 0x4b64; 44.10: 0x11a68 calls
+//              0x1e0; GetDiskObject(), then PutDiskObject()). (swapcolors) is
+//              passed to it but never read, so it changes nothing. A missing
+//              icon or a failed write is not an error there. The icon.library
+//              may write the icon differently from the file it read: on
+//              AmigaOS 3.9 an empty tool type array is dropped (Infonexus v2.2:
+//              2474 -> 2470 bytes), and the file gets new protection bits.
+// Input:       entry_p contxt:     The execution context.
+//              const char *file:   Disk object file.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_tooltype_rewrite(entry_p contxt, const char *file)
+{
+    LG_ASSERT(contxt && file, LG_VOID);
+
+    #if defined(AMIGA) && !defined(LG_TEST) // +OK
+    struct DiskObject *obj = (struct DiskObject *) GetDiskObject((STRPTR) file);
+
+    // Like the CBM Installer, ignore a missing icon and a failed write.
+    if(obj)
+    {
+        PutDiskObject((STRPTR) file, obj);
+        FreeDiskObject(obj);
+    }
+    #else
+    OUT("rw:%s\n", file);
+    #endif
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_tooltype_set_stack
 // Description: n_tooltype helper. Set disk object stack size.
 // Input:       entry_p contxt:     The execution context.
@@ -4804,7 +4837,9 @@ static void h_tooltype_delete_tooltype(entry_p contxt, const char *file,
 
     if(!rm)
     {
-        // Nothing to do.
+        // Nothing to delete. The CBM Installer writes the icon back anyway,
+        // see h_tooltype_rewrite().
+        PutDiskObject((STRPTR) file, obj);
         FreeDiskObject(obj);
         return;
     }
@@ -5146,6 +5181,13 @@ static void h_tooltype_set_tooltype(entry_p contxt, const char *file)
         }
     }
 
+    // Nothing to apply, e.g. a (settooltype) in an (if) that isn't taken: the
+    // CBM Installer still writes the icon back, see h_tooltype_rewrite().
+    if(!head && NOT_ERR)
+    {
+        h_tooltype_rewrite(contxt, file);
+    }
+
     // Apply them from the head of the list, the last one first.
     while(head)
     {
@@ -5237,6 +5279,15 @@ entry_p n_tooltype(entry_p contxt)
     if(NOT_ERR && opt(contxt, OPT_SETTOOLTYPE))
     {
         h_tooltype_set_tooltype(contxt, file);
+    }
+
+    // No option that changes the icon, e.g. only (swapcolors), which the CBM
+    // Installer ignores: it writes the icon back all the same, and so do we.
+    if(NOT_ERR && !opt(contxt, OPT_SETSTACK) && !opt(contxt, OPT_NOPOSITION) &&
+       !opt(contxt, OPT_SETPOSITION) && !opt(contxt, OPT_SETDEFAULTTOOL) &&
+       !opt(contxt, OPT_SETTOOLTYPE))
+    {
+        h_tooltype_rewrite(contxt, file);
     }
 
     R_NUM(NOT_ERR ? LG_TRUE : LG_FALSE);

@@ -563,6 +563,12 @@ Russian translation.
   sets four tool types and then removes them; they stay).
 - (run) and (execute) run the command in the user shell, as the CBM
   installer does (43.3 and 44.10). They used the boot shell.
+- (tooltype) writes the icon back also when no option changes it, e.g.
+  with only (swapcolors), which the CBM installer ignores: it reads and
+  writes the icon in every (tooltype) (43.3 and 44.10). The icon was
+  left as it was, so on AmigaOS 3.9, where writing an icon drops an
+  empty tool type array, it kept four bytes the CBM installer removes
+  (the InfoNexus installer).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
