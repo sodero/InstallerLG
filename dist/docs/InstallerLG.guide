@@ -561,6 +561,8 @@ Russian translation.
   does, so when two of them set the same tool type the first one wins.
   It applied them in script order (the HFMounter configuration script
   sets four tool types and then removes them; they stay).
+- (run) and (execute) run the command in the user shell, as the CBM
+  installer does (43.3 and 44.10). They used the boot shell.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

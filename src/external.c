@@ -137,12 +137,14 @@ static entry_p h_run(entry_p contxt, const char *pre, const char *dir)
             // Can this fail?
             if(out)
             {
-                // Execute whatever we have in cmd.
+                // Execute whatever we have in cmd. Like the CBM installer
+                // (43.3 and 44.10), use the user shell, not the boot shell.
                 err = SystemTags
                 (
                     cmd,
                     SYS_Input, inp,
                     SYS_Output, out,
+                    SYS_UserShell, TRUE,
                     TAG_END
                 );
 
