@@ -27,6 +27,7 @@ BIN:=Installer
 CAT:=Catalogs
 PRJ:=InstallerLG
 TMP:=tmp
+STRIP?=
 VER?=$(shell grep 'define _VER_' ../src/version.h | cut -d ' ' -f3)
 NOW:=$(shell date +%Y-%m-%d || echo 1985-07-23)
 
@@ -59,6 +60,9 @@ $(TMP)/$(CAT): | $(TMP)
 $(TMP)/$(BIN): | $(TMP)
 	$(MAKE) -C $(BLD)
 	mv $(BLD)/$(BIN) $@
+ifneq ($(STRIP),)
+	$(STRIP) --strip-debug $@
+endif
 
 #-----------------------------------------------------------------------------------#
 # Function for template translation

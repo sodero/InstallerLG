@@ -20,18 +20,22 @@ jobs:
             short: ppc-amigaos
             image: rolfkopman/os4env
             mount: /opt/code
+            strip: strip
           - name: AROS i386 ABI V0
             short: i386-aros
             image: rolfkopman/arosi386v0env
             mount: /opt/code
+            strip: strip
           - name: AROS x86_64 ABI V1
             short: x86_64-aros
             image: rolfkopman/arosx64v1env
             mount: /opt/code
+            strip: strip
           - name: MorphOS
             short: ppc-morphos
             image: rolfkopman/mosenv
             mount: /gg/code
+            strip: strip
           - name: AmigaOS 3
             short: m68k-amigaos
             image: stefanreinauer/amiga-gcc:gcc-v16.2
@@ -49,7 +53,7 @@ jobs:
           -w ${{ matrix.platform.mount }} \
           -e VER=${{ github.sha }} \
           ${{ matrix.platform.image }} \
-          make CEXT=-D_VER_=${{ github.sha }} -C dist ${{ matrix.platform.args }}
+          make CEXT=-D_VER_=${{ github.sha }} -C dist ${{ matrix.platform.args }} STRIP=${{ matrix.platform.strip }}
 
     - name: Save artifact
       uses: actions/upload-artifact@v4

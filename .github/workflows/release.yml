@@ -18,15 +18,19 @@ jobs:
           - name: AmigaOS4
             image: rolfkopman/os4env
             mount: /opt/code
+            strip: strip
           - name: AROS i386 ABI V0
             image: rolfkopman/arosi386v0env
             mount: /opt/code
+            strip: strip
           - name: AROS x86_64 ABI V1
             image: rolfkopman/arosx64v1env
             mount: /opt/code
+            strip: strip
           - name: MorphOS
             image: rolfkopman/mosenv
             mount: /gg/code
+            strip: strip
           - name: AmigaOS 3
             image: stefanreinauer/amiga-gcc:gcc-v16.2
             mount: /opt/code
@@ -41,7 +45,7 @@ jobs:
         docker run --rm \
           -v ${{ github.workspace }}:${{ matrix.platform.mount }} \
           -w ${{ matrix.platform.mount }} \
-          ${{ matrix.platform.image }} make -C dist ${{ matrix.platform.args }}
+          ${{ matrix.platform.image }} make -C dist ${{ matrix.platform.args }} STRIP=${{ matrix.platform.strip }}
 
     - name: Publish release
       uses: softprops/action-gh-release@v1
