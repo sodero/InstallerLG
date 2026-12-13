@@ -1069,13 +1069,21 @@ MUIDSP IGAskFile(Class *cls, Object *obj, struct MUIP_IG_AskFile *msg)
     // Like the CBM installer, show the volumes if the volume of the default
     // doesn't exist, (newpath) or not.
     BOOL vol = FALSE;
-    IPTR dir = IGDirPart(cls, obj, msg->Default, &vol);
 
-    if(!msg->NewPath)
+    // With (disk), the CBM installer doesn't look at the default at all: it
+    // opens the requester on the volume list and keeps the default as
+    // written, (newpath) or not (askdir 44.10 0x1672c, 43.3 0x16d4; askfile
+    // 44.10 0x16bc2, 43.3 0x1a72).
+    if(!msg->Disk)
     {
-        // Without (newpath), use the default if it exists, else its nearest
-        // existing parent.
-        msg->Default = dir;
+        IPTR dir = IGDirPart(cls, obj, msg->Default, &vol);
+
+        if(!msg->NewPath)
+        {
+            // Without (newpath), use the default if it exists, else its
+            // nearest existing parent.
+            msg->Default = dir;
+        }
     }
 
     // Create ASL file requester

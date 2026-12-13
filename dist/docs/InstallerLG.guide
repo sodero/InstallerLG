@@ -580,6 +580,12 @@ Russian translation.
   new tool type replaces. A tool type without a value was added once
   more (the PEGGER installer, whose icon got DONOTWAIT twice), and the
   others moved up when one was deleted.
+- (askdir) and (askfile) with (disk) keep the default as written and
+  open the requester on the volume list, as the CBM installer does,
+  (newpath) or not. Without (newpath) a default that doesn't exist was
+  cut down to its nearest existing parent there too, so the ProTracker
+  3.33 installer installed into the volume instead of the new drawer
+  it offered.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
