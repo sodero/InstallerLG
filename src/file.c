@@ -709,7 +709,8 @@ static int32_t h_filetree_type(entry_p contxt, const char *srt,
 //------------------------------------------------------------------------------
 // Name:        h_filetree_skip
 // Description: Helper for h_filetree. Whether to leave a directory entry out:
-//              a file named .info, which the CBM installer doesn't copy, and,
+//              a file named .info, which the CBM installer copies only when
+//              the entries of the source are matched against a (pattern), and,
 //              with (infos), the icon of an entry that is copied. That icon
 //              goes with its entry, like in the CBM installer: h_copyfile()
 //              copies the icon of a file and h_filetree() adds the icon of a
@@ -732,10 +733,17 @@ static bool h_filetree_skip(entry_p contxt, const char *srt, const char *src,
                             const char *nam, entry_p files, entry_p pattern,
                             entry_p infos)
 {
-    // Not a name of its own.
+    // A file named .info, the icon of no entry (Workbench 1.x kept that of
+    // the drawer there). The CBM installer leaves it out of a drawer copied
+    // as a whole, such as with (all) and in a drawer that a (pattern)
+    // matches (44.10 0xe2a, 43.3 0x557a; VTrainer_v42), but copies it when
+    // it matches the (pattern) itself (44.10 on the test machine, (infos)
+    // or not; MaxonCAD v2.5). InstallerLG left it out with a (pattern) too.
+    // A (pattern) is only used for the entries of the source, h_filetree()
+    // doesn't pass it on to the drawers in it.
     if(!strcmp(nam, ".info"))
     {
-        return true;
+        return !pattern;
     }
 
     size_t len = strlen(src);
