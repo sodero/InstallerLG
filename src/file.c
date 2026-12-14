@@ -1788,10 +1788,10 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
 //------------------------------------------------------------------------------
 // Name:        h_makedir_create_icon
 // Description: Give a directory the default drawer icon, unless it already has
-//              one that can be read. Like the CBM installer, the icon is the
-//              name as it is with '.info' appended: "C:" gets C:.info and
-//              "SYS:Prefs/" gets SYS:Prefs/.info. The empty string gets no
-//              icon (it would end up as .info in the current directory).
+//              one that can be read. The icon is the name with '.info'
+//              appended. A name that is empty or ends in '/' or ':' gets
+//              none: its icon would be a file named .info, which is never a
+//              valid icon.
 // Input:       entry_p contxt:     The execution context.
 //              const char *dst:    The directory.
 // Return:      bool:               On success 'true', else 'false'.
@@ -1801,8 +1801,12 @@ static bool h_makedir_create_icon(entry_p contxt, const char *dst)
     // Validate input.
     LG_ASSERT(dst, false);
 
-    // No name, no icon.
-    if(!*dst)
+    // Never a file named .info, the icon of nothing (the user, 2026-12-14:
+    // "a .info is never a valid icon"). The callers name the drawer itself:
+    // h_makedir() and h_makedir_dest().
+    size_t dln = strlen(dst);
+
+    if(!dln || dst[dln - 1] == '/' || dst[dln - 1] == ':')
     {
         return true;
     }
@@ -1994,11 +1998,73 @@ static bool h_makedir(entry_p contxt, const char *dst)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_dest_icon
+// Description: The drawer whose icon a (copyfiles) destination gets. The CBM
+//              installer names the icon after the destination as written
+//              (0x4ab0, called by (copyfiles) at 0x2120, 0x2290 and 0x2530 in
+//              43.3, whatever the name): "SYS:Prefs/" gets SYS:Prefs/.info,
+//              "C:" C:.info, and "" goes to icon.library as it is, .info in
+//              the current drawer on AmigaOS 3.1 and that drawer's own icon on
+//              3.9. A file named .info is never a valid icon (the user,
+//              2026-12-14), so InstallerLG names the drawer itself: trailing
+//              '/' dropped, "" by the current drawer's full name, and ""
+//              (no icon) for a volume or an assign, as (makedir) does.
+// Input:       const char *dst:    The destination as given.
+// Return:      char *:             The drawer, "" for none, NULL if out of
+//                                  memory.
+//------------------------------------------------------------------------------
+static char *h_dest_icon(const char *dst)
+{
+    // Validate input.
+    LG_ASSERT(dst, NULL);
+
+    char *cur = NULL;
+
+    // The current drawer by its full name. If it can't be found, no icon.
+    if(!*dst)
+    {
+        char *buf = buf_get(B_KEY);
+
+        #if defined(AMIGA) && !defined(LG_TEST)
+        BPTR lock = (BPTR) Lock((STRPTR) "", ACCESS_READ);
+
+        if(lock)
+        {
+            if(NameFromLock(lock, buf, buf_len()))
+            {
+                cur = DBG_ALLOC(strdup(buf));
+            }
+
+            UnLock(lock);
+        }
+        #else
+        if(DBG_ADDR(getcwd(buf, buf_len())) == buf)
+        {
+            cur = DBG_ALLOC(strdup(buf));
+        }
+        #endif
+
+        buf_put(B_KEY);
+
+        if(!cur)
+        {
+            return DBG_ALLOC(strdup(""));
+        }
+    }
+
+    // Without trailing '/', "" for a volume or an assign.
+    char *nam = DBG_ALLOC(strdup(h_suffix(cur ? cur : dst, "")));
+    free(cur);
+    return nam;
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_makedir_dest
 // Description: Create the destination directory of (copyfiles) and, if (infos)
-//              is set, its icon. Like the CBM installer, the icon is the
-//              destination as given with '.info' appended, (dest "C:") gives
-//              C:.info and (dest "SYS:Prefs/") SYS:Prefs/.info.
+//              is set, its icon, the icon of the drawer itself: "SYS:Prefs/"
+//              gets SYS:Prefs.info, "" (the current drawer) the icon of that
+//              drawer by its full name, and a volume or an assign none. See
+//              h_dest_icon().
 // Input:       entry_p contxt:     The execution context.
 //              const char *dst:    The directory.
 // Return:      bool:               'true' on success, 'false' otherwise.
@@ -2017,7 +2083,15 @@ static bool h_makedir_dest(entry_p contxt, const char *dst)
     // Create icon if (infos) is set. Ignore errors.
     if(opt(contxt, OPT_INFOS))
     {
-        (void) h_makedir_create_icon(contxt, dst);
+        char *nam = h_dest_icon(dst);
+
+        if(!nam && PANIC(contxt))
+        {
+            return false;
+        }
+
+        (void) h_makedir_create_icon(contxt, nam);
+        free(nam);
     }
 
     return true;
@@ -2300,9 +2374,9 @@ entry_p n_copyfiles(entry_p contxt)
         {
             // Make the destination first. Only it gets a default drawer icon,
             // like in the CBM installer; subdirectories get the icons they
-            // have. Like in the CBM installer, the icon of an existing
-            // destination is named after the destination as given, not its
-            // real path.
+            // have. The icon of an existing destination is named after the
+            // destination as given, not its real path, without a trailing
+            // '/' (h_dest_icon()).
             if(!made && (cur == tree ? all && !confirm : cur->type != LG_NONE))
             {
                 made = true;

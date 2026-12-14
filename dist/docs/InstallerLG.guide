@@ -269,13 +269,14 @@ Russian translation.
   them. With @strict set they are errors when executed, "Empty clause
   not allowed" and "Invalid parameter for statement". SYNTAX warns
   about them.
-- (copyfiles) with (infos) names the icon of its destination drawer like
-  the CBM Installer, the destination as given with .info appended:
-  (dest "C:") gets C:.info and (dest "SYS:Prefs/") SYS:Prefs/.info.
-  InstallerLG wrote the icon of a volume or assign as .info in the
-  current directory instead. (makedir) of a volume or assign makes no
-  icon, and default drawer icons get no position, as in the CBM
-  Installer.
+- (copyfiles) with (infos) gives its destination drawer the icon of
+  the drawer itself and never writes a file named .info, which is no
+  icon: (dest "SYS:Prefs/") gets SYS:Prefs.info if it has none, and a
+  volume or an assign such as (dest "C:") gets none. The CBM Installer
+  names the icon after the destination as written (SYS:Prefs/.info,
+  C:.info). InstallerLG wrote the icon of a volume or assign as .info in
+  the current directory. (makedir) of a volume or assign makes no icon,
+  and default drawer icons get no position, as in the CBM Installer.
 - (copyfiles) of a drawer with (infos) copies the drawer's contents but
   not the drawer's own icon, like the CBM Installer. A new destination
   gets a default drawer icon and an existing one keeps its own;
@@ -599,6 +600,12 @@ Russian translation.
   default "SYS:WBStartup/", got paths like "SYS:WBStartupCronTask".
   A '/' that the ASL requester adds to a drawer picked with it is still
   dropped.
+- (copyfiles) with (infos) and the destination "", the current drawer,
+  gives that drawer its icon, by its full name, if it has none.
+  InstallerLG made none, so the AmFinger 1.5 installer, whose drawer
+  defaults to "" when there is no AmiTCP: or Inet:, left the drawer it
+  ran from without one. The CBM installer hands "" to icon.library as
+  it is, which makes a file named .info of it on AmigaOS 3.1.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
