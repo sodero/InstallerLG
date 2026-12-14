@@ -1135,6 +1135,15 @@ MUIDSP IGAskFile(Class *cls, Object *obj, struct MUIP_IG_AskFile *msg)
 
                 if(*((char **) msg->File))
                 {
+                    // Like the CBM installer, a default that the user leaves
+                    // as it is comes back as written, a trailing '/' too
+                    // (44.10: the askdir requester 0x166f0 returns its string
+                    // gadget as it is). Find out before my->Buf, which may
+                    // hold the default, is overwritten.
+                    BOOL kept = msg->Default &&
+                                !strcmp(*((char **) msg->File),
+                                        (const char *) msg->Default);
+
                     // We need to create a copy of the filename string since
                     // we're about to free the pop up requester.
                     int n = snprintf(my->Buf, sizeof(my->Buf), "%s",
@@ -1146,9 +1155,11 @@ MUIDSP IGAskFile(Class *cls, Object *obj, struct MUIP_IG_AskFile *msg)
                     {
                         size_t len = strlen(my->Buf);
 
-                        // The ASL appends '/' to dirs. This is not how the
-                        // CBM installer works, no trailing '/' allowed.
-                        if(msg->Dir && len > 1 && my->Buf[len - 1] == '/')
+                        // The ASL appends '/' to dirs, the CBM installer's
+                        // own requester doesn't: drop it from a dir picked
+                        // with the ASL, not from the default.
+                        if(msg->Dir && !kept && len > 1 &&
+                           my->Buf[len - 1] == '/')
                         {
                             my->Buf[len - 1] = '\0';
                         }

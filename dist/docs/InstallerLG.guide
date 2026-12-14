@@ -592,6 +592,13 @@ Russian translation.
   the source, such as a '#' in the name of a volume, made the pattern
   match nothing (the Pisarz 3.0 installer copied none of the drawers of
   its second disk).
+- (askdir) at Average and Expert gives back a default that the user
+  leaves as it is as written, with its trailing '/', as the CBM
+  installer does (44.10). The '/' was dropped, so scripts that add a
+  file name with (cat), such as the CronTask 1.1 installer with its
+  default "SYS:WBStartup/", got paths like "SYS:WBStartupCronTask".
+  A '/' that the ASL requester adds to a drawer picked with it is still
+  dropped.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
