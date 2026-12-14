@@ -188,6 +188,16 @@ entry_p n_gosub(entry_p contxt)
         return end();
     }
 
+    // (swing <statements>), an extension of InstallerNG (its readme, "UNDO-REDO
+    // environments"): the user can go back and forth between the statements
+    // until the last one is done. Neither CBM installer has it. InstallerLG
+    // runs the statements once, in order, as a block, and gives the value of
+    // the last one. A procedure of that name comes first, see above.
+    if(!var && !strcasecmp(contxt->name, "swing"))
+    {
+        return invoke(contxt);
+    }
+
     // There's no such procedure. Like the CBM installer (0x99a8, "Executing
     // non-function"), a name that isn't a variable either is an error, also
     // in sloppy mode.

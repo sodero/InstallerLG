@@ -606,6 +606,14 @@ Russian translation.
   defaults to "" when there is no AmiTCP: or Inet:, left the drawer it
   ran from without one. The CBM installer hands "" to icon.library as
   it is, which makes a file named .info of it on AmigaOS 3.1.
+- (swing <statements>), an extension of InstallerNG, runs its
+  statements once, in order, and gives the value of the last one, as
+  a block of statements does. In InstallerNG the user can go back and
+  forth between them; InstallerLG doesn't offer that. The CBM
+  Installer has no (swing). A procedure of the script's own named
+  swing is called as before. SYNTAX warns about (swing). InstallerLG
+  stopped with "Undefined function" (the InstallerNG installer and its
+  examples).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

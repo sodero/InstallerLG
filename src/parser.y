@@ -64,6 +64,18 @@ static entry_p h_strict(const char *name, int line, err_t err)
     return new_native(DBG_ALLOC(strdup(name)), line, n_strict, push(new_contxt(), new_number(err)), NUMBER);
 }
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* (swing <statements>) is an extension of InstallerNG, not part of the CBM Installer. InstallerLG runs its statements once, in order, refer to n_gosub(). SYNTAX warns, also           */
+/* about a call of the script's own procedure of that name (none in the scripts tested), which runs as before.                                                                          */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+static entry_p h_swing(yyscan_t scanner, entry_p ref)
+{
+    if(ref && ref->name && !strcasecmp(ref->name, "swing"))
+    {
+        yywarn(scanner, ref, "warning, (swing), an InstallerNG extension, runs its statements once in order");
+    }
+    return ref;
+}
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* The CBM Installer parses a call with any number of arguments. Functions that check the number check it when called, refer to the table in the disassembly (0xb6da): too few */
 /* or too many is an error when executed, a deferred error. Functions that don't check use what they get; in InstallerLG it is an error in strict mode only.                  */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
@@ -700,8 +712,8 @@ dcl:            '(' DCL sym par s ')'            { $$ = new_native(DBG_ALLOC(str
                 '(' DCL sym s np ')'             { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, push($4, $5))), NUMBER); } |
                 '(' DCL sym cp ')'               { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, push(new_contxt(), $4))), NUMBER); } |
                 '(' DCL sym ')'                  { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, NULL)), NUMBER); };
-cus:            '(' SYM ps ')'                   { $$ = new_cusref($2, LINE, $3); } |
-                '(' SYM ')'                      { $$ = new_cusref($2, LINE, NULL); } |
+cus:            '(' SYM ps ')'                   { $$ = h_swing(scanner, new_cusref($2, LINE, $3)); } |
+                '(' SYM ')'                      { $$ = h_swing(scanner, new_cusref($2, LINE, NULL)); } |
                 '(' SYM ps opts ')'              { yywarn(scanner, $4->children[0], "warning, option in a procedure call or format clause");
                                                    $$ = new_cusref($2, LINE, push($3, nest($4))); } |
                 '(' SYM opts ')'                 { yywarn(scanner, $3->children[0], "warning, option in a procedure call or format clause");

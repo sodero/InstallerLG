@@ -1694,6 +1694,21 @@ static entry_p h_top_error(entry_p contxt, entry_p top, bool *done)
             continue;
         }
 
+        // (swing <statements>) of InstallerNG runs its statements in order,
+        // refer to n_gosub(), unless the script has a procedure of that name.
+        if(ent->type == CUSREF && ent->name && !strcasecmp(ent->name, "swing") &&
+           !h_callable(top, ent->name))
+        {
+            entry_p err = h_top_error(ent, top, done);
+
+            if(err || *done)
+            {
+                return err;
+            }
+
+            continue;
+        }
+
         // A CBM run-time error that the parser let through, or a call to a
         // procedure that doesn't exist.
         if((ent->type == NATIVE && ent->call == n_deferred) ||
