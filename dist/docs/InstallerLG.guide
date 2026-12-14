@@ -614,6 +614,12 @@ Russian translation.
   swing is called as before. SYNTAX warns about (swing). InstallerLG
   stopped with "Undefined function" (the InstallerNG installer and its
   examples).
+- (protect) with a string of flags changes the file's current flags, as
+  the CBM installer does, also without a leading '+' or '-': "s" adds
+  the script flag and keeps rwed. InstallerLG set exactly the flags in
+  such a string, which left the file unreadable and not executable
+  (FrexxEd's installer). Flags in upper case and 'g' and 'o' (the group
+  and other flags) work as in the CBM installer.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
