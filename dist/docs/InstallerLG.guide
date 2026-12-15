@@ -614,6 +614,11 @@ Russian translation.
   swing is called as before. SYNTAX warns about (swing). InstallerLG
   stopped with "Undefined function" (the InstallerNG installer and its
   examples).
+- (askdisk) waits for a volume of the name in (dest), as the CBM
+  installer 44.10 does: an assign of that name counts only with
+  (assigns). InstallerLG took any assign, so the Workbench 3.1 install
+  took the system's own LOCALE: for its Locale disk and copied
+  System:Locale onto itself instead of asking for the disk.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

@@ -352,14 +352,55 @@ entry_p n_askdir(entry_p contxt)
     R_STR(DBG_ALLOC(strdup(ret)));
 }
 
+#if defined(AMIGA) && !defined(LG_TEST)
+//------------------------------------------------------------------------------
+// Name:        h_askdisk_lock
+// Description: n_askdisk helper; lock the disk that (askdisk) asks for. Like
+//              the CBM installer 44.10, without (assigns) only a volume of
+//              that name will do: an assign of the same name, such as the
+//              system's LOCALE: for the Workbench disk Locale, doesn't count.
+//              With (assigns), anything that DOS can lock by that name does.
+// Input:       const char *vol:    The name with a ':' appended.
+//              bool asn:           Whether (assigns) was given.
+// Return:      BPTR:               A lock on the disk, or 0.
+//------------------------------------------------------------------------------
+static BPTR h_askdisk_lock(const char *vol, bool asn)
+{
+    if(!asn)
+    {
+        // The name without the ':' that n_askdisk appended.
+        char *name = DBG_ALLOC(strdup(vol));
+        bool found = false;
+
+        if(name)
+        {
+            name[strlen(name) - 1] = '\0';
+
+            // Is there a volume of that name?
+            struct DosList *dl = LockDosList(LDF_VOLUMES | LDF_READ);
+            found = FindDosEntry(dl, name, LDF_VOLUMES) != NULL;
+            UnLockDosList(LDF_VOLUMES | LDF_READ);
+            free(name);
+        }
+
+        if(!found)
+        {
+            // Not inserted, or out of memory.
+            return (BPTR) 0;
+        }
+    }
+
+    return (BPTR) Lock(vol, ACCESS_READ);
+}
+#endif
+
 //------------------------------------------------------------------------------
 // (askdisk (prompt..) (help..) (dest..) (newname..) (assigns))
 //     ask user to insert disk
 //
 // Refer to Installer.guide 1.19 (29.4.96) 1995-96 by ESCOM AG
 //
-// Limitations: (disk) and (assigns) aren't supported. Assigns always satisfy
-// the request and (disk) is simply ignored.
+// Limitations: (disk) is simply ignored.
 //------------------------------------------------------------------------------
 entry_p n_askdisk(entry_p contxt)
 {
@@ -409,8 +450,11 @@ entry_p n_askdisk(entry_p contxt)
     // Disable auto request.
     p->pr_WindowPtr = (APTR) -1L;
 
+    // Are assigns allowed to satisfy the request?
+    bool asn = opt(contxt, OPT_ASSIGNS) != NULL;
+
     // Is this volume present already?
-    BPTR vol = (BPTR) Lock(buf_get(B_KEY), ACCESS_READ);
+    BPTR vol = h_askdisk_lock(buf_get(B_KEY), asn);
 
     if(!vol)
     {
@@ -428,7 +472,7 @@ entry_p n_askdisk(entry_p contxt)
 
                 if(grc == G_TRUE)
                 {
-                    vol = (BPTR) Lock(buf_get(B_KEY), ACCESS_READ);
+                    vol = h_askdisk_lock(buf_get(B_KEY), asn);
                 }
                 else
                 {
