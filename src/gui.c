@@ -2209,14 +2209,6 @@ MUIDSP IGRadio(Class *cls, Object *obj, struct MUIP_IG_Radio *msg)
 //------------------------------------------------------------------------------
 MUIDSP IGBool(Class *cls, Object *obj, struct MUIP_IG_Bool *msg)
 {
-    if(!DoMethod(obj, MUIM_IG_PageSet, msg->Message, msg->Help, P_MESSAGE,
-       B_YES_NO_ABORT))
-    {
-        // Unknown error.
-        GERR(tr(S_UNER));
-        return G_ERR;
-    }
-
     struct IGData *my = INST_DATA(cls, obj);
 
     // Return code.
@@ -2228,7 +2220,10 @@ MUIDSP IGBool(Class *cls, Object *obj, struct MUIP_IG_Bool *msg)
     // shown). The CBM installer shows the labels in full. Taking the buttons
     // out of their group and putting them back, in the same order, makes MUI
     // lay the window out anew: the buttons get the width of their labels and
-    // the window grows if it must.
+    // the window grows if it must. This comes before MUIM_IG_PageSet, which
+    // shows the page: done after it, the page was drawn first with the
+    // previous labels and then laid out again (Art Expression v1.04, caught
+    // half drawn by the test machine's screenshot).
     if(DoMethod(my->YesNo, MUIM_Group_InitChange))
     {
         DoMethod(my->YesNo, OM_REMMEMBER, my->Yes);
@@ -2247,6 +2242,15 @@ MUIDSP IGBool(Class *cls, Object *obj, struct MUIP_IG_Bool *msg)
     {
         set(my->No, MUIA_Text_Contents, msg->No);
         set(my->Yes, MUIA_Text_Contents, msg->Yes);
+    }
+
+    // Show the message with the buttons.
+    if(!DoMethod(obj, MUIM_IG_PageSet, msg->Message, msg->Help, P_MESSAGE,
+       B_YES_NO_ABORT))
+    {
+        // Unknown error.
+        GERR(tr(S_UNER));
+        return G_ERR;
     }
 
     if(msg->Back)

@@ -642,6 +642,9 @@ Russian translation.
   (assigns). InstallerLG took any assign, so the Workbench 3.1 install
   took the system's own LOCALE: for its Locale disk and copied
   System:Locale onto itself instead of asking for the disk.
+- (askbool) sets its button labels before it shows the requester, so
+  it is drawn once with them. It was drawn first with the labels of
+  the requester before and then laid out again (Art Expression).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
