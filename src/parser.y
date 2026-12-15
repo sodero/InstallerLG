@@ -134,6 +134,33 @@ static entry_p h_nest(entry_p vals, entry_p opts)
     return opts ? push(vals, nest(opts)) : vals;
 }
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* Drop the options of a command other than those of one kind, with their values, also those hoisted from its arguments. For a command that ignores the others, as the CBM Installer */
+/* does, (exit "x" (help "h") (confirm) (quiet)): they would otherwise take effect, a (confirm) without (prompt) and (help) is an error when the options are read.                     */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+static entry_p h_only(entry_p native, int32_t id)
+{
+    if(!native || native->type != NATIVE || !native->children)
+    {
+        return native;
+    }
+    size_t n = 0;
+    for(size_t i = 0; exists(native->children[i]); i++)
+    {
+        entry_p cur = native->children[i];
+        if(cur->type == OPTION && cur->id != id)
+        {
+            if(cur->parent == native)
+            {
+                del(cur);
+            }
+            continue;
+        }
+        native->children[n++] = cur;
+    }
+    native->children[n] = end();
+    return native;
+}
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* A command and its arguments, the values and options in args (vs, vos or oos). With fewer than min values or more than max (-1: no limit), refer to h_count(). Options:               */
 /* O_NONE:   none, args is vs.                                                                                                                                                          */
 /* O_MERGE:  after the values, with the options nested in the values, refer to hoist().                                                                                                 */
@@ -592,11 +619,9 @@ run:            '(' RUN vos ')'                  { $$ = h_cmd(scanner, "run", LI
 /* exit.c|h                                                                                                                                                                             */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 abort:          '(' ABORT vos ')'                { $$ = h_cmd(scanner, "abort", LINE, n_abort, $3, 0, -1, NUMBER, O_IGNORE); };
-exit:           '(' EXIT ps quiet ')'            { $$ = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist(push($3, $4), false), NUMBER); } |
-                '(' EXIT quiet ps ')'            { $$ = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist(push($4, $3), false), NUMBER); } |
-                '(' EXIT quiet')'                { $$ = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist(push(new_contxt(), $3), false), NUMBER); } |
-                '(' EXIT ps ')'                  { $$ = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, hoist($3, false), NUMBER); } |
-                '(' EXIT ')'                     { $$ = new_native(DBG_ALLOC(strdup("exit")), LINE, n_exit, NULL, NUMBER); };
+/* The CBM installer takes (help), (prompt), (confirm), (safe), (resident), (noreq), (quiet) and (back) in (exit) (the parameter masks of 44.10 and 43.3, EXIT is statement 7) and */
+/* uses (quiet) only (44.10 0x123e8). InstallerLG took (quiet) only: (exit ... (help)) was a syntax error (The Frying Pan's installer). The others are dropped, see h_only().       */
+exit:           '(' EXIT vos ')'                 { $$ = h_only(h_cmd(scanner, "exit", LINE, n_exit, $3, 0, -1, NUMBER, O_MERGE), OPT_QUIET); };
 onerror:        '(' ONERROR vps ')'              { $$ = new_native(DBG_ALLOC(strdup("onerror")), LINE, n_procedure, push(new_contxt(),
                                                         new_custom(DBG_ALLOC(strdup("@onerror")), LINE, NULL, $3)), DANGLE); } |
                 '(' ONERROR ')'                  { $$ = new_native(DBG_ALLOC(strdup("onerror")), LINE, n_procedure, push(new_contxt(),

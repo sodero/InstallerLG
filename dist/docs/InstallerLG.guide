@@ -620,6 +620,11 @@ Russian translation.
   such a string, which left the file unreadable and not executable
   (FrexxEd's installer). Flags in upper case and 'g' and 'o' (the group
   and other flags) work as in the CBM installer.
+- (exit) takes the options that the CBM installer takes there, (help),
+  (prompt), (confirm), (safe), (resident), (noreq) and (back), and
+  ignores them, as it does; only (quiet) has an effect. InstallerLG
+  took (quiet) only, so (exit "Thanks" (help)) was a syntax error (The
+  Frying Pan's installer).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
