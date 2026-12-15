@@ -41,6 +41,8 @@ char *get_str(entry_p contxt, char *var);
 char *get_optstr(entry_p contxt, opt_t type);
 char *get_chlstr(entry_p contxt, bool pad);
 void set_num(entry_p contxt, char *var, int32_t val);
+int32_t get_level(entry_p contxt);
+void set_level(entry_p contxt, int32_t lvl);
 void set_str(entry_p contxt, char *var, char *val);
 char *buf_get(const char *usr);
 char *buf_put(const char *usr);

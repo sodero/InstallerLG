@@ -76,6 +76,23 @@ static entry_p h_set_find(entry_p contxt, const char *name)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_level
+// Description: After a (set) or (symbolset) of @user-level, make the
+//              requesters follow it too (see get_level() in util.c). Installer
+//              44.10 only sets the variable, its requesters don't change.
+// Input:       entry_p contxt:     Execution context.
+//              const char *name:   The name of the symbol that was set.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_level(entry_p contxt, const char *name)
+{
+    if(name && !strcasecmp(name, "@user-level"))
+    {
+        set_num(contxt, LG_LEVEL, get_num(contxt, "@user-level"));
+    }
+}
+
+//------------------------------------------------------------------------------
 // (set <varname> <value> [<varname2> <value2> ...])
 //      sets the variable `<varname>' to the indicated value.
 //
@@ -120,6 +137,9 @@ entry_p n_set(entry_p contxt)
             // Push cannot fail in this context.
             push(global(contxt), *sym);
             (*sym)->parent = contxt;
+
+            // A (set @user-level ...) changes the requesters' level too.
+            h_level(contxt, (*sym)->name);
         }
 
         // We're at the end of the list when both are NULL or end().
@@ -235,6 +255,9 @@ entry_p n_symbolset(entry_p contxt)
         // Create new or update existing symbol.
         ret = esm ? n_symbolset_exists(contxt, esm, res) :
                     n_symbolset_new(contxt, lhs, res);
+
+        // A (symbolset "@user-level" ...) changes the requesters' level too.
+        h_level(contxt, lhs);
     }
 
     // Return the last RHS.

@@ -614,6 +614,14 @@ Russian translation.
   swing is called as before. SYNTAX warns about (swing). InstallerLG
   stopped with "Undefined function" (the InstallerNG installer and its
   examples).
+- @user-level reads 0 (novice) until (welcome) or (user) sets it, as in
+  the CBM installer 44.10, while the requesters follow the user level
+  given at startup (DEFUSER, MINUSER). A script that reads @user-level
+  before its (welcome) now sees what it sees there. (user) returns the
+  level the requesters follow. A (set @user-level ...) still changes the
+  requesters' level, which the CBM installer doesn't do. InstallerLG
+  gave @user-level the startup level from the start (AmiNotis at
+  AVERAGE asked questions that 44.10 skips).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

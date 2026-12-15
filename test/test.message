@@ -37,3 +37,7 @@
 (message "a" \\ "b") ; "","Line 1: syntax error, unexpected backslash outside a string, expecting ')' '\\'",""
 (set a\\b "x") (message a\\b) ; "","x01",""
 (message "a" \\\\\\n "b") ; "","ab01",""
+(message "1" "2") ; "","1201",""
+(user 2) (welcome "W") (message "1" "2") ; "","W200000 0",""
+(user 0) (message "1" "2") ; "","0",""
+(symbolset "@user-level" 0) (message "1" "2") ; "","0",""

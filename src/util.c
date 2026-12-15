@@ -262,7 +262,7 @@ static void prune_opt(entry_p contxt, entry_p *cache)
         }
 
         // The default threshold is expert.
-        int32_t level = get_num(contxt, "@user-level"), thres = LG_EXPERT;
+        int32_t level = get_level(contxt), thres = LG_EXPERT;
 
         // Evaluate (confirm) if children exist.
         if(cache[OPT_CONFIRM]->children &&
@@ -768,6 +768,40 @@ int32_t get_num(entry_p contxt, char *var)
 
     // Failure.
     return 0;
+}
+
+//------------------------------------------------------------------------------
+// Name:        get_level
+// Description: Get the user level that decides which requesters are shown.
+//              Installer 44.10 keeps this level apart from @user-level: the
+//              word at -12241(a4), set from DEFUSER / MINUSER at startup
+//              (0x19c84 .. 0x1a036) and tested by the requesters (ASKBOOL at
+//              0x113d8). It writes @user-level only in (welcome) (0x18b3e) and
+//              (user) (0x9882), which set both. So a script that reads
+//              @user-level before its (welcome) gets 0 (NOVICE), while the
+//              requesters follow DEFUSER (AmiNotis at AVERAGE skips its
+//              questions). InstallerLG does the same, but also honours a
+//              (set @user-level ...), which 44.10 doesn't (see symbol.c).
+// Input:       entry_p contxt:  The context.
+// Return:      int32_t:         The user level.
+//------------------------------------------------------------------------------
+int32_t get_level(entry_p contxt)
+{
+    return get_num(contxt, LG_LEVEL);
+}
+
+//------------------------------------------------------------------------------
+// Name:        set_level
+// Description: Set the user level: both @user-level and the level that the
+//              requesters follow (see get_level()).
+// Input:       entry_p contxt:  The context.
+//              int32_t lvl:     The new user level.
+// Return:      -
+//------------------------------------------------------------------------------
+void set_level(entry_p contxt, int32_t lvl)
+{
+    set_num(contxt, "@user-level", lvl);
+    set_num(contxt, LG_LEVEL, lvl);
 }
 
 //------------------------------------------------------------------------------

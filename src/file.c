@@ -1622,7 +1622,7 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
         // Confirm if (askuser) unless we're running in novice mode and (force)
         // at the same time.
         if(opt(contxt, OPT_ASKUSER) && (opt(contxt, OPT_FORCE) ||
-           get_num(contxt, "@user-level") != LG_NOVICE))
+           get_level(contxt) != LG_NOVICE))
         {
             if(h_confirm(contxt, "", tr(S_OWRT), dst))
             {
@@ -2990,7 +2990,7 @@ static int32_t h_delete_file(entry_p contxt, const char *file)
             }
 
             // Ask for confirmation if we're not running in novice mode.
-            if(get_num(contxt, "@user-level") != LG_NOVICE &&
+            if(get_level(contxt) != LG_NOVICE &&
                h_confirm(contxt, "", tr(S_DWRT), file))
             {
                 // Give permissions so that delete can succeed.
@@ -3040,7 +3040,7 @@ static int32_t h_delete_dir(entry_p contxt, const char *name)
         }
 
         // Ask for confirmation if we're not running in novice mode.
-        if(get_num(contxt, "@user-level") == LG_NOVICE ||
+        if(get_level(contxt) == LG_NOVICE ||
            !h_confirm(contxt, "", tr(S_DWRD), name))
         {
             // Halt will be set by h_confirm. Skip will result in nothing.
@@ -4219,7 +4219,7 @@ entry_p n_startup(entry_p contxt)
     // Return on abort or if the user doesn't confirm when (confirm) is set or
     // when the user level is expert.
     if((opt(contxt, OPT_CONFIRM) ||
-        get_num(contxt, "@user-level") == LG_EXPERT) &&
+        get_level(contxt) == LG_EXPERT) &&
         !h_confirm(contxt, str(help), str(prompt)))
     {
         R_NUM(LG_FALSE);

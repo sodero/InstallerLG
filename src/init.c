@@ -114,8 +114,11 @@ static void init_tooltypes(entry_p contxt)
     int32_t l_def = str_to_userlevel(arg_get(ARG_DEFUSER), LG_AVERAGE),
             l_min = str_to_userlevel(arg_get(ARG_MINUSER), LG_NOVICE);
 
-    // Cap userlevel values, default must be >= minimum.
-    init_num(contxt, "@user-level", l_def < l_min ? l_min : l_def);
+    // Cap userlevel values, default must be >= minimum. Requesters follow this
+    // level from the start, but the script sees @user-level as NOVICE until
+    // (welcome) or (user) sets it, as in Installer 44.10 (see get_level()).
+    init_num(contxt, LG_LEVEL, l_def < l_min ? l_min : l_def);
+    init_num(contxt, "@user-level", LG_NOVICE);
     init_num(contxt, "@user-min", l_min);
 
     // Modus.
