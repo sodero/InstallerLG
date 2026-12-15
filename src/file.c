@@ -3859,6 +3859,17 @@ static int32_t h_protect_arg_get(entry_p contxt)
 //------------------------------------------------------------------------------
 // Name:        h_protect_mask
 // Description: n_protect helper generating bitmasks from '+rw..' like strings.
+//              Like the CBM installer (44.10: 0x965e, 43.3: 0xab98), the
+//              string changes the current bits, also without a leading '+'
+//              or '-': it starts in '+' mode, so "s" adds the script bit and
+//              keeps rwed. InstallerLG used to treat such a string as the
+//              whole mask, as the Protect command does: (protect "Freds"
+//              "s") left -s------ where the CBM installer leaves -s--rwed
+//              (FrexxEd's installer). Letters in either case. 'g' and 'o'
+//              make the r, w, e and d after them the group (bits 9-12)
+//              or other (13-16) ones; '+', '-', 's', 'p' and 'a' go back
+//              to the owner's. The 'h' flag is an InstallerLG extension;
+//              the CBM installer ignores it.
 // Input:       const char *flags: Permission deltas.
 //              int32_t cms:       Current bitmask.
 // Return:      int32_t:           The resulting bitmask.
@@ -3869,59 +3880,43 @@ static int32_t h_protect_mask(const char *flags, int32_t cms)
     size_t len = strlen(flags);
     int32_t msk = cms;
 
-    // Parser state.
-    int mode;
+    // Parser state, '+' until a '-'.
+    bool add = true;
 
-    // Pass mask on if flags are missing.
-    if(!len)
-    {
-        return cms;
-    }
+    // Owner (0), group (8) or other (12) rwed bits.
+    int sft = 0;
 
     // Invert 1-4 in the name of sanity.
     msk ^= 0x0f;
-
-    if(flags[0] != '+' && flags[0] != '-')
-    {
-        /* If absolute, clear user flags and set '+' state. */
-        msk &= 0xffffff00;
-        mode = 1;
-    }
-    else
-    {
-        /* Relative parser state. */
-        mode = 0;
-    }
 
     for(size_t i = 0; i < len; i++)
     {
         // Temp mask.
         int32_t bit = 0;
 
+        // Letters in either case.
+        int chr = (flags[i] >= 'A' && flags[i] <= 'Z') ? flags[i] | 0x20 : flags[i];
+
         // Identify protection bit.
-        switch(flags[i])
+        switch(chr)
         {
-            case '+': mode = 1; break;
-            case '-': mode = 2; break;
-            case 'h': bit = 1 << 7; break;
-            case 's': bit = 1 << 6; break;
-            case 'p': bit = 1 << 5; break;
-            case 'a': bit = 1 << 4; break;
-            case 'r': bit = 1 << 3; break;
-            case 'w': bit = 1 << 2; break;
-            case 'e': bit = 1 << 1; break;
-            case 'd': bit = 1 << 0; break;
+            case '+': add = true; sft = 0; break;
+            case '-': add = false; sft = 0; break;
+            case 'g': sft = 8; break;
+            case 'o': sft = 12; break;
+            case 'h': bit = 1 << 7; sft = 0; break;
+            case 's': bit = 1 << 6; sft = 0; break;
+            case 'p': bit = 1 << 5; sft = 0; break;
+            case 'a': bit = 1 << 4; sft = 0; break;
+            case 'r': bit = 1 << (3 + sft); break;
+            case 'w': bit = 1 << (2 + sft); break;
+            case 'e': bit = 1 << (1 + sft); break;
+            case 'd': bit = 1 << (0 + sft); break;
             default: break;
         }
 
         // Add or remove.
-        switch(mode)
-        {
-            case 0: msk = bit; mode = 1; break;
-            case 1: msk |= bit; break;
-            case 2: msk &= ~bit; break;
-            default: break;
-        }
+        msk = add ? (msk | bit) : (msk & ~bit);
     }
 
     // Invert 1-4 in the name of Amiga.
