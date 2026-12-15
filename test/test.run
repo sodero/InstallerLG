@@ -7,7 +7,7 @@
 (user 0) (run "echo script" (if (>= @user-level 1) (confirm 0)) (prompt "p") (help "h")); "","script 0",""
 (set @strict 0) (run "echo script" (prompt "p") (help "h")); "","script 0",""
 (run "echo script" (if (>= @user-level 1)(confirm)) (prompt "p") (help "h")); "","script 0",""
-(run "echo script" (if (>= @user-level 1)(confirm 0)) (prompt "p") (help "h")); "","ph0 script 0",""
+(run "echo script" (if (>= @user-level 1)(confirm 0)) (prompt "p") (help "h")); "","script 0",""
 (run "echo my script x" (safe) (quiet)) ; "","my script x 0",""
 (run "echo my" " script" " x" (safe) (quiet)) ; "","my script x 0",""
 (run ("echo my") " script" (" x") (safe) (quiet)) ; "","my script x 0",""

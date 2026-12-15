@@ -77,7 +77,7 @@ entry_p n_askbool(entry_p contxt)
     }
 
     // Don't show requester in 'novice' mode.
-    if(get_num(contxt, "@user-level") == LG_NOVICE)
+    if(get_level(contxt) == LG_NOVICE)
     {
         // Return default or false.
         R_NUM(ans);
@@ -227,7 +227,7 @@ entry_p n_askchoice(entry_p contxt)
     }
 
     // Don't show requester if we're executing in 'novice' mode.
-    if(get_num(contxt, "@user-level") == LG_NOVICE)
+    if(get_level(contxt) == LG_NOVICE)
     {
         R_NUM(ndx);
     }
@@ -308,7 +308,7 @@ entry_p n_askdir(entry_p contxt)
     }
 
     // Return default value if we're executing in 'novice' mode.
-    if(get_num(contxt, "@user-level") == LG_NOVICE)
+    if(get_level(contxt) == LG_NOVICE)
     {
         R_STR(DBG_ALLOC(strdup(str(deflt))));
     }
@@ -553,7 +553,7 @@ entry_p n_askfile(entry_p contxt)
     }
 
     // Return default value if we're executing in 'novice' mode.
-    if(get_num(contxt, "@user-level") == LG_NOVICE)
+    if(get_level(contxt) == LG_NOVICE)
     {
         R_STR(DBG_ALLOC(strdup(str(deflt))));
     }
@@ -653,7 +653,7 @@ entry_p n_asknumber(entry_p contxt)
     int32_t def = num(deflt);
 
     // Use default value in 'novice' mode.
-    if(get_num(contxt, "@user-level") == LG_NOVICE)
+    if(get_level(contxt) == LG_NOVICE)
     {
         R_NUM(def);
     }
@@ -798,7 +798,7 @@ entry_p n_askoptions(entry_p contxt)
     }
 
     // Return default value if we're executing in 'novice' mode.
-    if(get_num(contxt, "@user-level") == LG_NOVICE)
+    if(get_level(contxt) == LG_NOVICE)
     {
         R_NUM(ndx);
     }
@@ -869,7 +869,7 @@ entry_p n_askstring(entry_p contxt)
     }
 
     // Return default value if we're executing in 'novice' mode.
-    if(get_num(contxt, "@user-level") == LG_NOVICE)
+    if(get_level(contxt) == LG_NOVICE)
     {
         R_STR(DBG_ALLOC(strdup(str(deflt))));
     }

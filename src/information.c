@@ -136,7 +136,7 @@ entry_p n_message(entry_p contxt)
     C_SANE(1, contxt);
 
     // In novice mode no message is to be shown unless (all) is set.
-    if(!opt(contxt, OPT_ALL) && get_num(contxt, "@user-level") == LG_NOVICE)
+    if(!opt(contxt, OPT_ALL) && get_level(contxt) == LG_NOVICE)
     {
         R_NUM(LG_FALSE);
     }
@@ -183,11 +183,12 @@ entry_p n_user(entry_p contxt)
     // We need one argument
     C_SANE(1, NULL);
 
-    // Save old value.
-    int32_t old = get_num(contxt, "@user-level");
+    // Save the old level. Like Installer 44.10 (0x9826), return the level that
+    // the requesters follow, which @user-level may not show yet (get_level()).
+    int32_t old = get_level(contxt);
 
-    // Set new value of @user-level.
-    set_num(contxt, "@user-level", num(C_ARG(1)));
+    // Set the new level, both the requesters' and @user-level (0x9882).
+    set_level(contxt, num(C_ARG(1)));
 
     // Return the old.
     R_NUM(old);
@@ -205,7 +206,7 @@ entry_p n_welcome(entry_p contxt)
     C_SANE(0, NULL);
 
     // Current installer settings.
-    int32_t lvl = get_num(contxt, "@user-level"),
+    int32_t lvl = get_level(contxt),
             prt = get_num(contxt, "@pretend"), lgf = get_num(contxt, "@log");
 
     // Welcome message.
@@ -253,8 +254,9 @@ entry_p n_welcome(entry_p contxt)
         HALT;
     }
 
-    // Save new settings.
-    set_num(contxt, "@user-level", lvl);
+    // Save new settings. The script sees the level in @user-level from here
+    // on, as in Installer 44.10 (0x18b3e; see get_level()).
+    set_level(contxt, lvl);
     set_num(contxt, "@pretend", prt);
     set_num(contxt, "@log", lgf);
 

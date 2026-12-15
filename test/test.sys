@@ -17,7 +17,7 @@
 (> (strlen ("%s" @icon)) 8) ; "","1",""
 ("%s" @language) ; "","english",""
 ("%s" @special-msg) ; "","",""
-("%ld" @user-level) ; "","1",""
+("%ld" @user-level) ; "","0",""
 ("%ld" @user-min) ; "","0",""
 ("%ld" @no-pretend) ; "","0",""
 ("%ld" @no-log) ; "","0",""

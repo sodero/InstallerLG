@@ -34,6 +34,12 @@ typedef unsigned long IPTR;
 #define LG_EXPERT   2
 
 //------------------------------------------------------------------------------
+// The user level that requesters follow, see get_level(). A symbol can't
+// contain a space, so a script can't use this name.
+//------------------------------------------------------------------------------
+#define LG_LEVEL    " user-level"
+
+//------------------------------------------------------------------------------
 // Version return value according to the CBM installer documentation.
 //------------------------------------------------------------------------------
 #define LG_NOVER    -1
