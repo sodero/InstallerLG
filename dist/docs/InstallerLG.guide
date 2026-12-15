@@ -614,6 +614,10 @@ Russian translation.
   swing is called as before. SYNTAX warns about (swing). InstallerLG
   stopped with "Undefined function" (the InstallerNG installer and its
   examples).
+- (askbool) shows its button labels in full, as the CBM installer
+  does: the window is laid out anew for them and grows if it must.
+  Labels longer than a third of the window's width were cut (Art
+  Expression).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
