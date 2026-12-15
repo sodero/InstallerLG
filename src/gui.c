@@ -154,7 +154,7 @@ CLASS_DEF(IG)
     // Widgets.
     Object *ExpertLevel, *UserLevel, *Progress, *Pretend, *Bottom, *String,
         *Number, *Empty, *Text, *List, *Log, *Top, *Ask, *Yes, *No, *AbortYes,
-        *Abort, *AbortOnly, *AbortRun;
+        *Abort, *AbortOnly, *AbortRun, *YesNo;
 
     // String buffer.
     char Buf[1 << 10];
@@ -2222,9 +2222,32 @@ MUIDSP IGBool(Class *cls, Object *obj, struct MUIP_IG_Bool *msg)
     // Return code.
     inp_t rc;
 
-    // Set values of true and false.
-    set(my->No, MUIA_Text_Contents, msg->No);
-    set(my->Yes, MUIA_Text_Contents, msg->Yes);
+    // Set values of true and false. A text object gets the width of its text
+    // only when the window is laid out, so a label longer than the one before
+    // it was cut to the old width (Art Expression: 14 of 16 and 23 characters
+    // shown). The CBM installer shows the labels in full. Taking the buttons
+    // out of their group and putting them back, in the same order, makes MUI
+    // lay the window out anew: the buttons get the width of their labels and
+    // the window grows if it must.
+    if(DoMethod(my->YesNo, MUIM_Group_InitChange))
+    {
+        DoMethod(my->YesNo, OM_REMMEMBER, my->Yes);
+        DoMethod(my->YesNo, OM_REMMEMBER, my->No);
+        DoMethod(my->YesNo, OM_REMMEMBER, my->AbortYes);
+
+        set(my->No, MUIA_Text_Contents, msg->No);
+        set(my->Yes, MUIA_Text_Contents, msg->Yes);
+
+        DoMethod(my->YesNo, OM_ADDMEMBER, my->Yes);
+        DoMethod(my->YesNo, OM_ADDMEMBER, my->No);
+        DoMethod(my->YesNo, OM_ADDMEMBER, my->AbortYes);
+        DoMethod(my->YesNo, MUIM_Group_ExitChange);
+    }
+    else
+    {
+        set(my->No, MUIA_Text_Contents, msg->No);
+        set(my->Yes, MUIA_Text_Contents, msg->Yes);
+    }
 
     if(msg->Back)
     {
@@ -2602,14 +2625,14 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
 {
     // Temp widgets.
     Object *el, *ul, *fp, *pr, *st, *nm, *bp, *em, *tx, *ls, *lg, *tp, *af,
-        *ys, *no, *ya, *ab, *ao, *ar;
+        *ys, *no, *ya, *ab, *ao, *ar, *yn;
 
     // Radio button strings.
     static const char *lev[4], *pre[3], *log[3];
 
     // Clear to enable check.
     el = ul = fp = pr = st = nm = bp = em = tx = ls = lg = tp = af = ys =
-    no = ya = ab = ao = ar = NULL;
+    no = ya = ab = ao = ar = yn = NULL;
 
     // User level.
     lev[0] = tr(S_ULNV); // Novice
@@ -2823,7 +2846,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                         TAG_END),
                     TAG_END),
                 /* Page 1 - B_YES_NO_ABORT */
-                MUIA_Group_Child, MUI_NewObject(
+                MUIA_Group_Child, yn = MUI_NewObject(
                     MUIC_Group,
                     MUIA_Group_Horiz, TRUE,
                     MUIA_Group_Child, ys = (Object *) MUI_NewObject(
@@ -2957,7 +2980,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
 
         // Save widgets.
         if(el && ul && fp && pr && st && nm && bp && em && tx &&
-           ls && lg && tp && af && ys && no && ab && ao && ar)
+           ls && lg && tp && af && ys && no && ab && ao && ar && yn)
         {
             my->ExpertLevel = el;
             my->AbortOnly = ao;
@@ -2978,6 +3001,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
             my->Ask = af;
             my->Yes = ys;
             my->No = no;
+            my->YesNo = yn;
         }
         else
         {

@@ -633,6 +633,10 @@ Russian translation.
   requesters' level, which the CBM installer doesn't do. InstallerLG
   gave @user-level the startup level from the start (AmiNotis at
   AVERAGE asked questions that 44.10 skips).
+- (askbool) shows its button labels in full, as the CBM installer
+  does: the window is laid out anew for them and grows if it must.
+  Labels longer than a third of the window's width were cut (Art
+  Expression).
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
