@@ -1547,6 +1547,29 @@ static inp_t h_copyfile_reset(entry_p contxt, const char *icon)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_copybuf
+// Description: Give a stream of a file copy a large buffer. The C library
+//              reads and writes a file through its stream buffer, a block of
+//              its size at a time. With BUFSIZ, 1 KB in libnix, a large file
+//              took one DOS packet per KB each way, and InstallerLG copied 3-4
+//              times slower than the CBM installer (RetroArchCores, 405 MB,
+//              on the test machine). Must be called before the first read or
+//              write. If there's no memory for it, the stream keeps the buffer
+//              it has.
+// Input:       FILE *file:     An open stream, or NULL.
+// Return:      FILE *:         The stream.
+//------------------------------------------------------------------------------
+static FILE *h_copybuf(FILE *file)
+{
+    if(file)
+    {
+        (void) setvbuf(file, NULL, _IOFBF, LG_CPYBUF);
+    }
+
+    return file;
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_copyfile
 // Description: Copy file. Helper used by n_copyfiles and n_copylib.
 // Input:       entry_p contxt:     The execution context.
@@ -1581,7 +1604,7 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     }
 
     static char buf[BUFSIZ];
-    FILE *file = DBG_FOPEN(h_fopen(contxt, src, "r", false));
+    FILE *file = h_copybuf(DBG_FOPEN(h_fopen(contxt, src, "r", false)));
     size_t cnt = file ? fread(buf, 1, BUFSIZ, file) : 0;
     int err = file ? DBG_ZERO(ferror(file)) : 0;
 
@@ -1639,7 +1662,7 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     }
 
     // Create / overwrite file.
-    FILE *dest = DBG_FOPEN(h_fopen(contxt, dst, "w", false));
+    FILE *dest = h_copybuf(DBG_FOPEN(h_fopen(contxt, dst, "w", false)));
 
     if(!dest)
     {
