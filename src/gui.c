@@ -593,6 +593,46 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
 {
     IPTR sig = 0, ret = 0, n;
 
+    // Is the window asleep since the last answer? MUIA_Window_Sleep nests, so
+    // it's set and cleared once each.
+    static BOOL asleep;
+
+    if(asleep)
+    {
+        // The page that was answered stays up until the next one is shown,
+        // while the script goes on. Drop the clicks made on it meanwhile.
+        // MUI would otherwise hit-test them when the next page is up and give
+        // them to its buttons: a second click on 'Proceed' became the next
+        // page's first button (Zune68, the test machine's probe of
+        // 2026-12-16). The CBM installer shows a page without buttons, its
+        // working page, from an answer to the next page.
+        //
+        // MUI leaves sig at 0 while more input is pending. The 64 is an
+        // arbitrary bound, far above what a page change queues, so that a
+        // steady stream of input can't keep us in this loop.
+        n = 0;
+
+        do
+        {
+            // Handle pending input while asleep: MUI ignores it.
+            ret = DoMethod(_app(obj), MUIM_Application_NewInput, &sig);
+        }
+        while(!sig && ret != (IPTR) MUIV_Application_ReturnID_Quit &&
+              ++n < 64);
+
+        // Wake up.
+        set(Win, MUIA_Window_Sleep, FALSE);
+        asleep = FALSE;
+
+        // Quit application.
+        if(ret == (IPTR) MUIV_Application_ReturnID_Quit)
+        {
+            return 0;
+        }
+
+        sig = 0;
+    }
+
     // Set cycle chain for buttons within range.
     if(notif != MUIV_IG_Tick)
     {
@@ -660,6 +700,10 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
 
             set(Win, MUIA_Window_ActiveObject,
                 MUIV_Window_ActiveObject_None);
+
+            // Answered: put the window to sleep until the next page (above).
+            set(Win, MUIA_Window_Sleep, TRUE);
+            asleep = TRUE;
 
             return ret;
         }
