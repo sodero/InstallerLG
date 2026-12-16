@@ -606,6 +606,10 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
         // page's first button (Zune68, the test machine's probe of
         // 2026-12-16). The CBM installer shows a page without buttons, its
         // working page, from an answer to the next page.
+        //
+        // MUI leaves sig at 0 while more input is pending. The 64 is an
+        // arbitrary bound, far above what a page change queues, so that a
+        // steady stream of input can't keep us in this loop.
         n = 0;
 
         do
