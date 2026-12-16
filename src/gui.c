@@ -982,14 +982,20 @@ MUIDSP IGWelcome(Class *cls, Object *obj, struct MUIP_IG_Welcome *msg)
 }
 
 //------------------------------------------------------------------------------
-// IGDirPart - [PRIVATE] - Return the nearest existing part of a path
+// IGDirPart - [PRIVATE] - Return a default as the CBM installer's requester
+//                         gives it back when the user leaves it as it is
 // Input:      IPTR Path: Random path.
+//             BOOL Dir:  TRUE for (askdir), FALSE for (askfile).
 //             BOOL *Vol: Set to TRUE if the volume of the path doesn't exist.
-// Return:     IPTR:      The path itself if it exists, file or dir, else its
-//                        nearest existing parent, or the path itself if no
-//                        part of it exists.
+// Return:     IPTR:      A file that exists: for (askfile) the path itself,
+//                        for (askdir) its dir. Else the nearest existing dir
+//                        of the path: the path itself if it's a dir, else its
+//                        nearest existing parent; for (askfile), that dir
+//                        ending with '/' (unless it ends with ':'), followed
+//                        by the file part of a path that doesn't exist. The
+//                        path itself if no part of it exists.
 //------------------------------------------------------------------------------
-static IPTR IGDirPart(Class *cls, Object *obj, IPTR Path, BOOL *Vol)
+static IPTR IGDirPart(Class *cls, Object *obj, IPTR Path, BOOL Dir, BOOL *Vol)
 {
     struct IGData *my = INST_DATA(cls, obj);
 
@@ -1005,10 +1011,10 @@ static IPTR IGDirPart(Class *cls, Object *obj, IPTR Path, BOOL *Vol)
     // Disable auto request.
     p->pr_WindowPtr = (APTR) -1L;
 
-    // Like the CBM installer (0x1444), keep a path that exists, a file as
-    // well as a dir, and cut one that doesn't down to its nearest existing
-    // parent.
+    // Like the CBM installer (44.10 0x1641c, 43.3 0x1444), cut a path that
+    // doesn't exist down to its nearest existing parent.
     BPTR lock = (BPTR) Lock(my->Buf, ACCESS_READ);
+    BOOL found = lock ? TRUE : FALSE;
 
     while(*(my->Buf) && !lock)
     {
@@ -1030,6 +1036,31 @@ static IPTR IGDirPart(Class *cls, Object *obj, IPTR Path, BOOL *Vol)
         }
     }
 
+    // Is it a file that exists?
+    BOOL file = FALSE;
+
+    if(found)
+    {
+        struct FileInfoBlock *fib = (struct FileInfoBlock *)
+               AllocDosObject(DOS_FIB, NULL);
+
+        if(fib)
+        {
+            // ST_FILE (-3) ST_LINKFILE (-4)
+            file = Examine(lock, fib) && fib->fib_DirEntryType < 0;
+            FreeDosObject(DOS_FIB, fib);
+        }
+    }
+
+    // The CBM installer 44.10's (askdir) gives back the dir of a file that
+    // exists ("SYS:S/Startup-Sequence" gives "SYS:S", "S:Startup-Sequence"
+    // "S:"), its (askfile) the file as it is (the test machine's probes,
+    // 2026-12-16).
+    if(file && Dir)
+    {
+        *(PathPart(my->Buf)) = '\0';
+    }
+
     // Release lock to file or directory.
     UnLock(lock);
 
@@ -1039,7 +1070,29 @@ static IPTR IGDirPart(Class *cls, Object *obj, IPTR Path, BOOL *Vol)
     // If no part of the path exists, it's kept as it is, like in the CBM
     // installer. Emptying it would turn a missing volume into the current
     // directory.
-    return *(my->Buf) ? (IPTR) my->Buf : Path;
+    if(!*(my->Buf))
+    {
+        return Path;
+    }
+
+    // The CBM installer's (askfile) gives back a dir with a '/' at the end
+    // and, if the path doesn't exist, the path's file part after it, in the
+    // nearest dir that exists: "SYS:Libs" gives "SYS:Libs/",
+    // "SYS:Libs/Charsets/" (missing) "SYS:Libs/", "SYS:Nosuch/file.txt"
+    // "SYS:file.txt", and "SYS:Libs/nosuch.library" stays as it is. Its
+    // (askdir) gives back the dir as it is (the test machine's probes with
+    // 44.10, 2026-12-16).
+    if(!Dir && !file)
+    {
+        size_t len = strlen(my->Buf);
+        const char *name = found ? "" : (const char *) FilePart((STRPTR) Path);
+        const char *sep = my->Buf[len - 1] == ':' ||
+                          my->Buf[len - 1] == '/' ? "" : "/";
+
+        snprintf(my->Buf + len, sizeof(my->Buf) - len, "%s%s", sep, name);
+    }
+
+    return (IPTR) my->Buf;
 }
 
 //------------------------------------------------------------------------------
@@ -1076,12 +1129,14 @@ MUIDSP IGAskFile(Class *cls, Object *obj, struct MUIP_IG_AskFile *msg)
     // 44.10 0x16bc2, 43.3 0x1a72).
     if(!msg->Disk)
     {
-        IPTR dir = IGDirPart(cls, obj, msg->Default, &vol);
+        IPTR dir = IGDirPart(cls, obj, msg->Default, msg->Dir ? TRUE : FALSE,
+                             &vol);
 
         if(!msg->NewPath)
         {
-            // Without (newpath), use the default if it exists, else its
-            // nearest existing parent.
+            // Without (newpath), give the default as the CBM installer's
+            // requester gives it back: its nearest existing dir, for
+            // (askfile) with a '/' and the name of a file that doesn't exist.
             msg->Default = dir;
         }
     }
