@@ -10,7 +10,7 @@ run()
     fi
 
     which valgrind > /dev/null 2>&1
-    if [ $? -eq 0 ] && [ -z "${LG_SMOKE}" ]; then
+    if [ $? -eq 0 ] && [ -z "${LG_SMOKE}" ] && [ -z "${LG_MASSIF}" ]; then
         l=`mktemp leak.tmp.XXXXXX`
         o=`valgrind --track-fds=yes --errors-for-leak-kinds=all --leak-check=full --show-leak-kinds=all --track-origins=yes --error-exitcode=1 $prg $instfile 2>$l`
         if [ $? -ne 0 ]; then
@@ -69,7 +69,7 @@ evl()
         fi
     fi
     which valgrind > /dev/null 2>&1
-    if [ $? -eq 0 ]  && [ -z "${LG_SMOKE}" ] && [ -z "${LG_QUICK}" ] && [ -z "${LG_FAIL}" ]; then
+    if [ $? -eq 0 ] && [ -n "${LG_MASSIF}" ]; then
         if [ -n "$pre" ]; then
             eval "$pre" 2>&1
         fi
@@ -135,7 +135,7 @@ fi
 echo "--------------------------------------------"
 
 which valgrind > /dev/null 2>&1
-if [ $? -eq 0 ]  && [ -z "${LG_SMOKE}" ] && [ -z "${LG_QUICK}" ] && [ -z "${LG_FAIL}" ]; then
+if [ $? -eq 0 ] && [ -n "${LG_MASSIF}" ]; then
     echo Peak stack in $(grep -h mem_stacks_B massif.out.* | sort -h -k 2 -t '=' | tail -1 | sed -e 's/mem_stacks_B=//') bytes
     echo Peak heap in $(grep -h mem_heap_B massif.out.* | sort -h -k 2 -t '=' | tail -1 | sed -e 's/mem_heap_B=//') bytes
     rm -f massif.out.*

@@ -13,7 +13,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest]
-        suite: [smoke, quick, test]
+        suite: [smoke, test]
 
     steps:
     - name: Checkout code

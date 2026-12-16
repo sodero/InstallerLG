@@ -134,9 +134,9 @@ test: $(EXE)
 smoke:
 	@LG_SMOKE=yes $(MAKE) test
 
-.PHONY: quick
-quick:
-	@LG_QUICK=yes $(MAKE) test
+.PHONY: massif
+massif:
+	@LG_MASSIF=yes $(MAKE) test
 
 .PHONY: fail
 fail:
