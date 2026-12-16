@@ -39,16 +39,22 @@ static entry_p h_call(entry_p entry)
 
 //------------------------------------------------------------------------------
 // Name:        swap
-// Description: Swap symbols to accelerate lookups. The type of 'src' is checked,
-//              so that only those entries that can be moved, are moved.
+// Description: Swap symbols to accelerate lookups: the symbol found goes first
+//              in the global symbol table, so that a variable used in a loop
+//              is found at once the next time.
 // Input:       entry_p *dst:  Pointer to where 'src' is going.
 //              entry_p *src:  Pointer to where 'dst' is going.
 // Return:      entry_p:       The entry referred to by 'src'.
 //------------------------------------------------------------------------------
 static entry_p swap(entry_p *dst, entry_p *src)
 {
-    // Only symbols at the root that don't belong to a CUSTOM can be moved.
-    if(dst != src && !(*src)->parent->parent && (*src)->parent->type != CUSTOM)
+    // Every symbol in the global table can be moved; their order there means
+    // nothing. Before, only the ones owned by the root were moved, and (set)
+    // makes itself the owner of its variable, so a variable set by the script
+    // was never moved and every lookup of it compared it with all the @
+    // variables first. The order of a procedure's arguments is that of the
+    // symbols of its CUSTOM, not of this table.
+    if(dst != src)
     {
         entry_p tmp = *dst;
         *dst = *src;
@@ -83,9 +89,7 @@ entry_p find_symbol(entry_p entry)
         // Entry might be a CUSTOM. Ignore everything but SYMBOLS.
         if((*tmp)->type == SYMBOL && !strcasecmp((*tmp)->name, entry->name))
         {
-            // If possible swap symbol order to speed up future lookups before
-            // returning. This is only done in the root and not inside CUSTOM,
-            // since those symbols determine the order of function arguments.
+            // Swap symbol order to speed up future lookups before returning.
             return swap(contxt->symbols, tmp);
         }
     }
