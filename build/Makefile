@@ -138,6 +138,10 @@ smoke:
 quick:
 	@LG_QUICK=yes $(MAKE) test
 
+.PHONY: massif
+massif:
+	@LG_MASSIF=yes $(MAKE) test
+
 .PHONY: fail
 fail:
 	@LG_FAIL=yes $(MAKE) test

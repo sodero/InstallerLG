@@ -10,7 +10,7 @@ run()
     fi
 
     which valgrind > /dev/null 2>&1
-    if [ $? -eq 0 ] && [ -z "${LG_SMOKE}" ]; then
+    if [ $? -eq 0 ] && [ -z "${LG_SMOKE}" ] && [ -z "${LG_MASSIF}" ]; then
         l=`mktemp leak.tmp.XXXXXX`
         o=`valgrind --track-fds=yes --errors-for-leak-kinds=all --leak-check=full --show-leak-kinds=all --track-origins=yes --error-exitcode=1 $prg $instfile 2>$l`
         if [ $? -ne 0 ]; then
@@ -92,7 +92,23 @@ tst=$2
 nfl=0
 nok=0
 
-for f in `ls -t $tst/test.*`;
+# LG_SHARD=i/n: run only the test files of shard i of n, to run the suites on n
+# machines at once. Each file, largest first, goes to the shard with the fewest
+# tests so far, so that the shards are about the same size.
+files=`ls -t $tst/test.*`
+if [ -n "${LG_SHARD}" ]; then
+    case "${LG_SHARD}" in
+        [1-9]*/[1-9]*) ;;
+        *) echo "LG_SHARD must be i/n, not '${LG_SHARD}'"; exit 1 ;;
+    esac
+    files=`for f in $files; do echo "$(grep -c . $f) $f"; done | LC_ALL=C sort -k1,1nr -k2,2 | \
+           awk -v s="${LG_SHARD}" 'BEGIN { split(s, a, "/"); i = a[1] + 0; n = a[2] + 0 }
+                                   { k = 1; for(j = 2; j <= n; j++) if(t[j] < t[k]) k = j;
+                                     t[k] += $1; if(k == i) print $2 }'`
+    echo "Shard ${LG_SHARD}:" $files
+fi
+
+for f in $files;
 do
     tno=0
     echo "-> $f"
