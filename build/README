@@ -10,11 +10,8 @@ on a Linux system (or some other system with a recent Bison).
 To execute the tests, a Linux system with Valgrind is recommended. It's possible
 to run the tests on other systems with a POSIX shell but then no leaks / illegal
 reads / writes or leaking file handles will be detected. By running 'make test',
-all tests will be executed, with Valgrind's memcheck and then its massif (peak
-stack and heap). 'make quick' does only the first, 'make massif' only the second,
-'make smoke' runs the tests without Valgrind. LG_SHARD=i/n runs only part i of n
-of the test files, e.g. 'LG_SHARD=2/4 make quick'; CI runs the four parts of
-quick and massif at once. All test suites should pass on Linux, MacOS, AmigaOS
+all tests will be executed. 'make massif' runs them with Valgrind's massif instead
+and reports the peak stack and heap. All test suites should pass on Linux, MacOS, AmigaOS
 and MorphOS. In order to run tests on AmigaOS or MorphOS LG_TEST must be defined
 when building. Testing on AROS is not supported yet.
 

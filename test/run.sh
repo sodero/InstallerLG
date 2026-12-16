@@ -69,7 +69,7 @@ evl()
         fi
     fi
     which valgrind > /dev/null 2>&1
-    if [ $? -eq 0 ]  && [ -z "${LG_SMOKE}" ] && [ -z "${LG_QUICK}" ] && [ -z "${LG_FAIL}" ]; then
+    if [ $? -eq 0 ] && [ -n "${LG_MASSIF}" ]; then
         if [ -n "$pre" ]; then
             eval "$pre" 2>&1
         fi
@@ -92,23 +92,7 @@ tst=$2
 nfl=0
 nok=0
 
-# LG_SHARD=i/n: run only the test files of shard i of n, to run the suites on n
-# machines at once. Each file, largest first, goes to the shard with the fewest
-# tests so far, so that the shards are about the same size.
-files=`ls -t $tst/test.*`
-if [ -n "${LG_SHARD}" ]; then
-    case "${LG_SHARD}" in
-        [1-9]*/[1-9]*) ;;
-        *) echo "LG_SHARD must be i/n, not '${LG_SHARD}'"; exit 1 ;;
-    esac
-    files=`for f in $files; do echo "$(grep -c . $f) $f"; done | LC_ALL=C sort -k1,1nr -k2,2 | \
-           awk -v s="${LG_SHARD}" 'BEGIN { split(s, a, "/"); i = a[1] + 0; n = a[2] + 0 }
-                                   { k = 1; for(j = 2; j <= n; j++) if(t[j] < t[k]) k = j;
-                                     t[k] += $1; if(k == i) print $2 }'`
-    echo "Shard ${LG_SHARD}:" $files
-fi
-
-for f in $files;
+for f in `ls -t $tst/test.*`;
 do
     tno=0
     echo "-> $f"
@@ -151,7 +135,7 @@ fi
 echo "--------------------------------------------"
 
 which valgrind > /dev/null 2>&1
-if [ $? -eq 0 ]  && [ -z "${LG_SMOKE}" ] && [ -z "${LG_QUICK}" ] && [ -z "${LG_FAIL}" ]; then
+if [ $? -eq 0 ] && [ -n "${LG_MASSIF}" ]; then
     echo Peak stack in $(grep -h mem_stacks_B massif.out.* | sort -h -k 2 -t '=' | tail -1 | sed -e 's/mem_stacks_B=//') bytes
     echo Peak heap in $(grep -h mem_heap_B massif.out.* | sort -h -k 2 -t '=' | tail -1 | sed -e 's/mem_heap_B=//') bytes
     rm -f massif.out.*

@@ -7,21 +7,13 @@ on:
 
 jobs:
   test:
-    name: ${{ matrix.suite }}${{ matrix.shard && format(' {0}', matrix.shard) || '' }} (${{ matrix.os }})
+    name: ${{ matrix.suite }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
 
-    # quick is the tests under Valgrind's memcheck, massif the peak stack and heap
-    # of each test, together what 'make test' does; each split in four shards that
-    # run at once, refer to LG_SHARD in test/run.sh.
     strategy:
       matrix:
         os: [ubuntu-latest]
-        suite: [quick, massif]
-        shard: ['1/4', '2/4', '3/4', '4/4']
-        include:
-          - os: ubuntu-latest
-            suite: smoke
-            shard: ''
+        suite: [smoke, test]
 
     steps:
     - name: Checkout code
@@ -31,10 +23,8 @@ jobs:
       run: touch build/*.c
 
     - name: Install Valgrind (Linux)
-      if: runner.os == 'Linux' && matrix.suite != 'smoke'
+      if: runner.os == 'Linux'
       run: sudo apt-get update && sudo apt-get install -y valgrind
 
     - name: Run ${{ matrix.suite }}
-      env:
-        LG_SHARD: ${{ matrix.shard }}
       run: make -C build ${{ matrix.suite }} || (cat build/*.tmp.* 2> /dev/null && false)
