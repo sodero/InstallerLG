@@ -3590,10 +3590,12 @@ int main(int argc, char **argv)
 #endif
 
     // Started from our own icon without a script. The user picks one from the
-    // menu, or quits, which is not an error.
-    if(init && !arg_get(ARG_SCRIPT) && !(init = gui_pick() == G_TRUE))
+    // menu, or quits, which is not an error. G_ERR is: ret stays -1.
+    if(init && !arg_get(ARG_SCRIPT))
     {
-        ret = 0;
+        inp_t pick = gui_pick();
+        init = pick == G_TRUE;
+        ret = pick == G_EXIT ? 0 : ret;
     }
 
     if(init)
