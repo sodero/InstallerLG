@@ -878,16 +878,16 @@ MUIDSP IGWrapString(const char *src, size_t len, bool chomp)
 //             copies would spend most of its time on it, so the layout is
 //             redone only when the text needs more room than it has: more
 //             lines, or a line wider than the text. A text with fewer lines
-//             gets empty lines below it, and looks as it would after a new
-//             layout, which gave the space below it to the space under it.
+//             is centred in the room it has, as it would be after a new
+//             layout, which gives the room it doesn't use to the space above
+//             and below it.
 // Input:         struct IGData *my:    Class data.
 //                const char *txt:      Wrapped text.
 // Return:        -
 //------------------------------------------------------------------------------
 static void IGSetText(struct IGData *my, const char *txt)
 {
-    static char buf[(1 << 12) + (1 << 6)];
-    size_t len = strlen(txt), lines = 1, pad = 0;
+    size_t len = strlen(txt), lines = 1;
     IPTR win = 0;
 
     // Count the lines; a newline at the end starts none.
@@ -896,19 +896,11 @@ static void IGSetText(struct IGData *my, const char *txt)
         lines += txt[i] == '\n' ? 1 : 0;
     }
 
-    // The newlines that make it as many lines, counted the same way: the
-    // first one ends the last line of the text unless a newline does.
-    if(lines < my->Lines)
-    {
-        pad = my->Lines - lines + (!len || txt[len - 1] != '\n' ? 1 : 0);
-    }
-
     // Escape sequences change the size of the text in ways not measured
     // here. The window must be there to measure in: an iconified one is
     // still open (MUIA_Window_Open) but has no Intuition window, and its
     // objects have no render info.
     bool fits = my->Lines && lines <= my->Lines && !strchr(txt, '\033') &&
-                len + pad < sizeof(buf) &&
                 get(Win, MUIA_Window_Window, &win) && win;
 
     if(fits)
@@ -931,11 +923,9 @@ static void IGSetText(struct IGData *my, const char *txt)
 
     if(fits)
     {
-        // Fill the lines of the text and leave the layout as it is.
-        memcpy(buf, txt, len);
-        memset(buf + len, '\n', pad);
-        buf[len + pad] = '\0';
-        set(my->Text, MUIA_Text_Contents, buf);
+        // Leave the layout as it is: the text object keeps the size it has,
+        // and MUI centres a shorter text in it, as after a new layout.
+        set(my->Text, MUIA_Text_Contents, txt);
         return;
     }
 
