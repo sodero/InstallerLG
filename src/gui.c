@@ -887,8 +887,8 @@ MUIDSP IGWrapString(const char *src, size_t len, bool chomp)
 static void IGSetText(struct IGData *my, const char *txt)
 {
     static char buf[(1 << 12) + (1 << 6)];
-    size_t len = strlen(txt), lines = 1;
-    IPTR open = FALSE;
+    size_t len = strlen(txt), lines = 1, pad = 0;
+    IPTR win = 0;
 
     // Count the lines; a newline at the end starts none.
     for(size_t i = 0; i + 1 < len; i++)
@@ -896,10 +896,20 @@ static void IGSetText(struct IGData *my, const char *txt)
         lines += txt[i] == '\n' ? 1 : 0;
     }
 
-    // Escape sequences change the size of the text in ways not measured here.
+    // The newlines that make it as many lines, counted the same way: the
+    // first one ends the last line of the text unless a newline does.
+    if(lines < my->Lines)
+    {
+        pad = my->Lines - lines + (!len || txt[len - 1] != '\n' ? 1 : 0);
+    }
+
+    // Escape sequences change the size of the text in ways not measured
+    // here. The window must be there to measure in: an iconified one is
+    // still open (MUIA_Window_Open) but has no Intuition window, and its
+    // objects have no render info.
     bool fits = my->Lines && lines <= my->Lines && !strchr(txt, '\033') &&
-                len + (my->Lines - lines) < sizeof(buf) &&
-                get(Win, MUIA_Window_Open, &open) && open;
+                len + pad < sizeof(buf) &&
+                get(Win, MUIA_Window_Window, &win) && win;
 
     if(fits)
     {
@@ -923,8 +933,8 @@ static void IGSetText(struct IGData *my, const char *txt)
     {
         // Fill the lines of the text and leave the layout as it is.
         memcpy(buf, txt, len);
-        memset(buf + len, '\n', my->Lines - lines);
-        buf[len + my->Lines - lines] = '\0';
+        memset(buf + len, '\n', pad);
+        buf[len + pad] = '\0';
         set(my->Text, MUIA_Text_Contents, buf);
         return;
     }
