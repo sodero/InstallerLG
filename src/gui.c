@@ -852,7 +852,7 @@ MUIDSP IGAbout(Class *cls, Object *obj)
     size_t len = strlen(date);
 
     snprintf(buf, sizeof(buf), "\33c\33b%s\33n\n%s %s\n\n"
-             "Copyright \xa9 2018-%.4s Ola S\xf6" "der\n"
+             "Copyright \xa9 2018-%.4s The InstallerLG contributors\n"
              "AROS Public License 1.1", VERSION_STRING + 7, tr(S_RELS),
              VER(_VER_), len > 5 ? date + len - 5 : "2026");
 
