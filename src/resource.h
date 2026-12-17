@@ -91,7 +91,7 @@ typedef enum
     S_MABT, /* "About..." */
     S_MAMU, /* "About MUI..." */
     S_MQUT, /* "Quit" */
-    S_ABOU, /* "About" */
+    S_ABOU, /* "About InstallerLG" */
     S_RELS, /* "Release" */
     S_MSET, /* "Settings" */
     S_MMUI, /* "MUI..." */

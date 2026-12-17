@@ -219,7 +219,7 @@ MSG_MENUQUIT (//)
 Quit
 ;
 MSG_ABOUT (//)
-About
+About InstallerLG
 ;
 MSG_RELEASE (//)
 Release

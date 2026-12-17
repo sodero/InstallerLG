@@ -70,7 +70,7 @@ const char *tr(res_t res)
         /*..*/ "Please indicate how the installation should proceed (based upon your knowledge "
         /*..*/ "of the Amiga computer).",
         /*70*/ "Project", /*71*/ "About...", /*72*/ "About MUI...", /*73*/ "Quit",
-        /*74*/ "About", /*75*/ "Release", /*76*/ "Settings", /*77*/ "MUI...",
+        /*74*/ "About InstallerLG", /*75*/ "Release", /*76*/ "Settings", /*77*/ "MUI...",
         /*S_GONE*/ "OUT OF RANGE"
     };
 
