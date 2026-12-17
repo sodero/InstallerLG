@@ -878,15 +878,16 @@ MUIDSP IGWrapString(const char *src, size_t len, bool chomp)
 //             copies would spend most of its time on it, so the layout is
 //             redone only when the text needs more room than it has: more
 //             lines, or a line wider than the text. A text with fewer lines
-//             is centred in the room it has, as it would be after a new
-//             layout, which gives the room it doesn't use to the space above
-//             and below it.
+//             gets empty lines above it, to be centred in the room it has as
+//             it would be after a new layout, which gives the room it doesn't
+//             use to the space above and below it.
 // Input:         struct IGData *my:    Class data.
 //                const char *txt:      Wrapped text.
 // Return:        -
 //------------------------------------------------------------------------------
 static void IGSetText(struct IGData *my, const char *txt)
 {
+    static char buf[(1 << 12) + (1 << 6)];
     size_t len = strlen(txt), lines = 1;
     IPTR win = 0;
 
@@ -901,6 +902,7 @@ static void IGSetText(struct IGData *my, const char *txt)
     // still open (MUIA_Window_Open) but has no Intuition window, and its
     // objects have no render info.
     bool fits = my->Lines && lines <= my->Lines && !strchr(txt, '\033') &&
+                len + (my->Lines - lines) / 2 < sizeof(buf) &&
                 get(Win, MUIA_Window_Window, &win) && win;
 
     if(fits)
@@ -923,9 +925,14 @@ static void IGSetText(struct IGData *my, const char *txt)
 
     if(fits)
     {
-        // Leave the layout as it is: the text object keeps the size it has,
-        // and MUI centres a shorter text in it, as after a new layout.
-        set(my->Text, MUIA_Text_Contents, txt);
+        // Leave the layout as it is. The text object keeps the size it has,
+        // and MUI draws a shorter text at the top of it (MUI 3.8 on the
+        // rig), so move it down by half the lines it doesn't use: centred as
+        // after a new layout, half a line higher if their number is odd.
+        size_t pad = (my->Lines - lines) / 2;
+        memset(buf, '\n', pad);
+        memcpy(buf + pad, txt, len + 1);
+        set(my->Text, MUIA_Text_Contents, buf);
         return;
     }
 
