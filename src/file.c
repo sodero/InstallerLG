@@ -1481,6 +1481,69 @@ static bool h_copy_comment(entry_p contxt, const char *src, const char *dst)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_copy_meta
+// Description: Give a copy the protection bits, comment and date of its source,
+//              like the CBM installer does after closing each file it copies
+//              (0x5464, 0x566c; 44.10 0xd02) and each drawer inside a drawer it
+//              copies, when its contents are done (0x585c): the protection
+//              bits with the archive bit cleared, the comment only if there is
+//              one, and the date. One Examine() of the source for all three.
+// Input:       entry_p contxt:    The execution context.
+//              const char *src:   The source file / directory.
+//              const char *dst:   The copy.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_copy_meta(entry_p contxt, const char *src, const char *dst)
+{
+    #if defined(AMIGA)
+    struct FileInfoBlock *fib = (struct FileInfoBlock *)
+           AllocDosObject(DOS_FIB, NULL);
+
+    if(!fib)
+    {
+        return;
+    }
+
+    BPTR lock = *src ? (BPTR) Lock(src, ACCESS_READ) : (BPTR) 0;
+
+    if(lock && Examine(lock, fib))
+    {
+        UnLock(lock);
+        lock = (BPTR) 0;
+
+        (void) h_protect_set(contxt, dst, fib->fib_Protection & ~FIBF_ARCHIVE);
+
+        #ifndef LG_TEST
+        if(*fib->fib_Comment)
+        {
+            (void) SetComment(dst, fib->fib_Comment);
+        }
+
+        (void) SetFileDate(dst, &fib->fib_Date);
+        #endif
+    }
+    #ifndef LG_TEST
+    else if(get_num(contxt, "@strict"))
+    {
+        // As h_protect_get() does.
+        ERR(ERR_GET_PERM, src);
+    }
+    #endif
+
+    UnLock(lock);
+    FreeDosObject(DOS_FIB, fib);
+    #else
+    int32_t prm = 0;
+
+    // File comments and dates aren't copied on non Amigas.
+    if(h_protect_get(contxt, src, &prm))
+    {
+        (void) h_protect_set(contxt, dst, prm & ~FIBF_ARCHIVE);
+    }
+    #endif
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_copyfile_reset
 // Description: Reset icon position. Like the CBM installer (0x548c), the icon
 //              is that of the name up to the first ".info" in the last part of
@@ -1779,15 +1842,10 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
         free(icon);
     }
 
-    // Preserve file permissions and comment. Like the CBM installer, clear
-    // the archive bit: the copy is a new file that hasn't been archived.
-    int32_t prm = 0;
-
-    if(h_exists(src) != LG_NONE && h_protect_get(contxt, src, &prm))
-    {
-        (void) h_copy_comment(contxt, src, dst);
-        (void) h_protect_set(contxt, dst, prm & ~FIBF_ARCHIVE);
-    }
+    // Preserve file permissions, comment and date. Like the CBM installer,
+    // clear the archive bit: the copy is a new file that hasn't been
+    // archived.
+    h_copy_meta(contxt, src, dst);
 
     // Reset error codes if necessary.
     if(DID_ERR)
@@ -2121,24 +2179,25 @@ static bool h_makedir_dest(entry_p contxt, const char *dst)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_preserve_dir_metainfo
-// Description: Attempt to preserve permissions and comments for a dir tree.
+// Name:        h_preserve_metainfo
+// Description: Attempt to preserve permissions, comments and dates for a dir
+//              tree.
 // Input:       entry_p contxt:     The execution context.
 //              pnode_p head:       Head of directory tree list.
 // Return:      -
 //------------------------------------------------------------------------------
 static void h_preserve_metainfo(entry_p contxt, pnode_p head)
 {
-    for(pnode_p cur = head; cur; cur = cur->next)
+    // Not the head, the destination itself: like the CBM installer (0x56fa),
+    // which sets those of each drawer inside the source, the destination keeps
+    // its own. For a file the head is the drawer the file is in, whose bits
+    // and comment went to the destination, such as LIBS:, on every copy.
+    for(pnode_p cur = head ? head->next : NULL; cur; cur = cur->next)
     {
-        int32_t prm = 0;
-
         // Only directories. File meta info is preserved by h_copyfile().
-        // Like the CBM installer, clear the archive bit.
-        if(cur->type == LG_DIR && h_protect_get(contxt, cur->name, &prm))
+        if(cur->type == LG_DIR)
         {
-            (void) h_copy_comment(contxt, cur->name, cur->copy);
-            (void) h_protect_set(contxt, cur->copy, prm & ~FIBF_ARCHIVE);
+            h_copy_meta(contxt, cur->name, cur->copy);
         }
     }
 }
@@ -2321,17 +2380,20 @@ entry_p n_copyfiles(entry_p contxt)
     bool dex = h_exists(dst) == LG_DIR,
          gone = !dex && h_vol_gone(dst);
 
-    if(dex)
-    {
-        // Path might be empty.
-        size_t dln = strlen(dst);
+    #if !defined(AMIGA)
+    // Allow overwriting (ignore volumes), keeping the other bits. Not on an
+    // Amiga: the CBM installer leaves the protection bits of the destination
+    // as they are (0x596e; 44.10 0x13c0), and SetProtection() there cleared
+    // its archive bit and the rest on every call.
+    struct stat dst_st;
+    size_t dln = strlen(dst);
 
-        // Allow overwriting (ignore volumes).
-        if(dln && dst[dln - 1] != ':')
-        {
-            (void) chmod(dst, POSIX_RWX_MASK);
-        }
+    if(dex && dln && dst[dln - 1] != ':' && !stat(dst, &dst_st))
+    {
+        (void) chmod(dst, (dst_st.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO)) |
+                          POSIX_RWX_MASK);
     }
+    #endif
 
     // The real path of the destination, see h_dest_real.
     char *rdst = h_dest_real(contxt, dst);
