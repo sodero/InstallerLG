@@ -1960,6 +1960,33 @@ static bool h_makedir_create_icon(entry_p contxt, const char *dst)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_mkdir
+// Description: Make one directory. On an Amiga with CreateDir() alone, as the
+//              CBM installer does: the C library's mkdir() set the group and
+//              other bits from its mode on top of it, so (protect) of a drawer
+//              made by InstallerLG gave 65280 (0xff00) where 44.10 gives 0
+//              (the test machine, 2026-12-17).
+// Input:       const char *dir:    Directory to be created.
+// Return:      bool:               On success 'true', else 'false'.
+//------------------------------------------------------------------------------
+static bool h_mkdir(const char *dir)
+{
+    #if defined(AMIGA)
+    BPTR lock = (BPTR) CreateDir(dir);
+
+    if(!lock)
+    {
+        return false;
+    }
+
+    UnLock(lock);
+    return true;
+    #else
+    return !DBG_ZERO(mkdir(dir, 0777));
+    #endif
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_makedir_path
 // Description: Create directory and all its parent directories.
 // Input:       const char *dst:    Directory to be created.
@@ -1993,7 +2020,7 @@ static bool h_makedir_path(const char *dst)
             buf[ndx] = '\0';
 
             // Create directory if it doesn't exist.
-            if(h_exists(buf) == LG_NONE && mkdir(buf, 0777))
+            if(h_exists(buf) == LG_NONE && !h_mkdir(buf))
             {
                 buf_put(B_KEY);
                 return false;
@@ -2008,7 +2035,7 @@ static bool h_makedir_path(const char *dst)
     buf_put(B_KEY);
 
     // The path as a whole exists or the final directory needs to be created.
-    return h_exists(dst) == LG_DIR || !DBG_ZERO(mkdir(dst, 0777));
+    return h_exists(dst) == LG_DIR || h_mkdir(dst);
 }
 
 //------------------------------------------------------------------------------

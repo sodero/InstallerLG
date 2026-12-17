@@ -49,3 +49,4 @@
 (makedir "_md_/a/b" (infos)) ; "rm -Rf _md_ _md_.info","1","test -f _md_.info && test -f _md_/a.info && test -f _md_/a/b.info && rm -Rf _md_ _md_.info"
 (makedir "_md_/a/" (infos)) ; "rm -Rf _md_ _md_.info && mkdir _md_ && touch _md_.info","1","test ! -s _md_.info && test -f _md_/a.info && test ! -f _md_/a/.info && rm -Rf _md_ _md_.info"
 (makedir "_md_/a") ; "rm -Rf _md_ _md_.info","1","test ! -f _md_.info && test ! -f _md_/a.info && rm -Rf _md_ _md_.info"
+(if (not (database "os" "Unknown OS")) ((makedir "_mdp_/a") (+ (protect "_mdp_") (protect "_mdp_/a"))) (+ 0)) ; "rm -Rf _mdp_","0","rm -Rf _mdp_"
