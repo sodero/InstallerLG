@@ -205,3 +205,27 @@ There is no currently installed version
 ;
 MSG_TTWELC (//)
 Welcome to the %s utility. Please indicate how the the installation should proceed (based upon your knowledge of the Amiga computer).
+;
+MSG_MENUPROJECT (//)
+Project
+;
+MSG_MENUABOUT (//)
+About...
+;
+MSG_MENUABOUTMUI (//)
+About MUI...
+;
+MSG_MENUQUIT (//)
+Quit
+;
+MSG_ABOUT (//)
+About InstallerLG
+;
+MSG_RELEASE (//)
+Release
+;
+MSG_MENUSETTINGS (//)
+Settings
+;
+MSG_MENUMUI (//)
+MUI...

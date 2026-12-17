@@ -87,6 +87,14 @@ typedef enum
     S_DDRW, /* "Destination drawer" */
     S_NINS, /* "There is no currently installed version" */
     S_WELC, /* "Please indicate how..." */
+    S_MPRJ, /* "Project" */
+    S_MABT, /* "About..." */
+    S_MAMU, /* "About MUI..." */
+    S_MQUT, /* "Quit" */
+    S_ABOU, /* "About InstallerLG" */
+    S_RELS, /* "Release" */
+    S_MSET, /* "Settings" */
+    S_MMUI, /* "MUI..." */
 
     // Out of range.
     S_GONE,
