@@ -301,3 +301,11 @@ MSG_ABOUT
 MSG_RELEASE
 Release
 ; Release
+;
+MSG_MENUSETTINGS
+Einstellungen
+; Settings
+;
+MSG_MENUMUI
+MUI...
+; MUI...

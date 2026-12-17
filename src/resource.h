@@ -93,6 +93,8 @@ typedef enum
     S_MQUT, /* "Quit" */
     S_ABOU, /* "About" */
     S_RELS, /* "Release" */
+    S_MSET, /* "Settings" */
+    S_MMUI, /* "MUI..." */
 
     // Out of range.
     S_GONE,

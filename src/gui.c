@@ -157,8 +157,8 @@ CLASS_DEF(IG)
         *Number, *Empty, *Text, *List, *Log, *Top, *Ask, *Yes, *No, *AbortYes,
         *Abort, *AbortOnly, *AbortRun, *YesNo;
 
-    // Menu items: Project/About..., About MUI..., Quit.
-    Object *MenuAbout, *MenuAboutMUI, *MenuQuit;
+    // Menu items: Project/About..., About MUI..., Quit, Settings/MUI....
+    Object *MenuAbout, *MenuAboutMUI, *MenuQuit, *MenuMUI;
 
     // String buffer.
     char Buf[1 << 10];
@@ -817,6 +817,13 @@ MUIDSP IGInit(Class *cls, Object *obj)
         my->MenuQuit, MUIM_Notify, MUIA_Menuitem_Trigger,
         MUIV_EveryTime, _app(obj), 2, MUIM_Application_ReturnID,
         MUIV_Application_ReturnID_Quit
+    );
+
+    // Settings/MUI... opens MUI's settings window for this application.
+    DoMethod
+    (
+        my->MenuMUI, MUIM_Notify, MUIA_Menuitem_Trigger,
+        MUIV_EveryTime, _app(obj), 2, MUIM_Application_OpenConfigWindow, 0
     );
 
     // All done.
@@ -2924,9 +2931,11 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         }
     }
 
-    // Menu: Project/About..., About MUI..., Quit. The items get their
-    // notifications in IGInit, when the window has an application.
-    Object *ma = NULL, *mm = NULL, *mq = NULL, *mn = (Object *) MUI_NewObject(
+    // Menu: Project/About..., About MUI..., Quit and Settings/MUI..., as in
+    // other MUI applications. The items get their notifications in IGInit,
+    // when the window has an application.
+    Object *ma = NULL, *mm = NULL, *mq = NULL, *ms = NULL,
+        *mn = (Object *) MUI_NewObject(
         MUIC_Menustrip,
         MUIA_Family_Child, MUI_NewObject(
             MUIC_Menu,
@@ -2948,6 +2957,14 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                 MUIC_Menuitem,
                 MUIA_Menuitem_Title, tr(S_MQUT),
                 MUIA_Menuitem_Shortcut, "Q",
+                TAG_END),
+            TAG_END),
+        MUIA_Family_Child, MUI_NewObject(
+            MUIC_Menu,
+            MUIA_Menu_Title, tr(S_MSET),
+            MUIA_Family_Child, ms = MUI_NewObject(
+                MUIC_Menuitem,
+                MUIA_Menuitem_Title, tr(S_MMUI),
                 TAG_END),
             TAG_END),
         TAG_END);
@@ -3261,9 +3278,10 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         // Save widgets.
         if(el && ul && fp && pr && st && nm && bp && em && tx &&
            ls && lg && tp && af && ys && no && ab && ao && ar && yn &&
-           mn && ma && mm && mq)
+           mn && ma && mm && mq && ms)
         {
             my->MenuAbout = ma;
+            my->MenuMUI = ms;
             my->MenuAboutMUI = mm;
             my->MenuQuit = mq;
             my->ExpertLevel = el;
