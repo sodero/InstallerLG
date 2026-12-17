@@ -618,6 +618,15 @@ entry_p push(entry_p dst, entry_p src)
                     del(dst->symbols[i]);
                 }
 
+                // In the global table, whose order means nothing (see
+                // swap() in eval.c), move it to the front, as lookups do.
+                if(i && dst->type == CONTXT && global(dst) == dst)
+                {
+                    memmove(dst->symbols + 1, dst->symbols,
+                            i * sizeof(entry_p));
+                    i = 0;
+                }
+
                 dst->symbols[i] = src;
                 return dst;
             }

@@ -39,11 +39,14 @@ static entry_p h_call(entry_p entry)
 
 //------------------------------------------------------------------------------
 // Name:        swap
-// Description: Swap symbols to accelerate lookups: the symbol found goes first
-//              in the global symbol table, so that a variable used in a loop
-//              is found at once the next time.
-// Input:       entry_p *dst:  Pointer to where 'src' is going.
-//              entry_p *src:  Pointer to where 'dst' is going.
+// Description: Move symbols to the front to accelerate lookups: the symbol
+//              found goes first in the global symbol table and the ones before
+//              it move down one, so that the variables a loop uses stay near
+//              the front. Swapping the two sent the symbol at the front back
+//              to where the found one was, among the @ variables: a loop of
+//              four variables walked about 45 symbols per lookup.
+// Input:       entry_p *dst:  The front of the table, where 'src' is going.
+//              entry_p *src:  The symbol found, at or after 'dst'.
 // Return:      entry_p:       The entry referred to by 'src'.
 //------------------------------------------------------------------------------
 static entry_p swap(entry_p *dst, entry_p *src)
@@ -56,12 +59,12 @@ static entry_p swap(entry_p *dst, entry_p *src)
     // symbols of its CUSTOM, not of this table.
     if(dst != src)
     {
-        entry_p tmp = *dst;
-        *dst = *src;
-        *src = tmp;
-
-        // New position of *src is *dst.
-        return *dst;
+        // Move to front: the ones before it move down one, so that the
+        // variables a loop uses stay together at the front.
+        entry_p tmp = *src;
+        memmove(dst + 1, dst, (size_t) (src - dst) * sizeof(entry_p));
+        *dst = tmp;
+        return tmp;
     }
 
     // No swap.
