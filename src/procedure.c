@@ -129,8 +129,13 @@ entry_p n_gosub(entry_p contxt)
             break;
         }
 
+        // The procedure itself. Resolving the arguments and making them
+        // global variables below reorders the global table, and push() may
+        // move it: 'cus' doesn't point to the procedure after that.
+        entry_p fn = *cus;
+
         // Copy parameter values to procedure context.
-        entry_p *arg = (*cus)->symbols, *ina = contxt->children;
+        entry_p *arg = fn->symbols, *ina = contxt->children;
 
         if(arg && ina)
         {
@@ -163,7 +168,7 @@ entry_p n_gosub(entry_p contxt)
 
                 // Turn function arguments into global variables.
                 push(global(contxt), *arg);
-                (*arg)->parent = *cus;
+                (*arg)->parent = fn;
 
                 // Continue until we have no more arguments or until the
                 // procedure doesn't take any more arguments.
@@ -178,7 +183,7 @@ entry_p n_gosub(entry_p contxt)
         if(dep++ < LG_MAXDEP)
         {
             // Invoke user defined procedure.
-            entry_p ret = invoke(*cus);
+            entry_p ret = invoke(fn);
             dep--;
             return ret;
         }
