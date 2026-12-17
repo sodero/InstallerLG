@@ -311,3 +311,15 @@ Informazioni
 MSG_RELEASE
 Versione
 ; Release
+;
+MSG_MENUOPEN
+Apri...
+; Open...
+;
+MSG_PICKSCRIPT
+Scegli Apri... dal menu Progetto per selezionare uno script di installazione.
+; Choose Open... in the Project menu to select an installer script.
+;
+MSG_OPENSCRIPT
+Apri script di installazione
+; Open installer script

@@ -36,6 +36,7 @@ enum
 };
 
 bool arg_init(int argc, char **argv);
+bool arg_script(const char *drawer, const char *file);
 char *arg_get(int ndx);
 int arg_argc(int argc);
 void arg_done(void);

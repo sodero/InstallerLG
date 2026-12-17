@@ -93,6 +93,9 @@ typedef enum
     S_MQUT, /* "Quit" */
     S_ABOU, /* "About" */
     S_RELS, /* "Release" */
+    S_MOPN, /* "Open..." */
+    S_PICK, /* "Choose Open... in the Project menu..." */
+    S_OPNS, /* "Open installer script" */
 
     // Out of range.
     S_GONE,

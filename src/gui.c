@@ -157,8 +157,11 @@ CLASS_DEF(IG)
         *Number, *Empty, *Text, *List, *Log, *Top, *Ask, *Yes, *No, *AbortYes,
         *Abort, *AbortOnly, *AbortRun, *YesNo;
 
-    // Menu items: Project/About..., About MUI..., Quit.
-    Object *MenuAbout, *MenuAboutMUI, *MenuQuit;
+    // Menu items: Project/Open..., About..., About MUI..., Quit.
+    Object *MenuOpen, *MenuAbout, *MenuAboutMUI, *MenuQuit;
+
+    // IGInit done.
+    BOOL Init;
 
     // String buffer.
     char Buf[1 << 10];
@@ -207,6 +210,7 @@ CLASS_DEF(IG)
 #define MUIM_IG_GetScreenProp       (TAGBASE_LG + 129)
 #define MUIM_IG_GetWindowProp       (TAGBASE_LG + 130)
 #define MUIM_IG_About               (TAGBASE_LG + 131)
+#define MUIM_IG_Pick                (TAGBASE_LG + 132)
 
 //------------------------------------------------------------------------------
 // IG - Attributes
@@ -542,6 +546,7 @@ struct MUIP_IG_GetWindowProp
 #define MUIV_IG_AbortRun         (TAGBASE_LG + 209)
 #define MUIV_IG_Ok               (TAGBASE_LG + 210)
 #define MUIV_IG_LastButton       (TAGBASE_LG + 211)
+#define MUIV_IG_Open             (TAGBASE_LG + 212)
 
 // Pages
 #define P_WELCOME                0
@@ -600,14 +605,14 @@ static IPTR IGTrans(IPTR signal)
 //          IPTR range:  Number of values to check for
 // Return:  Notification val. / zero on return id quit
 //------------------------------------------------------------------------------
+static BOOL asleep;
+
 static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
 {
     IPTR sig = 0, ret = 0, n;
 
     // Is the window asleep since the last answer? MUIA_Window_Sleep nests, so
-    // it's set and cleared once each.
-    static BOOL asleep;
-
+    // it's set and cleared once each. A new window is awake, refer to IGInit.
     if(asleep)
     {
         // The page that was answered stays up until the next one is shown,
@@ -746,19 +751,25 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
 //------------------------------------------------------------------------------
 MUIDSP IGInit(Class *cls, Object *obj)
 {
-    static IPTR i = MUIV_IG_FirstButton;
+    struct IGData *my = INST_DATA(cls, obj);
 
-    // Have we already done this?
-    if(i == MUIV_IG_LastButton)
+    // Have we already done this? Once per window: there are two windows, one
+    // after the other, when the script is picked from the menu (gui_pick).
+    if(my->Init)
     {
         // Unknown error.
         GERR(tr(S_UNER));
         return FALSE;
     }
 
-    struct IGData *my = INST_DATA(cls, obj);
+    my->Init = TRUE;
+
+    // A new window is awake, refer to IGWait.
+    asleep = FALSE;
 
     // Set notifications on all buttons.
+    IPTR i = MUIV_IG_FirstButton;
+
     while(i <= MUIV_IG_LastButton)
     {
         // Find current button.
@@ -795,6 +806,15 @@ MUIDSP IGInit(Class *cls, Object *obj)
         obj, MUIM_Notify, MUIA_Window_CloseRequest,
         TRUE, _app(obj), 2, MUIM_Application_ReturnID,
         MUIV_Application_ReturnID_Quit
+    );
+
+    // Project/Open... picks the script, refer to IGPick. It is enabled only
+    // there, when we're started without one.
+    DoMethod
+    (
+        my->MenuOpen, MUIM_Notify, MUIA_Menuitem_Trigger,
+        MUIV_EveryTime, _app(obj), 2, MUIM_Application_ReturnID,
+        MUIV_IG_Open
     );
 
     // Project/About... shows our version.
@@ -849,6 +869,68 @@ MUIDSP IGAbout(Class *cls, Object *obj)
                  (STRPTR) "%s", arg);
 
     return TRUE;
+}
+
+//------------------------------------------------------------------------------
+// IGPick - Started without a script: wait for Project/Open... and let the
+//          user pick one in a file requester, refer to gui_pick().
+// Input:   -
+// Return:  G_TRUE when a script was picked and set, refer to arg_script(),
+//          G_EXIT when the user quit, G_ERR on error.
+//------------------------------------------------------------------------------
+MUIDSP IGPick(Class *cls, Object *obj)
+{
+    struct IGData *my = INST_DATA(cls, obj);
+
+    // Say what to do, without buttons.
+    if(!DoMethod(obj, MUIM_IG_PageSet, tr(S_PICK), NULL, P_MESSAGE, B_NONE))
+    {
+        // Unknown error.
+        GERR(tr(S_UNER));
+        return G_ERR;
+    }
+
+    APTR req = MUI_AllocAslRequest(ASL_FileRequest, NULL);
+
+    if(!req)
+    {
+        // Unknown error.
+        GERR(tr(S_UNER));
+        return G_ERR;
+    }
+
+    IPTR rc = G_EXIT;
+    set(my->MenuOpen, MUIA_Menuitem_Enabled, TRUE);
+
+    // Until a script is picked, or the user quits (Project/Quit or the close
+    // gadget). The window sleeps while the requester is open, refer to IGWait.
+    while(IGWait(obj, MUIV_IG_Open, 1) == MUIV_IG_Open)
+    {
+        struct Window *win = NULL;
+        get(obj, MUIA_Window_Window, &win);
+
+        struct TagItem tags[] =
+        {
+            { ASLFR_TitleText, (IPTR) tr(S_OPNS) },
+            { ASLFR_Window, (IPTR) win },
+            { TAG_END, 0 }
+        };
+
+        struct FileRequester *fr = (struct FileRequester *) req;
+
+        if(MUI_AslRequest(req, tags) && fr->fr_File && *fr->fr_File &&
+           arg_script((const char *) fr->fr_Drawer,
+                      (const char *) fr->fr_File))
+        {
+            rc = G_TRUE;
+            break;
+        }
+    }
+
+    set(my->MenuOpen, MUIA_Menuitem_Enabled, FALSE);
+    MUI_FreeAslRequest(req);
+
+    return rc;
 }
 
 //------------------------------------------------------------------------------
@@ -2924,13 +3006,25 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         }
     }
 
-    // Menu: Project/About..., About MUI..., Quit. The items get their
-    // notifications in IGInit, when the window has an application.
-    Object *ma = NULL, *mm = NULL, *mq = NULL, *mn = (Object *) MUI_NewObject(
+    // Menu: Project/Open..., About..., About MUI..., Quit. The items get their
+    // notifications in IGInit, when the window has an application. Open... is
+    // enabled only when we're started without a script, refer to IGPick.
+    Object *mo = NULL, *ma = NULL, *mm = NULL, *mq = NULL,
+        *mn = (Object *) MUI_NewObject(
         MUIC_Menustrip,
         MUIA_Family_Child, MUI_NewObject(
             MUIC_Menu,
             MUIA_Menu_Title, tr(S_MPRJ),
+            MUIA_Family_Child, mo = MUI_NewObject(
+                MUIC_Menuitem,
+                MUIA_Menuitem_Title, tr(S_MOPN),
+                MUIA_Menuitem_Shortcut, "O",
+                MUIA_Menuitem_Enabled, FALSE,
+                TAG_END),
+            MUIA_Family_Child, MUI_NewObject(
+                MUIC_Menuitem,
+                MUIA_Menuitem_Title, NM_BARLABEL,
+                TAG_END),
             MUIA_Family_Child, ma = MUI_NewObject(
                 MUIC_Menuitem,
                 MUIA_Menuitem_Title, tr(S_MABT),
@@ -3261,8 +3355,9 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         // Save widgets.
         if(el && ul && fp && pr && st && nm && bp && em && tx &&
            ls && lg && tp && af && ys && no && ab && ao && ar && yn &&
-           mn && ma && mm && mq)
+           mn && mo && ma && mm && mq)
         {
+            my->MenuOpen = mo;
             my->MenuAbout = ma;
             my->MenuAboutMUI = mm;
             my->MenuQuit = mq;
@@ -3375,6 +3470,9 @@ DISPATCH(IG)
 
         case MUIM_IG_About:
             return IGAbout(cls, obj);
+
+        case MUIM_IG_Pick:
+            return IGPick(cls, obj);
 
         case MUIM_IG_GetCustomScreen:
             return IGGetCustomScreen(cls, obj);
@@ -3613,11 +3711,16 @@ void gui_exit(void)
             // It's no longer needed.
             CloseScreen(scr);
         }
+
+        // Freed. gui_init() may run again, refer to gui_pick().
+        IGClass = NULL;
+        Win = NULL;
     }
 # ifdef __amigaos4__
     if(IMUIMaster)
     {
         DropInterface((struct Interface *) IMUIMaster);
+        IMUIMaster = NULL;
     }
 # endif /* __amigaos4__ */
 
@@ -3625,9 +3728,43 @@ void gui_exit(void)
     if(MUIMasterBase)
     {
         CloseLibrary((struct Library *) MUIMasterBase);
+        MUIMasterBase = NULL;
     }
 # endif /* __amigaos3__ || __amigaos4__ */
 
+#endif /* defined(AMIGA) && !defined(LG_TEST) */
+}
+
+//------------------------------------------------------------------------------
+// Name:        gui_pick
+// Description: Started without a script: show the window and let the user
+//              pick one with Project/Open.... The window is closed again before
+//              the script is parsed. run() opens it anew, as for a script
+//              given as SCRIPT, on a custom screen if the script asks for one.
+// Input:       -
+// Return:      inp_t: G_TRUE when a script was picked and set, refer to
+//              arg_script(), G_EXIT when the user quit, G_ERR on error.
+//------------------------------------------------------------------------------
+inp_t gui_pick(void)
+{
+#if defined(AMIGA) && !defined(LG_TEST)
+    // Our strings are needed before run() opens the catalog.
+    locale_init();
+
+    inp_t rc = gui_init(false);
+
+    // As in run(): gui_exit() only after gui_init() succeeded.
+    if(rc == G_TRUE)
+    {
+        rc = (inp_t) DoMethod(Win, MUIM_IG_Pick);
+        gui_exit();
+    }
+
+    locale_exit();
+    return rc;
+#else
+    // Never without a script on other systems, refer to arg_wb().
+    return G_ERR;
 #endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 

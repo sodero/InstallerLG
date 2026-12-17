@@ -46,16 +46,14 @@ static bool arg_switch(size_t arg)
 }
 
 //------------------------------------------------------------------------------
-// Name:        arg_post
-// Description: Postprocess arguments from WB and CLI.
+// Name:        arg_path
+// Description: Set the script path, absolute if possible, and the home
+//              directory, its drawer, unless we already have one.
 // Input:       -
-// Return:      'true' on success, 'false' otherwise.
+// Return:      -
 //------------------------------------------------------------------------------
-static bool arg_post(void)
+static void arg_path(void)
 {
-    // We might not have a script but we must continue with the rest of the
-    // strings in case those are tooltypes. Otherwise we'll free memory in
-    // arg_done() that is already freed by FreeDiskObject in arg_wb().
     if(args[ARG_SCRIPT])
     {
 #if defined(AMIGA)
@@ -112,6 +110,20 @@ static bool arg_post(void)
             (void) buf_put(B_KEY);
         }
     }
+}
+
+//------------------------------------------------------------------------------
+// Name:        arg_post
+// Description: Postprocess arguments from WB and CLI.
+// Input:       -
+// Return:      'true' on success, 'false' otherwise.
+//------------------------------------------------------------------------------
+static bool arg_post(void)
+{
+    // We might not have a script but we must continue with the rest of the
+    // strings in case those are tooltypes. Otherwise we'll free memory in
+    // arg_done() that is already freed by FreeDiskObject in arg_wb().
+    arg_path();
 
     // Copy string arguments. Note that we skip switches, these are interpreted
     // as booleans.
@@ -275,6 +287,13 @@ static bool arg_wb(char **argv)
     // Postprocess WB info and go back. We'll crash if we don't.
     bool ret = arg_post();
 
+    // Started from our own icon without a SCRIPT tooltype. The user picks the
+    // script from the menu, refer to gui_pick() and arg_script().
+    if(!ret && wb->sm_NumArgs == 1 && !args[ARG_SCRIPT])
+    {
+        ret = true;
+    }
+
 #if defined(AMIGA)
     if(!ret)
     {
@@ -327,9 +346,63 @@ bool arg_init(int argc, char **argv)
     // Invoked from CLI or WB.
     bool init = argc ? arg_cli(argc, argv) : arg_wb(argv);
 
-    // Go to script working directory and return. Temp AxRT workaround until
+    // Go to script working directory and return. Without a script, refer to
+    // arg_wb(), arg_script() does that later. Temp AxRT workaround until
     // argument handling in AxRT is implemented.
-    return init && args[ARG_HOMEDIR]
+    return init && (!args[ARG_SCRIPT] || (args[ARG_HOMEDIR]
+#ifndef __AXRT__
+        && !chdir(args[ARG_HOMEDIR])
+#endif
+    ));
+}
+
+//------------------------------------------------------------------------------
+// Name:        arg_script
+// Description: Set the script picked after the start, refer to gui_pick().
+//              Like a script given as SCRIPT, its drawer becomes the home
+//              directory and the current directory.
+// Input:       const char *drawer: The drawer of the script.
+//              const char *file:   The name of the script.
+// Return:      'true' on success, 'false' otherwise.
+//------------------------------------------------------------------------------
+bool arg_script(const char *drawer, const char *file)
+{
+    // Only once, and only if we have none.
+    if(args[ARG_SCRIPT] || args[ARG_HOMEDIR] || !drawer || !file || !*file)
+    {
+        return false;
+    }
+
+    size_t len = strlen(drawer) + strlen(file) + 2;
+    char *path = DBG_ALLOC(malloc(len));
+
+    if(!path)
+    {
+        return false;
+    }
+
+#if defined(AMIGA)
+    strcpy(path, drawer);
+
+    // Join drawer and file the Amiga way, ':' and '/'.
+    if(!AddPart(path, file, len))
+    {
+        free(path);
+        return false;
+    }
+#else
+    size_t dln = strlen(drawer);
+    (void) snprintf(path, len, "%s%s%s", drawer,
+                    dln && drawer[dln - 1] != '/' ? "/" : "", file);
+#endif
+
+    // The absolute path and the home directory, as for SCRIPT. arg_path()
+    // replaces the path with a copy, NULL if we're out of memory.
+    args[ARG_SCRIPT] = path;
+    arg_path();
+    free(path);
+
+    return args[ARG_SCRIPT] && args[ARG_HOMEDIR]
 #ifndef __AXRT__
         && !chdir(args[ARG_HOMEDIR])
 #endif

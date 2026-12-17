@@ -10,6 +10,7 @@
 
 #include "args.h"
 #include "error.h"
+#include "gui.h"
 #include "parser.h"
 #include "types.h"
 #include "util.h"
@@ -413,11 +414,20 @@ int main(int argc, char **argv)
     // Temp AxRT workaround until argument handling in AxRT is implemented.
     char *argv_[] = {"Installer", "axrt.script", NULL};
 
-    if(arg_init(2, argv_))
+    bool init = arg_init(2, argv_);
 #else
     // Initialize the argument handling.
-    if(arg_init(argc, argv))
+    bool init = arg_init(argc, argv);
 #endif
+
+    // Started from our own icon without a script. The user picks one from the
+    // menu, or quits, which is not an error.
+    if(init && !arg_get(ARG_SCRIPT) && !(init = gui_pick() == G_TRUE))
+    {
+        ret = 0;
+    }
+
+    if(init)
     {
         yyscan_t lexer;
 

@@ -36,6 +36,12 @@ void gui_exit(void)
     printf("Exiting\n");
 }
 
+inp_t gui_pick(void)
+{
+    // No menu to pick a script from.
+    return G_ERR;
+}
+
 inp_t gui_message(const char *msg, bool bck)
 {
     (void)bck;

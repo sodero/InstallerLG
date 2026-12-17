@@ -70,7 +70,9 @@ const char *tr(res_t res)
         /*..*/ "Please indicate how the installation should proceed (based upon your knowledge "
         /*..*/ "of the Amiga computer).",
         /*70*/ "Project", /*71*/ "About...", /*72*/ "About MUI...", /*73*/ "Quit",
-        /*74*/ "About", /*75*/ "Release",
+        /*74*/ "About", /*75*/ "Release", /*76*/ "Open...",
+        /*77*/ "Choose Open... in the Project menu to select an installer script.",
+        /*78*/ "Open installer script",
         /*S_GONE*/ "OUT OF RANGE"
     };
 
@@ -118,8 +120,9 @@ void locale_exit(void)
         #if defined(AMIGA) && !defined(LG_TEST)
         CloseCatalog(loc.li_Catalog);
         CloseLibrary(loc.li_LocaleBase);
-        #else
-        loc.li_LocaleBase = loc.li_Catalog = (APTR) 0;
         #endif
+
+        // Closed: locale_init() may open them again, refer to gui_pick().
+        loc.li_LocaleBase = loc.li_Catalog = (APTR) 0;
     }
 }

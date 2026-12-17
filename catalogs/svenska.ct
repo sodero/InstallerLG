@@ -301,3 +301,15 @@ Om
 MSG_RELEASE
 Utgåva
 ; Release
+;
+MSG_MENUOPEN
+Öppna...
+; Open...
+;
+MSG_PICKSCRIPT
+Välj Öppna... i menyn Projekt för att välja ett installationsskript.
+; Choose Open... in the Project menu to select an installer script.
+;
+MSG_OPENSCRIPT
+Öppna installationsskript
+; Open installer script

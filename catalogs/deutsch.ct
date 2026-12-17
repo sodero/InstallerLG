@@ -301,3 +301,15 @@ MSG_ABOUT
 MSG_RELEASE
 Release
 ; Release
+;
+MSG_MENUOPEN
+Öffnen...
+; Open...
+;
+MSG_PICKSCRIPT
+Wählen Sie Öffnen... im Menü Projekt, um ein Installationsskript auszuwählen.
+; Choose Open... in the Project menu to select an installer script.
+;
+MSG_OPENSCRIPT
+Installationsskript öffnen
+; Open installer script

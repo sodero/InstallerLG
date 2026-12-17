@@ -223,3 +223,12 @@ About
 ;
 MSG_RELEASE (//)
 Release
+;
+MSG_MENUOPEN (//)
+Open...
+;
+MSG_PICKSCRIPT (//)
+Choose Open... in the Project menu to select an installer script.
+;
+MSG_OPENSCRIPT (//)
+Open installer script
