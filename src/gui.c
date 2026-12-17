@@ -846,10 +846,15 @@ MUIDSP IGAbout(Class *cls, Object *obj)
     // commit of a CI build.
     char buf[256];
 
+    // The copyright runs to the year of the build: __AMIGADATE__ is
+    // "(dd.mm.yyyy)".
+    const char *date = __AMIGADATE__;
+    size_t len = strlen(date);
+
     snprintf(buf, sizeof(buf), "\33c\33b%s\33n\n%s %s\n\n"
-             "Copyright \xa9 2018-2023 Ola S\xf6" "der\n"
+             "Copyright \xa9 2018-%.4s Ola S\xf6" "der\n"
              "AROS Public License 1.1", VERSION_STRING + 7, tr(S_RELS),
-             VER(_VER_));
+             VER(_VER_), len > 5 ? date + len - 5 : "2026");
 
     // Pass the text as an argument, not as the format: it may hold a '%'.
     IPTR arg[] = { (IPTR) buf };
