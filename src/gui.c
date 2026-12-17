@@ -3560,9 +3560,12 @@ inp_t gui_init(bool scr)
         return G_ERR;
     }
 
-    // Create application using our newly created class.
+    // Create application using our newly created class. The base name names
+    // the ARexx port and the settings file in ENV:MUI/; without one MUI uses
+    // UNNAMED, as for any other application without a name (issue #94).
     App = (Object *) MUI_NewObject(
         MUIC_Application,
+        MUIA_Application_Base, "INSTALLERLG",
         MUIA_Application_Title, tr(S_INST),
         MUIA_Application_Version, version + 1,
         MUIA_Application_Description, "App installation utility",
