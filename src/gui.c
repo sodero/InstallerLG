@@ -3566,7 +3566,7 @@ inp_t gui_init(bool scr)
     App = (Object *) MUI_NewObject(
         MUIC_Application,
         MUIA_Application_Base, "INSTALLERLG",
-        MUIA_Application_Title, tr(S_INST),
+        MUIA_Application_Title, "InstallerLG",
         MUIA_Application_Version, version + 1,
         MUIA_Application_Description, "App installation utility",
         MUIA_Application_HelpFile, "InstallerLG.guide",
