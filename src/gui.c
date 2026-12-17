@@ -819,11 +819,13 @@ MUIDSP IGInit(Class *cls, Object *obj)
         MUIV_Application_ReturnID_Quit
     );
 
-    // Settings/MUI... opens MUI's settings window for this application.
+    // Settings/MUI... opens MUI's settings window for this application: no
+    // flags, and no class id (MUI 4/5 read it), so the whole window.
     DoMethod
     (
         my->MenuMUI, MUIM_Notify, MUIA_Menuitem_Trigger,
-        MUIV_EveryTime, _app(obj), 2, MUIM_Application_OpenConfigWindow, 0
+        MUIV_EveryTime, _app(obj), 3, MUIM_Application_OpenConfigWindow, 0,
+        NULL
     );
 
     // All done.
