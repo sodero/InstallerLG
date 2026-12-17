@@ -955,9 +955,21 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
 {
     struct IGData *my = INST_DATA(cls, obj);
 
-    // Select top and buttons.
-    set(my->Top, MUIA_Group_ActivePage, msg->Top);
-    set(my->Bottom, MUIA_Group_ActivePage, msg->Bottom);
+    // Select top and buttons, only if they change: a page group may be drawn
+    // again when set to the page it shows, and (working) and (copyfiles) ask
+    // for the same pages again and again.
+    IPTR top = (IPTR) -1, bottom = (IPTR) -1;
+
+    if(!get(my->Top, MUIA_Group_ActivePage, &top) || top != (IPTR) msg->Top)
+    {
+        set(my->Top, MUIA_Group_ActivePage, msg->Top);
+    }
+
+    if(!get(my->Bottom, MUIA_Group_ActivePage, &bottom) ||
+       bottom != (IPTR) msg->Bottom)
+    {
+        set(my->Bottom, MUIA_Group_ActivePage, msg->Bottom);
+    }
 
     // Show message. Wrap at 53 characters like the CBM installer.
     IGSetText(my, (const char *) IGWrapString(msg->Message ? (const char *)
