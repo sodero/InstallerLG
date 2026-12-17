@@ -277,3 +277,27 @@ Ingen version är installerad
 MSG_TTWELC
 Välkommen till installationsprogrammet för %s. Vänligen välj hur installationen ska genomföras (med hänsyn till din erfarenhet av Amiga-datorn).
 ; Welcome to the %s installation utility. Please indicate how the the installation should proceed (based upon your knowledge of the Amiga computer).
+;
+MSG_MENUPROJECT
+Projekt
+; Project
+;
+MSG_MENUABOUT
+Om...
+; About...
+;
+MSG_MENUABOUTMUI
+Om MUI...
+; About MUI...
+;
+MSG_MENUQUIT
+Avsluta
+; Quit
+;
+MSG_ABOUT
+Om
+; About
+;
+MSG_RELEASE
+Utgåva
+; Release

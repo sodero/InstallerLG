@@ -69,6 +69,8 @@ const char *tr(res_t res)
         /*69*/ "Welcome to the %s installation utility. "
         /*..*/ "Please indicate how the installation should proceed (based upon your knowledge "
         /*..*/ "of the Amiga computer).",
+        /*70*/ "Project", /*71*/ "About...", /*72*/ "About MUI...", /*73*/ "Quit",
+        /*74*/ "About", /*75*/ "Release",
         /*S_GONE*/ "OUT OF RANGE"
     };
 

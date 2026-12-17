@@ -18,6 +18,7 @@
 #if defined(AMIGA) && !defined(LG_TEST)
 # include <graphics/rpattr.h>
 # include <libraries/asl.h>
+# include <libraries/gadtools.h>
 # include <libraries/mui.h>
 # if !defined(__VBCC__) && !defined(__amigaos4__)
 #  include <proto/alib.h>
@@ -156,6 +157,9 @@ CLASS_DEF(IG)
         *Number, *Empty, *Text, *List, *Log, *Top, *Ask, *Yes, *No, *AbortYes,
         *Abort, *AbortOnly, *AbortRun, *YesNo;
 
+    // Menu items: Project/About..., About MUI..., Quit.
+    Object *MenuAbout, *MenuAboutMUI, *MenuQuit;
+
     // String buffer.
     char Buf[1 << 10];
 
@@ -202,6 +206,7 @@ CLASS_DEF(IG)
 #define MUIM_IG_GetCustomScreen     (TAGBASE_LG + 128)
 #define MUIM_IG_GetScreenProp       (TAGBASE_LG + 129)
 #define MUIM_IG_GetWindowProp       (TAGBASE_LG + 130)
+#define MUIM_IG_About               (TAGBASE_LG + 131)
 
 //------------------------------------------------------------------------------
 // IG - Attributes
@@ -792,7 +797,57 @@ MUIDSP IGInit(Class *cls, Object *obj)
         MUIV_Application_ReturnID_Quit
     );
 
+    // Project/About... shows our version.
+    DoMethod
+    (
+        my->MenuAbout, MUIM_Notify, MUIA_Menuitem_Trigger,
+        MUIV_EveryTime, obj, 1, MUIM_IG_About
+    );
+
+    // Project/About MUI... shows MUI's own about window.
+    DoMethod
+    (
+        my->MenuAboutMUI, MUIM_Notify, MUIA_Menuitem_Trigger,
+        MUIV_EveryTime, _app(obj), 2, MUIM_Application_AboutMUI, obj
+    );
+
+    // Project/Quit is the same as closing the window.
+    DoMethod
+    (
+        my->MenuQuit, MUIM_Notify, MUIA_Menuitem_Trigger,
+        MUIV_EveryTime, _app(obj), 2, MUIM_Application_ReturnID,
+        MUIV_Application_ReturnID_Quit
+    );
+
     // All done.
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
+// IGAbout - Show the version in a requester (Project/About...)
+// Input:    -
+// Return:   TRUE
+//------------------------------------------------------------------------------
+MUIDSP IGAbout(Class *cls, Object *obj)
+{
+    (void) cls;
+
+    // VERSION_STRING is "\0$VER: InstallerLG 44.10 (date)": skip "\0$VER: ".
+    // The release is the version of the InstallerLG distribution, or the
+    // commit of a CI build.
+    char buf[256];
+
+    snprintf(buf, sizeof(buf), "\33c\33b%s\33n\n%s %s\n\n"
+             "Copyright \xa9 2018-2023 Ola S\xf6" "der\n"
+             "AROS Public License 1.1", VERSION_STRING + 7, tr(S_RELS),
+             VER(_VER_));
+
+    // Pass the text as an argument, not as the format: it may hold a '%'.
+    IPTR arg[] = { (IPTR) buf };
+
+    MUI_RequestA(_app(obj), obj, 0, (STRPTR) tr(S_ABOU), (STRPTR) tr(S_OKEY),
+                 (STRPTR) "%s", arg);
+
     return TRUE;
 }
 
@@ -2869,6 +2924,34 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         }
     }
 
+    // Menu: Project/About..., About MUI..., Quit. The items get their
+    // notifications in IGInit, when the window has an application.
+    Object *ma = NULL, *mm = NULL, *mq = NULL, *mn = (Object *) MUI_NewObject(
+        MUIC_Menustrip,
+        MUIA_Family_Child, MUI_NewObject(
+            MUIC_Menu,
+            MUIA_Menu_Title, tr(S_MPRJ),
+            MUIA_Family_Child, ma = MUI_NewObject(
+                MUIC_Menuitem,
+                MUIA_Menuitem_Title, tr(S_MABT),
+                MUIA_Menuitem_Shortcut, "?",
+                TAG_END),
+            MUIA_Family_Child, mm = MUI_NewObject(
+                MUIC_Menuitem,
+                MUIA_Menuitem_Title, tr(S_MAMU),
+                TAG_END),
+            MUIA_Family_Child, MUI_NewObject(
+                MUIC_Menuitem,
+                MUIA_Menuitem_Title, NM_BARLABEL,
+                TAG_END),
+            MUIA_Family_Child, mq = MUI_NewObject(
+                MUIC_Menuitem,
+                MUIA_Menuitem_Title, tr(S_MQUT),
+                MUIA_Menuitem_Shortcut, "Q",
+                TAG_END),
+            TAG_END),
+        TAG_END);
+
     // The GUI is, as far as possible, a static construct. We're not
     // constructing things on the fly, instead we use paging to let
     // widgets become visible / disappear.
@@ -2879,6 +2962,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         MUIA_Window_Title, arg_get(ARG_APPNAME),
         MUIA_Window_AppWindow, TRUE,
         MUIA_Window_ID, MAKE_ID('W','D','L','A'),
+        MUIA_Window_Menustrip, mn,
         scr ? MUIA_Window_Screen : TAG_IGNORE, scr,
         MUIA_Window_RootObject, MUI_NewObject(
             MUIC_Group,
@@ -3153,6 +3237,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         MUIA_Window_Title, arg_get(ARG_APPNAME),
         MUIA_Window_AppWindow, TRUE,
         MUIA_Window_ID, MAKE_ID('W','D','L','A'),
+        MUIA_Window_Menustrip, mn,
         scr ? MUIA_Window_Screen : TAG_IGNORE, scr,
         TAG_END
     );
@@ -3175,8 +3260,12 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
 
         // Save widgets.
         if(el && ul && fp && pr && st && nm && bp && em && tx &&
-           ls && lg && tp && af && ys && no && ab && ao && ar && yn)
+           ls && lg && tp && af && ys && no && ab && ao && ar && yn &&
+           mn && ma && mm && mq)
         {
+            my->MenuAbout = ma;
+            my->MenuAboutMUI = mm;
+            my->MenuQuit = mq;
             my->ExpertLevel = el;
             my->AbortOnly = ao;
             my->UserLevel = ul;
@@ -3283,6 +3372,9 @@ DISPATCH(IG)
 
         case MUIM_IG_Init:
             return IGInit(cls, obj);
+
+        case MUIM_IG_About:
+            return IGAbout(cls, obj);
 
         case MUIM_IG_GetCustomScreen:
             return IGGetCustomScreen(cls, obj);
