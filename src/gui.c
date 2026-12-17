@@ -162,6 +162,12 @@ CLASS_DEF(IG)
     // The file name shown in the gauge. The gauge keeps a pointer to its
     // text, not a copy.
     char Cur[1 << 8];
+
+    // The number of lines the top text was last laid out for (0 before the
+    // first time), and the progress shown in the title plus one (0 before
+    // the first time).
+    size_t Lines;
+    IPTR Complete;
 };
 
 //------------------------------------------------------------------------------
@@ -867,6 +873,70 @@ MUIDSP IGWrapString(const char *src, size_t len, bool chomp)
 }
 
 //------------------------------------------------------------------------------
+// IGSetText - [PRIVATE] Show the top text. A new layout of the window is slow
+//             on a 68k, and a script that shows a message for every file it
+//             copies would spend most of its time on it, so the layout is
+//             redone only when the text needs more room than it has: more
+//             lines, or a line wider than the text. A text with fewer lines
+//             gets empty lines below it, and looks as it would after a new
+//             layout, which gave the space below it to the space under it.
+// Input:         struct IGData *my:    Class data.
+//                const char *txt:      Wrapped text.
+// Return:        -
+//------------------------------------------------------------------------------
+static void IGSetText(struct IGData *my, const char *txt)
+{
+    static char buf[(1 << 12) + (1 << 6)];
+    size_t len = strlen(txt), lines = 1;
+    IPTR open = FALSE;
+
+    // Count the lines; a newline at the end starts none.
+    for(size_t i = 0; i + 1 < len; i++)
+    {
+        lines += txt[i] == '\n' ? 1 : 0;
+    }
+
+    // Escape sequences change the size of the text in ways not measured here.
+    bool fits = my->Lines && lines <= my->Lines && !strchr(txt, '\033') &&
+                len + (my->Lines - lines) < sizeof(buf) &&
+                get(Win, MUIA_Window_Open, &open) && open;
+
+    if(fits)
+    {
+        // Measure every line in the font of the text.
+        struct RastPort *rp = _rp(my->Text);
+        struct TextFont *old = rp->Font;
+        SetFont(rp, _font(my->Text));
+
+        for(const char *cur = txt; fits && *cur;)
+        {
+            const char *end = strchr(cur, '\n');
+            size_t n = end ? (size_t) (end - cur) : strlen(cur);
+            fits = TextLength(rp, (STRPTR) cur, n) <= _mwidth(my->Text);
+            cur += n + (end ? 1 : 0);
+        }
+
+        SetFont(rp, old);
+    }
+
+    if(fits)
+    {
+        // Fill the lines of the text and leave the layout as it is.
+        memcpy(buf, txt, len);
+        memset(buf + len, '\n', my->Lines - lines);
+        buf[len + my->Lines - lines] = '\0';
+        set(my->Text, MUIA_Text_Contents, buf);
+        return;
+    }
+
+    // Hide and show the text to make MUI lay out the window again.
+    set(my->Text, MUIA_ShowMe, FALSE);
+    set(my->Text, MUIA_Text_Contents, txt);
+    set(my->Text, MUIA_ShowMe, TRUE);
+    my->Lines = lines;
+}
+
+//------------------------------------------------------------------------------
 // IGPageSet - [PRIVATE] Set page / buttons and display text
 // Input:                Message - Top message
 //                       Help - Help message
@@ -883,10 +953,8 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
     set(my->Bottom, MUIA_Group_ActivePage, msg->Bottom);
 
     // Show message. Wrap at 53 characters like the CBM installer.
-    set(my->Text, MUIA_ShowMe, FALSE);
-    set(my->Text, MUIA_Text_Contents, IGWrapString(msg->Message ? (const char *)
+    IGSetText(my, (const char *) IGWrapString(msg->Message ? (const char *)
         msg->Message : "", 53, false));
-    set(my->Text, MUIA_ShowMe, TRUE);
 
     // On AROS/Zune no line wrapping is done in help bubbles. We need to take
     // care of that ourselves. Use 53 characters as limit.
@@ -2622,10 +2690,15 @@ MUIDSP IGComplete(Class *cls, Object *obj, const struct MUIP_IG_Complete *msg)
 {
     struct IGData *my = INST_DATA(cls, obj);
 
-    snprintf(my->Buf, sizeof(my->Buf), "%s (%lu%%)", arg_get(ARG_APPNAME),
-        msg->Progress);
-
-    set(Win, MUIA_Window_Title, my->Buf);
+    // Scripts often set the same progress many times, once for every file
+    // they copy. Setting the title redraws it, so only do it on a change.
+    if(my->Complete != msg->Progress + 1)
+    {
+        my->Complete = msg->Progress + 1;
+        snprintf(my->Buf, sizeof(my->Buf), "%s (%lu%%)", arg_get(ARG_APPNAME),
+            msg->Progress);
+        set(Win, MUIA_Window_Title, my->Buf);
+    }
     return LG_TRUE;
 }
 
