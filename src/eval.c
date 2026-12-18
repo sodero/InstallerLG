@@ -3,7 +3,7 @@
 //
 // Functions for evaluation of entry_t objects.
 //------------------------------------------------------------------------------
-// Copyright (C) 2018-2023, Ola Söder. All rights reserved.
+// Copyright (C) 2018-2026 The InstallerLG contributors
 // Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1
 //------------------------------------------------------------------------------
 
