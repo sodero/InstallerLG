@@ -594,6 +594,10 @@ static IPTR IGTrans(IPTR signal)
     }
 }
 
+// Is the window asleep since the last answer (IGWait)? MUIA_Window_Sleep
+// nests, so it's set and cleared once each.
+static bool Asleep;
+
 //------------------------------------------------------------------------------
 // IGWait - [PRIVATE] Wait for notification(s)
 // Input:   IPTR notif:  Start notification value
@@ -604,11 +608,7 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
 {
     IPTR sig = 0, ret = 0, n;
 
-    // Is the window asleep since the last answer? MUIA_Window_Sleep nests, so
-    // it's set and cleared once each.
-    static BOOL asleep;
-
-    if(asleep)
+    if(Asleep)
     {
         // The page that was answered stays up until the next one is shown,
         // while the script goes on. Drop the clicks made on it meanwhile.
@@ -633,7 +633,7 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
 
         // Wake up.
         set(Win, MUIA_Window_Sleep, FALSE);
-        asleep = FALSE;
+        Asleep = false;
 
         // Quit application.
         if(ret == (IPTR) MUIV_Application_ReturnID_Quit)
@@ -714,7 +714,7 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
 
             // Answered: put the window to sleep until the next page (above).
             set(Win, MUIA_Window_Sleep, TRUE);
-            asleep = TRUE;
+            Asleep = true;
 
             return ret;
         }
@@ -969,8 +969,17 @@ static void IGSetText(struct IGData *my, const char *txt)
     // Escape sequences change the size of the text in ways not measured
     // here. The window must be there to measure in: an iconified one is
     // still open (MUIA_Window_Open) but has no Intuition window, and its
-    // objects have no render info.
-    bool fits = my->Lines && lines <= my->Lines && !strchr(txt, '\033') &&
+    // objects have no render info. And it must be awake. A page that was
+    // answered puts it to sleep until the next one is up (IGWait), and a
+    // text set without a new layout while it slept left the window, once
+    // awake, narrower than what is drawn in it: buttons off-centre and cut
+    // off (MUI 3.8 on the test machine, 2026-12-18: GeoWorld-Upd05 with a
+    // minimum user level of average). So the text of every page shown after
+    // an answer gets a new layout. The texts that a script shows many times
+    // in a row, (working) between (copyfiles), come while the window is
+    // awake.
+    bool fits = !Asleep && my->Lines && lines <= my->Lines &&
+                !strchr(txt, '\033') &&
                 len + (my->Lines - lines) / 2 < sizeof(buf) &&
                 get(Win, MUIA_Window_Window, &win) && win;
 
