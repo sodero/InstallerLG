@@ -1035,15 +1035,23 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
 
     // Select top and buttons, only if they change: a page group may be drawn
     // again when set to the page it shows, and (working) and (copyfiles) ask
-    // for the same pages again and again.
+    // for the same pages again and again. Those come while the window is
+    // awake. The page shown after an answer (the window asleep, IGWait) gets
+    // them set even when they're the same: two questions in a row may share
+    // the buttons, and the click that answered the first one could then tick
+    // a checkbox of the second that the window had grown to put under it
+    // (MUI 3.8 on the test machine, 2026-12-18: AmigaGPT at expert, its
+    // 'Proceed' of an (askbool) and its 24 (askoptions) after it; never when
+    // the buttons were set again).
     IPTR top = (IPTR) -1, bottom = (IPTR) -1;
 
-    if(!get(my->Top, MUIA_Group_ActivePage, &top) || top != (IPTR) msg->Top)
+    if(Asleep || !get(my->Top, MUIA_Group_ActivePage, &top) ||
+       top != (IPTR) msg->Top)
     {
         set(my->Top, MUIA_Group_ActivePage, msg->Top);
     }
 
-    if(!get(my->Bottom, MUIA_Group_ActivePage, &bottom) ||
+    if(Asleep || !get(my->Bottom, MUIA_Group_ActivePage, &bottom) ||
        bottom != (IPTR) msg->Bottom)
     {
         set(my->Bottom, MUIA_Group_ActivePage, msg->Bottom);
