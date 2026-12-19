@@ -598,6 +598,9 @@ static IPTR IGTrans(IPTR signal)
 // nests, so it's set and cleared once each.
 static bool Asleep;
 
+// The button pager (IGData's Bottom), for IGWait: an answer hides the buttons.
+static Object *Buttons;
+
 //------------------------------------------------------------------------------
 // IGWait - [PRIVATE] Wait for notification(s)
 // Input:   IPTR notif:  Start notification value
@@ -711,6 +714,18 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
 
             set(Win, MUIA_Window_ActiveObject,
                 MUIV_Window_ActiveObject_None);
+
+            // Answered: hide the buttons until the next page is shown, as the
+            // CBM installer does. Its page stays up while the script goes on,
+            // and a second click on its 'Proceed' (an impatient user, or the
+            // test machine's driver on a slow host) could reach the next page
+            // and tick what lies under it there: AmigaGPT at expert, its
+            // (askchoice) and then 24 (askoptions) checkboxes, 2026-12-19.
+            // The next page sets its own buttons (IGPageSet).
+            if(Buttons)
+            {
+                set(Buttons, MUIA_Group_ActivePage, B_NONE);
+            }
 
             // Answered: put the window to sleep until the next page (above).
             set(Win, MUIA_Window_Sleep, TRUE);
@@ -1029,6 +1044,101 @@ static void IGSetText(struct IGData *my, const char *txt)
 }
 
 //------------------------------------------------------------------------------
+// IGLaidOut - [PRIVATE] Is the window as large as its contents need? A layout
+//             that needs a larger window is finished by MUI only when Intuition
+//             has resized it and says so (NEWSIZE), at a later input; until
+//             then the root group keeps its old size, smaller than its new
+//             minimum.
+// Input:      -
+// Return:     true if laid out, or if there is no window to lay out.
+//------------------------------------------------------------------------------
+static bool IGLaidOut(void)
+{
+    IPTR win = 0, root = 0;
+
+    if(!get(Win, MUIA_Window_Window, &win) || !win ||
+       !get(Win, MUIA_Window_RootObject, &root) || !root)
+    {
+        return true;
+    }
+
+    return _width((Object *) root) >= _minwidth((Object *) root) &&
+           _height((Object *) root) >= _minheight((Object *) root);
+}
+
+//------------------------------------------------------------------------------
+// IGSettle - [PRIVATE] Let a layout that needs a larger window finish before
+//            the next one is asked for. MUI 3.8 lost the second of two such
+//            layouts in a row: IGBool's new labels made the window grow, and
+//            the text of the page, wider still, asked for more before the
+//            first resize had come back. The window got the first size only,
+//            the text didn't fit and wasn't drawn, and nothing more happened
+//            until the next input: the (askbool) of BenchTrash at expert on
+//            the test machine (2026-12-19) stood with its buttons and no
+//            question until a click. Handle input until the window has its
+//            size, with a timer to bound the wait. If it doesn't come, ask
+//            for the layout once more. If even that fails, the screen may be
+//            too small for the window: never wait again.
+// Input:     Object *obj:  The window.
+// Return:    -
+//------------------------------------------------------------------------------
+static void IGSettle(Object *obj)
+{
+    static bool off;
+    IPTR sig = 0, root = 0;
+    struct MUI_InputHandlerNode tick;
+    int n = 0;
+
+    if(off || IGLaidOut())
+    {
+        return;
+    }
+
+    // A tick every 20 ms to count by and to wake up on.
+    memset(&tick, 0, sizeof(tick));
+    tick.ihn_Object = obj;
+    tick.ihn_Flags = MUIIHNF_TIMER;
+    tick.ihn_Method = MUIM_IG_Ticker;
+    tick.ihn_Millis = 20;
+    DoMethod(_app(obj), MUIM_Application_AddInputHandler, &tick);
+
+    // At most 3 s, the layout asked for again after 1 s.
+    while(!IGLaidOut() && n < 150)
+    {
+        IPTR ret = DoMethod(_app(obj), MUIM_Application_NewInput, &sig);
+
+        if(ret == (IPTR) MUIV_IG_Tick && ++n == 50 &&
+           get(Win, MUIA_Window_RootObject, &root) && root &&
+           DoMethod((Object *) root, MUIM_Group_InitChange))
+        {
+            DoMethod((Object *) root, MUIM_Group_ExitChange);
+        }
+        else if(ret && ret != (IPTR) MUIV_IG_Tick)
+        {
+            // Not ours (a button of the page before, the window closed):
+            // leave it for IGWait.
+            DoMethod(_app(obj), MUIM_Application_ReturnID, ret);
+            break;
+        }
+
+        if(sig)
+        {
+            sig = Wait(sig | SIGBREAKF_CTRL_C);
+
+            if(sig & SIGBREAKF_CTRL_C)
+            {
+                // Leave the break for IGWait.
+                SetSignal(SIGBREAKF_CTRL_C, SIGBREAKF_CTRL_C);
+                break;
+            }
+        }
+    }
+
+    DoMethod(_app(obj), MUIM_Application_RemInputHandler, &tick);
+    off = n >= 150;
+}
+
+//------------------------------------------------------------------------------
 // IGPageSet - [PRIVATE] Set page / buttons and display text
 // Input:                Message - Top message
 //                       Help - Help message
@@ -1045,20 +1155,44 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
     // for the same pages again and again.
     IPTR top = (IPTR) -1, bottom = (IPTR) -1;
 
+    // New buttons are shown only with the text of their page, below: hide the
+    // old ones until then.
+    if(!get(my->Bottom, MUIA_Group_ActivePage, &bottom) ||
+       (bottom != (IPTR) msg->Bottom && bottom != B_NONE))
+    {
+        set(my->Bottom, MUIA_Group_ActivePage, B_NONE);
+    }
+
+    // Finish a layout asked for before the page: IGBool's labels, the check
+    // boxes of (askoptions).
+    IGSettle(obj);
+
     if(!get(my->Top, MUIA_Group_ActivePage, &top) || top != (IPTR) msg->Top)
     {
         set(my->Top, MUIA_Group_ActivePage, msg->Top);
     }
 
+    // Show message. Wrap at 53 characters like the CBM installer.
+    IGSetText(my, (const char *) IGWrapString(msg->Message ? (const char *)
+        msg->Message : "", 53, false));
+
+    // And the one the text asked for.
+    IGSettle(obj);
+
+    // The buttons come last, once the text is in place. The text of a page
+    // after an answer gets a new layout of the window (IGSetText), which
+    // takes a while on a 68k; with the buttons set before it, the page stood
+    // with its buttons and no prompt for that time (BenchTrash at expert on
+    // the test machine, 2026-12-19: Yes/No/Abort and an empty prompt for
+    // about two seconds, so the rig could not tell which question it was and
+    // answered the wrong one). Until then the buttons of the answered page
+    // are hidden (IGWait, and above), so nothing can be clicked before the
+    // page is up; and the window has its size (IGSettle).
     if(!get(my->Bottom, MUIA_Group_ActivePage, &bottom) ||
        bottom != (IPTR) msg->Bottom)
     {
         set(my->Bottom, MUIA_Group_ActivePage, msg->Bottom);
     }
-
-    // Show message. Wrap at 53 characters like the CBM installer.
-    IGSetText(my, (const char *) IGWrapString(msg->Message ? (const char *)
-        msg->Message : "", 53, false));
 
     // On AROS/Zune no line wrapping is done in help bubbles. We need to take
     // care of that ourselves. Use 53 characters as limit.
@@ -3334,6 +3468,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
             my->String = st;
             my->Number = nm;
             my->Bottom = bp;
+            Buttons = bp;
             my->Empty = em;
             my->Abort = ab;
             my->Text = tx;
