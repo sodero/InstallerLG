@@ -19,3 +19,7 @@
 (set a 0) (while (<= a 100) (set a (+ a 1)) (set a (+ a 1)) ) ; "","102",""
 (set i 0) (while ((set i (+ i 1)) (< i 5))) (+ i) ; "","5",""
 (set x 0) (while (< x 2) ((set x (+ x 1)) x)) ; "","2",""
+(cat "[" (while 0 1) "]") ; "","[]",""
+(cat "[" (while 0 "a" b) "]") ; "","[]",""
+(set a 1) (while (<= a 1) (set a (+ a 1)) 5) (+ a) ; "","2",""
+(set a 1) (while (<= a 1) (set a (+ a 1)) 4 5) (+ a) ; "","2",""
