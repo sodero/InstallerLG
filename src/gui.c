@@ -1058,15 +1058,23 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
         set(my->Top, MUIA_Group_ActivePage, msg->Top);
     }
 
+    // Show message. Wrap at 53 characters like the CBM installer.
+    IGSetText(my, (const char *) IGWrapString(msg->Message ? (const char *)
+        msg->Message : "", 53, false));
+
+    // The buttons come last, once the text is in place. The text of a page
+    // after an answer gets a new layout of the window (IGSetText), which
+    // takes a while on a 68k; with the buttons set before it, the page stood
+    // with its buttons and no prompt for that time (BenchTrash at expert on
+    // the test machine, 2026-12-19: Yes/No/Abort and an empty prompt for
+    // about two seconds, so the rig could not tell which question it was and
+    // answered the wrong one). Until then the buttons of the answered page
+    // are hidden (IGWait), so nothing can be clicked before the page is up.
     if(!get(my->Bottom, MUIA_Group_ActivePage, &bottom) ||
        bottom != (IPTR) msg->Bottom)
     {
         set(my->Bottom, MUIA_Group_ActivePage, msg->Bottom);
     }
-
-    // Show message. Wrap at 53 characters like the CBM installer.
-    IGSetText(my, (const char *) IGWrapString(msg->Message ? (const char *)
-        msg->Message : "", 53, false));
 
     // On AROS/Zune no line wrapping is done in help bubbles. We need to take
     // care of that ourselves. Use 53 characters as limit.
