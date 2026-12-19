@@ -79,14 +79,23 @@ static entry_p h_run(entry_p contxt, const char *pre, const char *dir)
         }
     }
 
+    // Command / script. Merge all and insert space between arguments. Once,
+    // for running and for the log: the arguments may ask the user.
+    char *all = get_chlstr(contxt, true);
+
+    // Exit on OOM.
+    LG_ASSERT(all, end());
+
     // Is this call safe to run or are we not in pretend mode?
     if(safe || !get_num(contxt, "@pretend"))
     {
-        // Command / script. Merge all and insert space between arguments.
-        char *cmd = get_chlstr(contxt, true);
+        char *cmd = DBG_ALLOC(strdup(all));
 
-        // Exit on OOM.
-        LG_ASSERT(cmd, end());
+        if(!cmd && PANIC(contxt))
+        {
+            free(all);
+            return end();
+        }
 
         // DOS / Arexx script?
         if(pre)
@@ -97,6 +106,7 @@ static entry_p h_run(entry_p contxt, const char *pre, const char *dir)
             if(!tmp && PANIC(contxt))
             {
                 free(cmd);
+                free(all);
                 return end();
             }
 
@@ -204,8 +214,10 @@ static entry_p h_run(entry_p contxt, const char *pre, const char *dir)
         free(cmd);
     }
 
-    // Write an explanation of what we just did / tried to do to the log file.
-    h_log(contxt, tr(S_XCTD), str(C_ARG(1)));
+    // Write an explanation of what we just did / tried to do to the log file:
+    // the whole command, as the CBM installer does, not its first part.
+    h_log(contxt, tr(S_XCTD), all);
+    free(all);
 
     // Success or failure.
     R_NUM(err);
