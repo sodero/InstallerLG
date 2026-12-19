@@ -383,7 +383,9 @@ static BPTR h_askdisk_lock(const char *vol, bool asn)
             struct DosList *dl = LockDosList(LDF_ASSIGNS | LDF_READ);
             dl = FindDosEntry(dl, "", LDF_ASSIGNS);
 
-            // A plain assign, not a late or non-binding one.
+            // A plain assign, not a late or non-binding one. DupLock() is
+            // sent while the list is locked, on purpose: the assign can't go
+            // away in between (RAM: and FFS don't need the list meanwhile).
             if(dl && dl->dol_Type == DLT_DIRECTORY && dl->dol_Lock)
             {
                 lock = DupLock(dl->dol_Lock);
