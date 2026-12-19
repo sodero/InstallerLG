@@ -207,7 +207,20 @@ entry_p n_welcome(entry_p contxt)
 
     // Current installer settings.
     int32_t lvl = get_level(contxt),
-            prt = get_num(contxt, "@pretend"), lgf = get_num(contxt, "@log");
+            prt = get_num(contxt, "@pretend"), lgf = get_num(contxt, "@log"),
+            min = get_num(contxt, "@user-min");
+
+    // The level that (welcome) offers is never below MINUSER, whatever a
+    // (user) before it set. Installer 44.10 (0x18718 .. 0x18730) sets EXPERT
+    // and skips the level page when MINUSER is EXPERT; InstallerLG showed
+    // the page with the level radio disabled, at the level of the script's
+    // (user 1), and the script went on at AVERAGE. ArtStudioV1.0 (Aminet,
+    // gfx/misc) at EXPERT: its (user 1) before (welcome) left out its
+    // (startup) and (copylib) confirmations, 2026-12-19.
+    if(lvl < min && min <= LG_EXPERT)
+    {
+        lvl = min;
+    }
 
     // Welcome message.
     char *msg = NULL;
@@ -241,7 +254,7 @@ entry_p n_welcome(entry_p contxt)
     }
 
     // Show welcome dialog.
-    inp_t grc = gui_welcome(msg, &lvl, &lgf, &prt, get_num(contxt, "@user-min"),
+    inp_t grc = gui_welcome(msg, &lvl, &lgf, &prt, min,
                             get_num(contxt, "@no-pretend"),
                             get_num(contxt, "@no-log"));
 
