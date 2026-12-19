@@ -112,30 +112,116 @@ static inline bool h_fmt_escape(const char *fmt)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_fmt_number
-// Description: Determine whether of not a string begins with an integer format
-//              specifier.
-// Input:       const char *fmt Suspected format string.
-// Return:      bool *:         'true' if 'fmt' is an integer spec., else
-//                              'false'.
+// A format specifier as exec's RawDoFmt() reads it. The CBM installer formats
+// a format string with it (44.10: 0x1dfbc, 43.3: 0xb82e, at most 32 values):
+// '%', the flags '-' (left justify) and '0' (pad with zeros), a width, '.' and
+// a limit (the most characters of a string), 'l' and the type: 'd', 'u', 'x'
+// (upper case), 's' or 'c'. Any other character after the '%' is printed as
+// it is, without the '%', and takes no value ("%q" gives "q", "%%" "%"). The
+// test machine's probe of 44.10 (2026-12-19) shows each of these. RawDoFmt()
+// reads a value without 'l' as a word, where the CBM installer gives it longs,
+// so 44.10 prints the high half of the value ("%d" of 42 gives 0) and reads
+// the values after it out of step, the strings among them as pointers from
+// half a value. Here such a value is read as with 'l'.
 //------------------------------------------------------------------------------
-static inline bool h_fmt_number(const char *fmt)
+struct fmt_t
 {
-    return fmt && fmt[0] == '%' && fmt[1] == 'l' && ( fmt[2] == 'd' ||
-           fmt[2] == 'u' );
+    bool left, zero, limited;
+    size_t width, limit;
+    char type;
+};
+
+//------------------------------------------------------------------------------
+// Name:        h_fmt_spec
+// Description: Read a format specifier, see struct fmt_t.
+// Input:       const char *fmt:    Suspected format specifier.
+//              struct fmt_t *spec: The specifier, out.
+// Return:      size_t:             Its length, 0 if 'fmt' isn't one or ends
+//                                  before its type.
+//------------------------------------------------------------------------------
+static size_t h_fmt_spec(const char *fmt, struct fmt_t *spec)
+{
+    size_t ndx = 1;
+
+    if(!fmt || fmt[0] != '%')
+    {
+        return 0;
+    }
+
+    memset(spec, 0, sizeof(*spec));
+
+    // Flags, in any order.
+    for(; fmt[ndx] == '-' || fmt[ndx] == '0'; ndx++)
+    {
+        spec->left = spec->left || fmt[ndx] == '-';
+        spec->zero = spec->zero || fmt[ndx] == '0';
+    }
+
+    // Width, at most a screenful.
+    for(; fmt[ndx] >= '0' && fmt[ndx] <= '9'; ndx++)
+    {
+        spec->width = spec->width < 1000 ? spec->width * 10 +
+                      (size_t) (fmt[ndx] - '0') : spec->width;
+    }
+
+    // Limit.
+    if(fmt[ndx] == '.')
+    {
+        spec->limited = true;
+
+        for(ndx++; fmt[ndx] >= '0' && fmt[ndx] <= '9'; ndx++)
+        {
+            spec->limit = spec->limit < 1000 ? spec->limit * 10 +
+                          (size_t) (fmt[ndx] - '0') : spec->limit;
+        }
+    }
+
+    // Long or word, the same here.
+    ndx += fmt[ndx] == 'l' ? 1 : 0;
+
+    // Type, or a character to print as it is.
+    if(!fmt[ndx])
+    {
+        return 0;
+    }
+
+    spec->type = fmt[ndx];
+    return ndx + 1;
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_fmt_string
-// Description: Determine whether of not a string begins with a string format
-//              specifier.
-// Input:       const char *fmt:    Suspected format string.
-// Return:      bool *:             'true' if 'fmt' is a string spec., else
-//                                  'false'.
+// Name:        h_fmt_value
+// Description: Format a value as a format specifier says, see struct fmt_t.
+// Input:       entry_p arg:        The value.
+//              struct fmt_t *spec: The specifier.
+//              char *buf:          Buffer for numbers.
+//              size_t len:         Size of buffer.
+// Return:      const char *:       The value without width and limit.
 //------------------------------------------------------------------------------
-static inline bool h_fmt_string(const char *fmt)
+static const char *h_fmt_value(entry_p arg, const struct fmt_t *spec,
+                               char *buf, size_t len)
 {
-    return fmt && fmt[0] == '%' && fmt[1] == 's';
+    switch(spec->type)
+    {
+        case 's':
+            return str(arg);
+
+        case 'c':
+            snprintf(buf, len, "%c", (char) num(arg));
+            return buf;
+
+        case 'u':
+            snprintf(buf, len, "%lu", (unsigned long) (uint32_t) num(arg));
+            return buf;
+
+        case 'x':
+            snprintf(buf, len, "%lX", (unsigned long) (uint32_t) num(arg));
+            return buf;
+
+        default:
+            // Strings that aren't numbers become 0.
+            return num(arg) ? str(arg) : "0";
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -144,12 +230,14 @@ static inline bool h_fmt_string(const char *fmt)
 // Input:       entry_p *args:  Values to format and insert.
 //              char *res:      Target buffer.
 //              size_t len:     Target buffer size.
-//              char *fmt:      String with format specifiers.
+//              const char *fmt: String with format specifiers.
 // Return:      bool *:         -
 //------------------------------------------------------------------------------
-static void h_fmt_scan(entry_p *args, char *res, size_t len, char *fmt)
+static void h_fmt_scan(entry_p *args, char *res, size_t len, const char *fmt)
 {
-    for(size_t cur = 0, pos = 0, ndx = 0; fmt[ndx]; )
+    struct fmt_t spec;
+
+    for(size_t cur = 0, pos = 0, ndx = 0, n = 0; fmt[ndx] && pos + 1 < len; )
     {
         // Escape sequence.
         if(h_fmt_escape(fmt + ndx))
@@ -158,34 +246,59 @@ static void h_fmt_scan(entry_p *args, char *res, size_t len, char *fmt)
             res[pos] = fmt[ndx + 1];
             ndx += res[pos++] ? 2 : 1;
         }
-        // Integer specifier.
-        else if(h_fmt_number(fmt + ndx))
+        // Format specifier.
+        else if((n = h_fmt_spec(fmt + ndx, &spec)))
         {
-            // Skip three characters.
-            ndx += 3;
+            ndx += n;
 
-            // Insert formatted segment if argument exists.
-            if(exists(args[cur]))
+            // Not a type: print the character.
+            if(!strchr("dusxc", spec.type))
             {
-                // Convert strings to numbers if needed.
-                const char *val = num(args[cur]) ? str(args[cur]) : "0";
-                cur++;
-                strncat(res, val, len - pos);
-                pos += strlen(val);
+                res[pos++] = spec.type;
             }
-        }
-        // String specifier.
-        else if(h_fmt_string(fmt + ndx))
-        {
-            // Skip two characters.
-            ndx += 2;
-
             // Insert formatted segment if argument exists.
-            if(exists(args[cur]))
+            else if(exists(args[cur]))
             {
-                const char *val = str(args[cur++]);
-                strncat(res, val, len - pos);
-                pos += strlen(val);
+                char buf[32];
+                const char *val = h_fmt_value(args[cur++], &spec, buf,
+                                              sizeof(buf));
+                size_t vlen = strlen(val);
+
+                // A limit cuts strings only.
+                vlen = spec.type == 's' && spec.limited && spec.limit < vlen ?
+                       spec.limit : vlen;
+
+                size_t pad = spec.width > vlen ? spec.width - vlen : 0;
+
+                // Zeros go after the sign of a number, which counts in the
+                // width: "%05ld" of -42 gives "-0042", as in 44.10 (which
+                // loses the text after such a number, a bug of its own).
+                if(spec.zero && !spec.left && pad && *val == '-' &&
+                   spec.type != 's' && pos + 1 < len)
+                {
+                    res[pos++] = *val++;
+                    vlen--;
+                }
+
+                // A string or number right justified, padded with spaces or
+                // zeros, or left justified.
+                if(!spec.left)
+                {
+                    for(; pad && pos + 1 < len; pad--)
+                    {
+                        res[pos++] = spec.zero ? '0' : ' ';
+                    }
+                }
+
+                for(size_t i = 0; i < vlen && pos + 1 < len; i++)
+                {
+                    res[pos++] = val[i];
+                }
+
+                for(; pad && pos + 1 < len; pad--)
+                {
+                    res[pos++] = ' ';
+                }
             }
         }
         else
@@ -227,8 +340,16 @@ static size_t n_fmt_new_buffer(entry_p contxt, entry_p **args, char **res)
         return false;
     }
 
-    // Start with room for the specifiers.
+    // Start with room for the specifiers, and for the width and the digits
+    // of a number each of them may add.
     size_t len = strlen(contxt->name);
+
+    for(const char *fmt = strchr(contxt->name, '%'); fmt;
+        fmt = strchr(fmt + 1, '%'))
+    {
+        struct fmt_t spec;
+        len += h_fmt_spec(fmt, &spec) ? spec.width + 32 : 0;
+    }
 
     while(--ndx)
     {
