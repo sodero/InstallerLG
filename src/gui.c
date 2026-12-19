@@ -36,6 +36,7 @@
 # include <proto/datatypes.h>
 # include <datatypes/datatypesclass.h>
 # include <datatypes/textclass.h>
+# include <intuition/icclass.h>
 # include <proto/dos.h>
 # include <proto/graphics.h>
 # include <proto/intuition.h>
@@ -2185,13 +2186,15 @@ static BOOL h_media_open(Object *obj, struct IGData *my, struct IGMedia *med,
         return FALSE;
     }
 
-    // The four flags are always given, as 44.10 does.
+    // The four flags are always given, as 44.10 does. ICTARGET_IDCMP: the
+    // object's notifications (DTA_Sync, DTA_Busy) come as IDCMPUPDATE.
     struct TagItem dtt[] =
     {
         { DTA_SourceType, DTST_FILE },
         { DTA_TextAttr, (IPTR) scr->Font },
         { GA_Immediate, TRUE },
         { GA_RelVerify, TRUE },
+        { ICA_TARGET, (IPTR) ICTARGET_IDCMP },
         { TDTA_WordWrap, (act & G_WORDWRAP) ? TRUE : FALSE },
         { DTA_ControlPanel, (act & G_PANEL) ? TRUE : FALSE },
         { DTA_Repeat, (act & G_REPEAT) ? TRUE : FALSE },
