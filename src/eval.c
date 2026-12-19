@@ -213,6 +213,79 @@ static int32_t opt_to_int(entry_p entry)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_hex_digit
+// Description: h_str_to_num helper. The value of a hex digit, 0-9, A-F, a-f.
+// Input:       char c:     The character.
+// Return:      int32_t:    Its value, or -1 if it isn't a hex digit.
+//------------------------------------------------------------------------------
+static int32_t h_hex_digit(char c)
+{
+    if(c >= '0' && c <= '9')
+    {
+        return c - '0';
+    }
+
+    if(c >= 'A' && c <= 'F')
+    {
+        return c - 'A' + 10;
+    }
+
+    if(c >= 'a' && c <= 'f')
+    {
+        return c - 'a' + 10;
+    }
+
+    return -1;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_str_to_num
+// Description: num() helper. Read a string as a number the way Installer 44.10
+//              does (0x7d36): a leading '$' is hex (0x1df4c: an optional '-'
+//              or '+', then hex digits), a leading '%' binary (0x1df2c: binary
+//              digits), anything else decimal (strtol, base 10: white space
+//              and a sign first). Each stops at the first character it can't
+//              read, the hex and binary ones wrap at 32 bits. (+ "$10" 1) is
+//              17, as $10 in the script is (#153).
+// Input:       const char *str:    The string.
+// Return:      int32_t:            The number.
+//------------------------------------------------------------------------------
+static int32_t h_str_to_num(const char *str)
+{
+    uint32_t res = 0;
+
+    if(*str == '$')
+    {
+        const char *pos = str + 1;
+        bool neg = *pos == '-';
+
+        if(*pos == '-' || *pos == '+')
+        {
+            pos++;
+        }
+
+        for(int32_t dig = h_hex_digit(*pos); dig >= 0; dig = h_hex_digit(*++pos))
+        {
+            res = (res << 4) + (uint32_t) dig;
+        }
+
+        return (int32_t) (neg ? 0U - res : res);
+    }
+
+    if(*str == '%')
+    {
+        for(const char *pos = str + 1; *pos == '0' || *pos == '1'; pos++)
+        {
+            res = (res << 1) | (uint32_t) (*pos - '0');
+        }
+
+        return (int32_t) res;
+    }
+
+    return atoi(str);
+}
+
+//------------------------------------------------------------------------------
 // Name:        num
 // Description: Get integer representation of an entry. This implies resolving
 //              it, and, if necessary, converting it.
@@ -250,7 +323,7 @@ int32_t num(entry_p entry)
 
         // Attempt to convert string.
         case STRING:
-            return entry->name ? atoi(entry->name) : 0;
+            return entry->name ? h_str_to_num(entry->name) : 0;
 
         // Recur.
         case CONTXT:
