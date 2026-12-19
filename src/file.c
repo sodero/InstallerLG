@@ -4889,6 +4889,24 @@ static void h_tooltype_set_stack(entry_p contxt, const char *file)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_tooltype_coord
+// Description: tooltype helper: an icon coordinate from (setposition). -1 is
+//              NO_ICON_POSITION, as in the CBM installer 44.10 (the test
+//              machine's probe, 2026-12-19: -1 gives 0x80000000, -2 gives -2).
+//              AEMail does (setposition -1 -1) to let Workbench place an icon.
+// Input:       int32_t coord:  The coordinate given.
+// Return:      int32_t:        The coordinate to store.
+//------------------------------------------------------------------------------
+static int32_t h_tooltype_coord(int32_t coord)
+{
+    #if defined(AMIGA) && !defined(LG_TEST) // +OK
+    return coord == -1 ? (int32_t) NO_ICON_POSITION : coord;
+    #else
+    return coord == -1 ? INT32_MIN : coord;
+    #endif
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_tooltype_set_position
 // Description: n_tooltype helper. Set or reset icon position.
 // Input:       entry_p contxt:     The execution context.
@@ -4912,9 +4930,9 @@ static void h_tooltype_set_position(entry_p contxt, const char *file)
 
     if(pos)
     {
-        // Set icon position.
-        obj->do_CurrentX = num(pos->children[0]);
-        obj->do_CurrentY = num(pos->children[1]);
+        // Set icon position, -1 being none, as in the CBM installer.
+        obj->do_CurrentX = h_tooltype_coord(num(pos->children[0]));
+        obj->do_CurrentY = h_tooltype_coord(num(pos->children[1]));
     }
     else
     {
@@ -4932,7 +4950,8 @@ static void h_tooltype_set_position(entry_p contxt, const char *file)
     #else
     if(pos)
     {
-        int32_t xpos = num(pos->children[0]), ypos = num(pos->children[1]);
+        int32_t xpos = h_tooltype_coord(num(pos->children[0])),
+                ypos = h_tooltype_coord(num(pos->children[1]));
         OUT("sp:%s:%d:%d\n", file, xpos, ypos);
     }
     else

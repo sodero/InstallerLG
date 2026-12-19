@@ -40,3 +40,6 @@
 (tooltype (dest "dest") (settooltype "dmspath" "dh0:") (settooltype "dmspath")) ; "","dt:dest:DMSPATH ct:dest:DMSPATH:dh0: 1",""
 (tooltype (dest "dest") (settooltype "a" "1") (settooltype "A" "2")) ; "","ct:dest:A:2 ct:dest:A:1 1",""
 (set c 1) (tooltype (dest "dest") (settooltype "x" "1") (if c ((settooltype "y" "2") (settooltype "z"))) (settooltype "w" "3")) ; "","ct:dest:W:3 dt:dest:Z ct:dest:Y:2 ct:dest:X:1 1",""
+(set @strict 0) (tooltype (dest "dest") (setposition -1 -1)) ; "","sp:dest:-2147483648:-2147483648 1",""
+(set @strict 0) (tooltype (dest "dest") (setposition -1 5)) ; "","sp:dest:-2147483648:5 1",""
+(set @strict 0) (tooltype (dest "dest") (setposition -2 -2)) ; "","sp:dest:-2:-2 1",""
