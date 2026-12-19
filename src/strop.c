@@ -270,6 +270,16 @@ static void h_fmt_scan(entry_p *args, char *res, size_t len, const char *fmt)
 
                 size_t pad = spec.width > vlen ? spec.width - vlen : 0;
 
+                // Zeros go after the sign, which counts in the width: "%05ld"
+                // of -42 gives "-0042", as in 44.10 (which loses the text
+                // after such a number, a bug of its own).
+                if(spec.zero && !spec.left && pad && *val == '-' &&
+                   pos + 1 < len)
+                {
+                    res[pos++] = *val++;
+                    vlen--;
+                }
+
                 // A string or number right justified, padded with spaces or
                 // zeros, or left justified.
                 if(!spec.left)
