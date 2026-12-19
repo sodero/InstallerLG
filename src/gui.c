@@ -2354,7 +2354,7 @@ static struct Gadget *h_media_scrollers(struct IGMedia *med,
 
     // The size gadget's size, 16 x 10 if there's no image.
     LONG sw = 16, sh = 10;
-    struct Image *szi = (struct Image *) NewObjectA(NULL, (ClassID) SYSICLASS,
+    struct Image *szi = (struct Image *) NewObjectA(NULL, (STRPTR) SYSICLASS,
                                                     sit);
 
     if(szi)
@@ -2371,7 +2371,7 @@ static struct Gadget *h_media_scrollers(struct IGMedia *med,
     for(size_t i = 0; i < 4; i++)
     {
         sit[2].ti_Data = arw[i];
-        med->Img[i] = NewObjectA(NULL, (ClassID) SYSICLASS, sit);
+        med->Img[i] = NewObjectA(NULL, (STRPTR) SYSICLASS, sit);
 
         if(!med->Img[i])
         {
@@ -2410,7 +2410,7 @@ static struct Gadget *h_media_scrollers(struct IGMedia *med,
             { TAG_DONE, 0 }
         };
 
-        prv = med->Gad[i] = NewObjectA(NULL, (ClassID) BUTTONGCLASS, bgt);
+        prv = med->Gad[i] = NewObjectA(NULL, (STRPTR) BUTTONGCLASS, bgt);
 
         if(!prv)
         {
@@ -2441,7 +2441,7 @@ static struct Gadget *h_media_scrollers(struct IGMedia *med,
         { TAG_MORE, (IPTR) pcm }
     };
 
-    prv = med->Gad[4] = NewObjectA(NULL, (ClassID) PROPGCLASS, hpt);
+    prv = med->Gad[4] = NewObjectA(NULL, (STRPTR) PROPGCLASS, hpt);
 
     if(!prv)
     {
@@ -2464,7 +2464,7 @@ static struct Gadget *h_media_scrollers(struct IGMedia *med,
         { TAG_MORE, (IPTR) pcm }
     };
 
-    med->Gad[5] = NewObjectA(NULL, (ClassID) PROPGCLASS, vpt);
+    med->Gad[5] = NewObjectA(NULL, (STRPTR) PROPGCLASS, vpt);
 
     if(!med->Gad[5])
     {
@@ -2482,7 +2482,7 @@ static struct Gadget *h_media_scrollers(struct IGMedia *med,
             { TAG_DONE, 0 }
         };
 
-        Object *ico = NewObjectA(NULL, (ClassID) ICCLASS, ict);
+        Object *ico = NewObjectA(NULL, (STRPTR) ICCLASS, ict);
 
         if(!ico)
         {
@@ -4504,7 +4504,7 @@ DISPATCH(IGScroll)
                 };
 
                 memset(my->Val, 0, sizeof(my->Val));
-                my->Port = NewObjectA(NULL, (ClassID) ICCLASS, pot);
+                my->Port = NewObjectA(NULL, (STRPTR) ICCLASS, pot);
 
                 if(!my->Port)
                 {
