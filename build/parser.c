@@ -5071,7 +5071,7 @@ yyreduce:
 
   case 317: /* closemedia: '(' CLOSEMEDIA p ')'  */
 #line 716 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("closemedia")), LINE, n_closemedia, push(new_contxt(), (yyvsp[-1].e)), NUMBER); }
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("closemedia")), LINE, n_closemedia, push(new_contxt(), (yyvsp[-1].e)), STRING); }
 #line 5076 "parser.c"
     break;
 
