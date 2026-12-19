@@ -118,7 +118,10 @@ entry_p n_set(entry_p contxt)
             return end();
         }
 
-        // Sloppy mode dangle.
+        // A RHS without a value, such as a variable that isn't set (sloppy
+        // mode), an (if) or (while) that runs no statement or an empty
+        // procedure, is end(). The LHS gets it too, the way CBM Installer
+        // 44.10 empties the LHS instead of keeping its value.
         entry_p res = end();
 
         if(rhs != end())
@@ -129,18 +132,20 @@ entry_p n_set(entry_p contxt)
             // Exit on OOM.
             LG_ASSERT(res, end());
 
-            // Reparent and create global reference.
+            // Reparent.
             res->parent = *sym;
-            del((*sym)->resolved);
-            (*sym)->resolved = res;
-
-            // Push cannot fail in this context.
-            push(global(contxt), *sym);
-            (*sym)->parent = contxt;
-
-            // A (set @user-level ...) changes the requesters' level too.
-            h_level(contxt, (*sym)->name);
         }
+
+        // Create global reference.
+        del((*sym)->resolved);
+        (*sym)->resolved = res;
+
+        // Push cannot fail in this context.
+        push(global(contxt), *sym);
+        (*sym)->parent = contxt;
+
+        // A (set @user-level ...) changes the requesters' level too.
+        h_level(contxt, (*sym)->name);
 
         // We're at the end of the list when both are NULL or end().
         if(*(++sym) == *(++val))
@@ -169,7 +174,12 @@ static entry_p n_symbolset_exists(entry_p contxt, entry_p esm, entry_p res)
 
     // Push cannot fail in this context.
     push(global(contxt), esm);
-    res->parent = esm;
+
+    // Never reparent the static end().
+    if(res != end())
+    {
+        res->parent = esm;
+    }
 
     // Pass the result.
     return res;
@@ -197,9 +207,13 @@ static entry_p n_symbolset_new(entry_p contxt, const char *lhs, entry_p res)
         return end();
     }
 
-    // Reparent and create global reference.
+    // Reparent (never the static end()) and create global reference.
     nsm->resolved = res;
-    res->parent = nsm;
+
+    if(res != end())
+    {
+        res->parent = nsm;
+    }
 
     // Push cannot fail in this context.
     push(global(contxt), nsm);
@@ -237,14 +251,9 @@ entry_p n_symbolset(entry_p contxt)
             return end();
         }
 
-        if(rhs == end())
-        {
-            // Sloppy mode dangle.
-            continue;
-        }
-
-        // Do a deep copy the resolved RHS.
-        entry_p res = h_copy_deep(rhs);
+        // Do a deep copy the resolved RHS. A RHS without a value, end(), is
+        // set as it is, as in (set).
+        entry_p res = (rhs != end()) ? h_copy_deep(rhs) : end();
 
         // Exit on OOM.
         LG_ASSERT(res, end());
