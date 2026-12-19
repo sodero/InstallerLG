@@ -44,7 +44,7 @@ jobs:
 
     steps:
     - name: Checkout code
-      uses: actions/checkout@v4
+      uses: actions/checkout@v7
 
     - name: Compile
       run: |
@@ -56,7 +56,7 @@ jobs:
           make CEXT=-D_VER_=${{ github.sha }} -C dist ${{ matrix.platform.args }} STRIP=${{ matrix.platform.strip }}
 
     - name: Save artifact
-      uses: actions/upload-artifact@v4
+      uses: actions/upload-artifact@v7
       with:
         name: InstallerLG-${{ github.sha }}-${{ matrix.platform.short }}
         path: |
