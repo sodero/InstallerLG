@@ -238,17 +238,27 @@ static char *h_os_name(void)
 //------------------------------------------------------------------------------
 // Name:        h_fpu_name
 // Description: Helper for n_database. Get FPU type.
-// Input:       ---
+// Input:       bool model: The FPU it is ("fpu-model"), not what CBM
+//                          Installer 44.10 says ("fpu").
 // Return:      char *: FPU type.
 //------------------------------------------------------------------------------
-static char *h_fpu_name(void)
+static char *h_fpu_name(bool model)
 {
 #if defined(__amigaos3__) && !defined(LG_TEST)
     UWORD flags = SysBase->AttnFlags;
 
-    // In the order of CBM Installer 44.10 (0x90f6): 68881, 68882, FPU40.
-    // Exec sets AFF_68881 with every FPU, so this is "68881" whenever there
-    // is one, as scripts written for 44.10 expect: some take their FPU
+    // "fpu-model": the most exact flag first, as exec sets AFF_68881 with
+    // every FPU.
+    if(model)
+    {
+        return (flags & AFF_FPU40) ? "FPU40" :
+               (flags & AFF_68882) ? "68882" :
+               (flags & AFF_68881) ? "68881" : "NOFPU";
+    }
+
+    // "fpu": in the order of CBM Installer 44.10 (0x90f6): 68881, 68882,
+    // FPU40. Exec sets AFF_68881 with every FPU, so this is "68881" whenever
+    // there is one, as scripts written for 44.10 expect: some take their FPU
     // binary only on "68881".
     if(flags & AFF_68881)
     {
@@ -267,6 +277,7 @@ static char *h_fpu_name(void)
 
     return "NOFPU";
 #else
+    (void) model;
     return "Unknown";
 #endif
 }
@@ -385,8 +396,13 @@ entry_p n_database(entry_p contxt)
     }
     else if(strcasecmp(feat, "fpu") == 0)
     {
-        // Get host FPU name.
-        snprintf(buf_get(B_KEY), buf_len(), "%s", h_fpu_name());
+        // Get host FPU name, as CBM Installer 44.10 does.
+        snprintf(buf_get(B_KEY), buf_len(), "%s", h_fpu_name(false));
+    }
+    else if(strcasecmp(feat, "fpu-model") == 0)
+    {
+        // Get host FPU name, the FPU it is (an InstallerLG extension).
+        snprintf(buf_get(B_KEY), buf_len(), "%s", h_fpu_name(true));
     }
     else if(strcasecmp(feat, "vblank") == 0)
     {
