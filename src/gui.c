@@ -2311,8 +2311,9 @@ static BOOL h_media_open(Object *obj, struct IGData *my, struct IGMedia *med,
     AddDTObject(win, NULL, med->DTO, -1);
     RefreshDTObjectA(med->DTO, win, NULL, NULL);
 
-    // Keep the installer window in front, as with pictures.
-    DoMethod(obj, MUIM_Window_ToFront);
+    // The new window stays in front of the installer window, as in 44.10
+    // (the user, 2026-12-19: "do like 44.10"); its depth gadget puts it
+    // behind.
     return TRUE;
 }
 
@@ -2731,14 +2732,13 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
         }
     }
 
-    // On success, let the application manage the new window. Make sure that
-    // the installer window is in front of it.
+    // On success, let the application manage the new window. It stays in
+    // front of the installer window, as in 44.10.
     if(win)
     {
         DoMethod(_app(obj), OM_ADDMEMBER, win);
         set(win, MUIA_Window_Open, TRUE);
         DoMethod(win, MUIM_Show);
-        DoMethod(obj, MUIM_Window_ToFront);
     }
 
     // FIXME
