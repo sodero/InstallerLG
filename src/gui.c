@@ -2847,14 +2847,15 @@ MUIDSP IGCheckBoxes(Class *cls, Object *obj, struct MUIP_IG_CheckBoxes *msg)
             // Default selection.
             LONG sel = (msg->Default & (1u << i)) ? TRUE : FALSE;
 
-            // New checkbox with default selection.
+            // New checkbox with default selection. An empty choice is
+            // hidden but keeps its default bit, as in CBM Installer 44.10.
             Object *c = (Object *) MUI_NewObject
             (
                 MUIC_Group,
                 MUIA_Group_Horiz, TRUE,
                 MUIA_ShowMe, *(*cs) ? TRUE : FALSE,
                 MUIA_InputMode, MUIV_InputMode_Toggle,
-                MUIA_Selected, *(*cs) ? sel : FALSE,
+                MUIA_Selected, sel,
                 MUIA_Group_Child, (Object *) MUI_NewObject(
                     MUIC_Image,
                     MUIA_Frame, MUIV_Frame_ImageButton,
