@@ -3568,8 +3568,11 @@ DISPATCH(IGRoot)
     DISPATCH_HEAD;
     IPTR ret = DoSuperMethodA(cls, obj, msg);
 
-    // The sizes the group needs now, raised to the largest it has needed:
-    // the window grows when a page needs it, and never shrinks for one.
+    // The sizes the group needs now, its minimum and default raised to the
+    // largest it has needed: the window grows when a page needs it, and
+    // never shrinks for one. No maximum: a page that can't use the width
+    // (a narrow one, all fixed size) still fills the window, so drawing it
+    // clears all of the old page.
     if(msg->MethodID == MUIM_AskMinMax)
     {
         struct IGRootData *my = INST_DATA(cls, obj);
@@ -3581,8 +3584,8 @@ DISPATCH(IGRoot)
         my->DefHeight = mm->DefHeight = IG_MAX(mm->DefHeight, my->DefHeight);
         mm->DefWidth = IG_MAX(mm->DefWidth, mm->MinWidth);
         mm->DefHeight = IG_MAX(mm->DefHeight, mm->MinHeight);
-        mm->MaxWidth = IG_MAX(mm->MaxWidth, mm->DefWidth);
-        mm->MaxHeight = IG_MAX(mm->MaxHeight, mm->DefHeight);
+        mm->MaxWidth = MUI_MAXMAX;
+        mm->MaxHeight = MUI_MAXMAX;
     }
 
     return ret;
