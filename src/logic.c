@@ -243,31 +243,22 @@ entry_p n_shiftright(entry_p contxt)
 //
 // Contrary to what the documentation says, the 3.9 implementation supports any
 // number of arguments greater than 0, including 1 (which doesn't make sense).
+// It folds them from false, each truth value XOR the result so far (44.10 at
+// 0x9c5a), so the result is true if an odd number of them are true.
 //------------------------------------------------------------------------------
 entry_p n_xor(entry_p contxt)
 {
     // One or more arguments.
     C_SANE(1, NULL);
 
-    // Start with the truth value of the first argument.
-    uint32_t res = num(C_ARG(1)) ? LG_TRUE : LG_FALSE;
+    // Start with false.
+    uint32_t res = LG_FALSE;
 
-    // Repeat until there are no more arguments.
-    for(size_t arg = 2; exists(C_ARG(arg)); arg++)
+    // XOR the truth value of each argument with the result so far.
+    for(size_t arg = 1; exists(C_ARG(arg)); arg++)
     {
-        // Translate the current value to a truth value.
-        uint32_t cur = num(C_ARG(arg)) ? LG_TRUE : LG_FALSE;
-
-        // Return false if the current value equals the last one.
-        if(cur == res)
-        {
-            R_NUM(LG_FALSE);
-        }
-
-        // Update the last value.
-        res = cur;
+        res ^= num(C_ARG(arg)) ? LG_TRUE : LG_FALSE;
     }
 
-    // No equals or fall through.
     R_NUM(res);
 }
