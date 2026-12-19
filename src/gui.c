@@ -2381,7 +2381,9 @@ MUIDSP IGRadio(Class *cls, Object *obj, struct MUIP_IG_Radio *msg)
     if(nms && *nms)
     {
         struct IGData *my = INST_DATA(cls, obj);
-        int32_t def = msg->Default, cnt = 0;
+        int32_t def = (int32_t) msg->Default, cnt = 0;
+        bool none = def < 0;
+        ULONG picked = FALSE;
 
         while(nms[cnt])
         {
@@ -2389,9 +2391,9 @@ MUIDSP IGRadio(Class *cls, Object *obj, struct MUIP_IG_Radio *msg)
         }
 
         // A negative default selects none, as the CBM installer does when
-        // the default choice is hidden: an active button past the last one,
-        // which MUI shows with no button selected and reads back as -1. Use
-        // 0 for any other default out of range.
+        // the default choice is hidden: an active button past the last one.
+        // Unless the user picks one, the result is then -1, whatever the
+        // radio class makes of it. Use 0 for any other default out of range.
         def = def < 0 ? cnt : (def < cnt ? def : 0);
 
         // Unlike most other pages, this one is partly generated on the fly,
@@ -2406,6 +2408,14 @@ MUIDSP IGRadio(Class *cls, Object *obj, struct MUIP_IG_Radio *msg)
 
         if(r)
         {
+            // Note if the user picks a button.
+            DoMethod
+            (
+                r, MUIM_Notify,
+                MUIA_Radio_Active, MUIV_EveryTime, MUIV_Notify_Self, 3,
+                MUIM_WriteLong, TRUE, &picked
+            );
+
             // Prepare before adding radio buttons.
             if(DoMethod(my->Empty, MUIM_Group_InitChange))
             {
@@ -2447,6 +2457,12 @@ MUIDSP IGRadio(Class *cls, Object *obj, struct MUIP_IG_Radio *msg)
                     // above will not make any difference.
                     get(r, MUIA_Radio_Active, (int32_t *) msg->Select);
                     MUI_DisposeObject(r);
+
+                    // None picked, none selected.
+                    if(none && !picked)
+                    {
+                        *((int32_t *) msg->Select) = -1;
+                    }
 
                     // Unknown status.
                     return rc;
