@@ -76,7 +76,8 @@ void gui_effect(int32_t eff, int32_t cl1, int32_t cl2);
 void gui_query_screen(int32_t *width, int32_t *height, int32_t *depth, int32_t *colors);
 void gui_query_window(int32_t *width, int32_t *height, int32_t *upper, int32_t *lower, int32_t *left, int32_t *right);
 inp_t gui_closemedia(int32_t mid);
-inp_t gui_setmedia(int32_t mid, int32_t act, const char *par);
+inp_t gui_setmedia(int32_t mid, int32_t act, const char *par,
+                   const int32_t *val);
 inp_t gui_showmedia(int32_t *mid, const char* mda, int32_t act);
 inp_t gui_init(bool scr);
 inp_t gui_message(const char *msg, bool bck);
