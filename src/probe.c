@@ -423,14 +423,12 @@ entry_p n_database(entry_p contxt)
     // Are we testing for a specific value?
     if(exists(C_ARG(2)))
     {
-        if(strcasecmp(buf_put(B_KEY), str(C_ARG(2))) == 0)
-        {
-            // Value <-> result match.
-            R_STR(DBG_ALLOC(strdup("1")));
-        }
-
-        // Value <-> result mismatch.
-        R_EST;
+        // A number, 1 on a match and 0 if not, as CBM Installer 44.10 does
+        // (0x9246): "" would be false as well, but not equal to 0. A call
+        // has a check value every time or never, so the type doesn't change
+        // between runs of one call.
+        contxt->resolved->type = NUMBER;
+        R_NUM(strcasecmp(buf_put(B_KEY), str(C_ARG(2))) == 0 ? 1 : 0);
     }
 
     // Return result as string.
