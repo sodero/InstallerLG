@@ -31,12 +31,14 @@ char *strcasestr(const char *, const char *);
 #define STM_RETRACE        5
 #define STM_BROWSE_PREV    6
 #define STM_BROWSE_NEXT    7
-// Skip unused defines to avoid warnings.
+#define STM_NEXT_FIELD     8
+#define STM_PREV_FIELD     9
+#define STM_ACTIVATE_FIELD 10
 #define STM_COMMAND        11
 #define STM_REWIND         12
 #define STM_FASTFORWARD    13
 #define STM_STOP           14
-// Skip unused defines to avoid warnings.
+#define STM_RESUME         15
 #define STM_LOCATE         16
 #endif
 
@@ -122,24 +124,32 @@ entry_p n_effect(entry_p contxt)
 
 //------------------------------------------------------------------------------
 // Name:        h_action
-// Description: Get (setmedia) action as bitmask.
+// Description: Get (setmedia) action as a DTM_TRIGGER function (STM_*). The
+//              names are those of the CBM Installer 44.10; browser_prev and
+//              browser_next, InstallerLG's earlier spelling, are kept.
 // Input:       const char *:   Installer media action string.
-// Return:      int32_t:        Datatype action string.
+// Return:      int32_t:        STM_* or 0 if unknown.
 //------------------------------------------------------------------------------
 static int32_t h_action(const char *act)
 {
-    // Translate action to command bitmask.
+    // Translate action to trigger function.
     return strcasecmp(act, "pause") == 0 ? STM_PAUSE :
            strcasecmp(act, "play") == 0 ? STM_PLAY :
            strcasecmp(act, "contents") == 0 ? STM_CONTENTS :
            strcasecmp(act, "index") == 0 ? STM_INDEX :
            strcasecmp(act, "retrace") == 0 ? STM_RETRACE :
+           strcasecmp(act, "browse_prev") == 0 ? STM_BROWSE_PREV :
            strcasecmp(act, "browser_prev") == 0 ? STM_BROWSE_PREV :
+           strcasecmp(act, "browse_next") == 0 ? STM_BROWSE_NEXT :
            strcasecmp(act, "browser_next") == 0 ? STM_BROWSE_NEXT :
+           strcasecmp(act, "next_field") == 0 ? STM_NEXT_FIELD :
+           strcasecmp(act, "prev_field") == 0 ? STM_PREV_FIELD :
+           strcasecmp(act, "activate_field") == 0 ? STM_ACTIVATE_FIELD :
            strcasecmp(act, "command") == 0 ? STM_COMMAND :
            strcasecmp(act, "rewind") == 0 ? STM_REWIND :
            strcasecmp(act, "fastforward") == 0 ? STM_FASTFORWARD :
            strcasecmp(act, "stop") == 0 ? STM_STOP :
+           strcasecmp(act, "resume") == 0 ? STM_RESUME :
            strcasecmp(act, "locate") == 0 ? STM_LOCATE : 0;
 }
 
@@ -165,21 +175,19 @@ entry_p n_setmedia(entry_p contxt)
         R_NUM(LG_FALSE);
     }
 
-    // Extra flags.
-    const char *par = NULL;
-
-    // If an extra parameter is required, resolve it, if it exists.
-    if((cmd == STM_COMMAND || cmd == STM_LOCATE) && exists(C_ARG(3)))
-    {
-        // Resolve next.
-        par = str(C_ARG(3));
-    }
+    // The parameter of command, a string, and of locate, a number, if any.
+    // CBM Installer 44.10 stops on a missing parameter or one of the other
+    // type; InstallerLG goes on, without it or converted.
+    bool has = exists(C_ARG(3));
+    const char *par = has && cmd == STM_COMMAND ? str(C_ARG(3)) : NULL;
+    int32_t val = has && cmd == STM_LOCATE ? num(C_ARG(3)) : 0;
+    const int32_t *pvl = has && cmd == STM_LOCATE ? &val : NULL;
 
     // Media identifier.
     int32_t mid = num(C_ARG(1));
 
     // Invoke GUI to perform action.
-    R_NUM(gui_setmedia(mid, cmd, par) == G_TRUE ? 1 : 0);
+    R_NUM(gui_setmedia(mid, cmd, par, pvl) == G_TRUE ? 1 : 0);
 }
 
 //------------------------------------------------------------------------------

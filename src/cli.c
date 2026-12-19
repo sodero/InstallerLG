@@ -418,8 +418,14 @@ inp_t gui_closemedia(int mid)
     return G_TRUE;
 }
 
-inp_t gui_setmedia(int mid, int32_t act, const char *par)
+inp_t gui_setmedia(int mid, int32_t act, const char *par, const int32_t *val)
 {
+    if(val)
+    {
+        printf("Set media with mid %d, act %d and par %d", mid, act, (int) *val);
+        return G_TRUE;
+    }
+
     printf("Set media with mid %d, act %d and par %s", mid, act, par ? par : "NONE");
 
     return G_TRUE;
