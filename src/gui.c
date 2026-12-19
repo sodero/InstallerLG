@@ -36,7 +36,9 @@
 # include <proto/datatypes.h>
 # include <datatypes/datatypesclass.h>
 # include <datatypes/textclass.h>
+# include <intuition/gadgetclass.h>
 # include <intuition/icclass.h>
+# include <intuition/imageclass.h>
 # include <proto/dos.h>
 # include <proto/graphics.h>
 # include <proto/intuition.h>
@@ -72,6 +74,12 @@
 # define CLASS_DEF(C) \
   static IPTR C ## Dispatch (void); \
   struct MUI_CustomClass * C ## Class; \
+  const struct EmulLibEntry C ## Gate = \
+  { TRAP_LIB, 0, (void (*) (void)) C ## Dispatch }; \
+  struct C ## Data
+# define BOOPSI_DEF(C) \
+  static IPTR C ## Dispatch (void); \
+  Class * C ## Class; \
   const struct EmulLibEntry C ## Gate = \
   { TRAP_LIB, 0, (void (*) (void)) C ## Dispatch }; \
   struct C ## Data
@@ -122,6 +130,9 @@ Object *DoSuperNew(struct IClass *cl, Object *obj, ...)
 # define CLASS_DEF(C) \
   struct MUI_CustomClass * C ## Class; \
   struct C ## Data
+# define BOOPSI_DEF(C) \
+  Class * C ## Class; \
+  struct C ## Data
 #endif
 #define DISPATCH(C) static IPTR C ## Dispatch (DISPATCH_ARGS)
 #define CLASS_DATA(C) C ## Data
@@ -155,6 +166,14 @@ struct IGMedia
     Object *DTO;
     struct Window *Win;
     char Title[80];
+
+    // A window with a border: its scrollers (IGScroll), the four arrows and
+    // two props, the window's gadgets, the arrows' images and the screen's
+    // DrawInfo that the images draw with.
+    Object *Scroll;
+    Object *Gad[6];
+    Object *Img[4];
+    struct DrawInfo *Dri;
 };
 
 //------------------------------------------------------------------------------
@@ -220,6 +239,32 @@ CLASS_DEF(IGKeep)
     // Laid out since the last MUIM_Setup: its box has a width to keep.
     BOOL Shown;
 };
+
+//------------------------------------------------------------------------------
+// IGScroll - Class members. The scrollers of a media window with a border, as
+//            in CBM Installer 44.10: a modelclass (BOOPSI, not MUI) that holds
+//            what the datatype object shows. The props and the object update
+//            it, the arrows step it; its members (icclass) pass what changed
+//            on to the props and to the object. All of it runs inside
+//            Intuition, so the object scrolls while the install goes on. The
+//            object's other notifications go on to the window's port.
+//------------------------------------------------------------------------------
+BOOPSI_DEF(IGScroll)
+{
+    // DTA_TopVert, DTA_VisibleVert, DTA_TotalVert, DTA_TopHoriz,
+    // DTA_VisibleHoriz, DTA_TotalHoriz, in that order.
+    LONG Val[6];
+
+    // An icclass to ICTARGET_IDCMP, not a member: DTA_Busy, DTA_Sync and
+    // DTA_Title reach the window's port through it.
+    Object *Port;
+};
+
+// What the arrows send IGScroll (their ICA_MAP: GA_ID to these).
+#define IGA_Scroll_Left             (TAGBASE_LG + 301)
+#define IGA_Scroll_Up               (TAGBASE_LG + 302)
+#define IGA_Scroll_Right            (TAGBASE_LG + 303)
+#define IGA_Scroll_Down             (TAGBASE_LG + 304)
 
 //------------------------------------------------------------------------------
 // IG - Public methods
@@ -2184,6 +2229,273 @@ static void h_media_geometry(struct Screen *scr, IPTR act, LONG *xp, LONG *yp,
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_media_unscroll
+// Description: Free the scrollers of a media window (h_media_scrollers),
+//              after the window has closed, or when it didn't open.
+// Input:       struct IGMedia *med:  The media.
+//              struct Screen *scr:   The installer's screen.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_media_unscroll(struct IGMedia *med, struct Screen *scr)
+{
+    // The gadgets first: they point at the model and the images.
+    for(size_t i = 0; i < sizeof(med->Gad) / sizeof(med->Gad[0]); i++)
+    {
+        if(med->Gad[i])
+        {
+            DisposeObject(med->Gad[i]);
+            med->Gad[i] = NULL;
+        }
+    }
+
+    // The model takes its members (icclass) with it.
+    if(med->Scroll)
+    {
+        DisposeObject(med->Scroll);
+        med->Scroll = NULL;
+    }
+
+    for(size_t i = 0; i < sizeof(med->Img) / sizeof(med->Img[0]); i++)
+    {
+        if(med->Img[i])
+        {
+            DisposeObject(med->Img[i]);
+            med->Img[i] = NULL;
+        }
+    }
+
+    if(med->Dri)
+    {
+        FreeScreenDrawInfo(scr, med->Dri);
+        med->Dri = NULL;
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_media_scrollers
+// Description: Make the scrollers of a media window with a border, as CBM
+//              Installer 44.10 does: in the right border an up and a down
+//              arrow above the size gadget, in the bottom border a left and a
+//              right arrow beside it, and a prop between the arrows of each,
+//              all placed relative to the window's size. IGScroll, their
+//              model, passes what they do on to the datatype object and what
+//              the object shows on to the props. Kept in the media; freed by
+//              h_media_unscroll, also when this fails.
+// Input:       struct IGMedia *med:  The media, with its object.
+//              struct Screen *scr:   The installer's screen.
+// Return:      struct Gadget *:      The first of the window's gadgets, NULL
+//                                    on failure.
+//------------------------------------------------------------------------------
+static struct Gadget *h_media_scrollers(struct IGMedia *med,
+                                        struct Screen *scr)
+{
+    // What the arrows send the model, and how the props' and the model's
+    // attributes map onto each other (44.10's tables).
+    static struct TagItem arm[4][2] =
+    {
+        { { GA_ID, IGA_Scroll_Left }, { TAG_DONE, 0 } },
+        { { GA_ID, IGA_Scroll_Up }, { TAG_DONE, 0 } },
+        { { GA_ID, IGA_Scroll_Right }, { TAG_DONE, 0 } },
+        { { GA_ID, IGA_Scroll_Down }, { TAG_DONE, 0 } }
+    };
+    static struct TagItem prm[2][4] =
+    {
+        {
+            { PGA_Top, DTA_TopHoriz }, { PGA_Visible, DTA_VisibleHoriz },
+            { PGA_Total, DTA_TotalHoriz }, { TAG_DONE, 0 }
+        },
+        {
+            { PGA_Top, DTA_TopVert }, { PGA_Visible, DTA_VisibleVert },
+            { PGA_Total, DTA_TotalVert }, { TAG_DONE, 0 }
+        }
+    };
+    static struct TagItem icm[2][4] =
+    {
+        {
+            { DTA_TopHoriz, PGA_Top }, { DTA_VisibleHoriz, PGA_Visible },
+            { DTA_TotalHoriz, PGA_Total }, { TAG_DONE, 0 }
+        },
+        {
+            { DTA_TopVert, PGA_Top }, { DTA_VisibleVert, PGA_Visible },
+            { DTA_TotalVert, PGA_Total }, { TAG_DONE, 0 }
+        }
+    };
+
+    // What both props have, as in 44.10.
+    static struct TagItem pcm[] =
+    {
+        { GA_RelVerify, TRUE },
+        { GA_Immediate, TRUE },
+        { GA_FollowMouse, TRUE },
+        { PGA_Total, 1 },
+        { PGA_Visible, 1 },
+        { PGA_Top, 0 },
+        { PGA_NewLook, TRUE },
+        { TAG_DONE, 0 }
+    };
+
+    med->Dri = GetScreenDrawInfo(scr);
+    med->Scroll = NewObjectA(IGScrollClass, NULL, NULL);
+
+    if(!med->Dri || !med->Scroll)
+    {
+        return NULL;
+    }
+
+    // The images are those of the window's own gadgets: hires or not.
+    IPTR siz = (scr->Flags & SCREENHIRES) ? SYSISIZE_MEDRES : SYSISIZE_LOWRES;
+    struct TagItem sit[] =
+    {
+        { SYSIA_DrawInfo, (IPTR) med->Dri },
+        { SYSIA_Size, siz },
+        { SYSIA_Which, SIZEIMAGE },
+        { TAG_DONE, 0 }
+    };
+
+    // The size gadget's size, 16 x 10 if there's no image.
+    LONG sw = 16, sh = 10;
+    struct Image *szi = (struct Image *) NewObjectA(NULL, (ClassID) SYSICLASS,
+                                                    sit);
+
+    if(szi)
+    {
+        sw = szi->Width;
+        sh = szi->Height;
+        DisposeObject((Object *) szi);
+    }
+
+    // The arrows: left, up, right, down.
+    static const IPTR arw[] = { LEFTIMAGE, UPIMAGE, RIGHTIMAGE, DOWNIMAGE };
+    LONG iw[4], ih[4];
+
+    for(size_t i = 0; i < 4; i++)
+    {
+        sit[2].ti_Data = arw[i];
+        med->Img[i] = NewObjectA(NULL, (ClassID) SYSICLASS, sit);
+
+        if(!med->Img[i])
+        {
+            return NULL;
+        }
+
+        iw[i] = ((struct Image *) med->Img[i])->Width;
+        ih[i] = ((struct Image *) med->Img[i])->Height;
+    }
+
+    // From the right and the bottom: left and right next to the size gadget
+    // at the bottom, up and down above it at the right.
+    LONG rgt[4], btm[4];
+    rgt[2] = 1 - iw[2] - sw;
+    rgt[0] = rgt[2] - iw[0];
+    rgt[1] = rgt[3] = 1 - sw;
+    btm[0] = btm[2] = 1 - sh;
+    btm[3] = 1 - ih[3] - sh;
+    btm[1] = btm[3] - ih[1];
+
+    Object *prv = NULL;
+
+    for(size_t i = 0; i < 4; i++)
+    {
+        struct TagItem bgt[] =
+        {
+            { GA_RelRight, (IPTR) rgt[i] },
+            { GA_RelBottom, (IPTR) btm[i] },
+            { GA_Image, (IPTR) med->Img[i] },
+            { GA_ID, (IPTR) (100 + i) },
+            { GA_Immediate, TRUE },
+            { GA_RelVerify, TRUE },
+            { prv ? GA_Previous : TAG_IGNORE, (IPTR) prv },
+            { ICA_TARGET, (IPTR) med->Scroll },
+            { ICA_MAP, (IPTR) arm[i] },
+            { TAG_DONE, 0 }
+        };
+
+        prv = med->Gad[i] = NewObjectA(NULL, (ClassID) BUTTONGCLASS, bgt);
+
+        if(!prv)
+        {
+            return NULL;
+        }
+    }
+
+    // The props, between the arrows: one in the bottom border, one in the
+    // right, below the title bar. A frame of their own on a screen with one
+    // bitplane only.
+    LONG tbr = scr->WBorTop + scr->Font->ta_YSize + 1,
+         gap = (siz == SYSISIZE_LOWRES) ? 1 : 2;
+    IPTR brl = GetBitMapAttr(scr->RastPort.BitMap, BMA_DEPTH) != 1;
+
+    struct TagItem hpt[] =
+    {
+        { GA_Left, 3 },
+        { GA_RelBottom, (IPTR) (3 - sh) },
+        { GA_RelWidth, (IPTR) (rgt[0] - 6) },
+        { GA_Height, (IPTR) (sh - 4) },
+        { GA_Previous, (IPTR) prv },
+        { GA_BottomBorder, TRUE },
+        { GA_ID, 110 },
+        { PGA_Freedom, FREEHORIZ },
+        { ICA_TARGET, (IPTR) med->Scroll },
+        { ICA_MAP, (IPTR) prm[0] },
+        { PGA_Borderless, brl },
+        { TAG_MORE, (IPTR) pcm }
+    };
+
+    prv = med->Gad[4] = NewObjectA(NULL, (ClassID) PROPGCLASS, hpt);
+
+    if(!prv)
+    {
+        return NULL;
+    }
+
+    struct TagItem vpt[] =
+    {
+        { GA_RelRight, (IPTR) (gap - sw + 3) },
+        { GA_Top, (IPTR) (tbr + 1) },
+        { GA_Width, (IPTR) (sw - 2 * gap - 4) },
+        { GA_RelHeight, (IPTR) (btm[1] - tbr - 3) },
+        { GA_Previous, (IPTR) prv },
+        { GA_RightBorder, TRUE },
+        { GA_ID, 111 },
+        { PGA_Freedom, FREEVERT },
+        { ICA_TARGET, (IPTR) med->Scroll },
+        { ICA_MAP, (IPTR) prm[1] },
+        { PGA_Borderless, brl },
+        { TAG_MORE, (IPTR) pcm }
+    };
+
+    med->Gad[5] = NewObjectA(NULL, (ClassID) PROPGCLASS, vpt);
+
+    if(!med->Gad[5])
+    {
+        return NULL;
+    }
+
+    // The model's members: to each prop, then to the object, which takes
+    // the attributes as they are.
+    for(size_t i = 0; i < 3; i++)
+    {
+        struct TagItem ict[] =
+        {
+            { ICA_TARGET, (IPTR) (i < 2 ? med->Gad[4 + i] : med->DTO) },
+            { i < 2 ? ICA_MAP : TAG_IGNORE, (IPTR) (i < 2 ? icm[i] : NULL) },
+            { TAG_DONE, 0 }
+        };
+
+        Object *ico = NewObjectA(NULL, (ClassID) ICCLASS, ict);
+
+        if(!ico)
+        {
+            return NULL;
+        }
+
+        DoMethod(med->Scroll, OM_ADDMEMBER, ico);
+    }
+
+    return (struct Gadget *) med->Gad[0];
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_media_open
 // Description: Create the datatype object of a (showmedia) that isn't a
 //              picture and, unless it's a sound or music, put it in a window
@@ -2277,7 +2589,19 @@ static BOOL h_media_open(Object *obj, struct IGData *my, struct IGMedia *med,
     // names what it shows (DTA_Title, e.g. a guide's node).
     strncpy(med->Title, (char *) FilePart(nam), sizeof(med->Title) - 1);
 
+    // With a border, scrollers in it.
     IPTR brd = (act & G_BORDER) ? TRUE : FALSE;
+    struct Gadget *gad = brd ? h_media_scrollers(med, scr) : NULL;
+
+    if(brd && !gad)
+    {
+        h_media_unscroll(med, scr);
+        DisposeDTObject(med->DTO);
+        med->DTO = NULL;
+        return FALSE;
+    }
+
+    // The least size is 44.10's.
     struct TagItem wnt[] =
     {
         { WA_Left, (IPTR) xps },
@@ -2291,8 +2615,9 @@ static BOOL h_media_open(Object *obj, struct IGData *my, struct IGMedia *med,
         { WA_SizeGadget, brd },
         { WA_SizeBRight, brd },
         { WA_SizeBBottom, brd },
-        { WA_MinWidth, 40 },
-        { WA_MinHeight, 30 },
+        { WA_Gadgets, (IPTR) gad },
+        { WA_MinWidth, 80 },
+        { WA_MinHeight, (IPTR) (scr->BarHeight + 38) },
         { WA_MaxWidth, (IPTR) ~0 },
         { WA_MaxHeight, (IPTR) ~0 },
         { WA_Activate, FALSE },
@@ -2310,6 +2635,7 @@ static BOOL h_media_open(Object *obj, struct IGData *my, struct IGMedia *med,
 
     if(!med->Win)
     {
+        h_media_unscroll(med, scr);
         DisposeDTObject(med->DTO);
         med->DTO = NULL;
         return FALSE;
@@ -2321,13 +2647,19 @@ static BOOL h_media_open(Object *obj, struct IGData *my, struct IGMedia *med,
     win->UserPort = my->MediaPort;
     ModifyIDCMP(win, IDCMP_IDCMPUPDATE | IDCMP_VANILLAKEY);
 
-    // Fill the inside of the window.
+    // Fill the inside of the window; with a border, as 44.10, one pixel less
+    // each way. The object then tells the scrollers' model what it shows,
+    // and the model passes its other notifications on to the port.
+    LONG brp = brd ? 1 : 0;
     struct TagItem gat[] =
     {
         { GA_Left, (IPTR) win->BorderLeft },
         { GA_Top, (IPTR) win->BorderTop },
-        { GA_RelWidth, (IPTR) (LONG) -(win->BorderLeft + win->BorderRight) },
-        { GA_RelHeight, (IPTR) (LONG) -(win->BorderTop + win->BorderBottom) },
+        { GA_RelWidth,
+          (IPTR) (LONG) -(win->BorderLeft + win->BorderRight + brp) },
+        { GA_RelHeight,
+          (IPTR) (LONG) -(win->BorderTop + win->BorderBottom + brp) },
+        { med->Scroll ? ICA_TARGET : TAG_IGNORE, (IPTR) med->Scroll },
         { TAG_DONE, 0 }
     };
 
@@ -2385,7 +2717,14 @@ static void h_media_close(Object *obj, struct IGData *my, struct IGMedia *med)
         med->Win->UserPort = NULL;
         ModifyIDCMP(med->Win, 0);
         Permit();
+
+        struct Screen *scr = med->Win->WScreen;
         CloseWindow(med->Win);
+
+        // The object before its scrollers: it notifies their model.
+        DisposeDTObject(med->DTO);
+        med->DTO = NULL;
+        h_media_unscroll(med, scr);
     }
 
     if(med->DTO)
@@ -4020,6 +4359,189 @@ DISPATCH(IGKeep)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_scroll_update
+// Description: IGScroll's OM_SET and OM_UPDATE, as 44.10's model: take the
+//              tops, visibles and totals given, step a top for an arrow, keep
+//              each top within what there is to show, then tell the members
+//              what changed, or everything once the object's layout is done
+//              (DTA_Sync). The object's DTA_Busy, DTA_Sync and DTA_Title go on
+//              to the window's port.
+// Input:       Class *cls:             IGScroll.
+//              Object *obj:            The model.
+//              struct opUpdate *msg:   OM_SET or OM_UPDATE.
+// Return:      IPTR:                   0
+//------------------------------------------------------------------------------
+static IPTR h_scroll_update(Class *cls, Object *obj, struct opUpdate *msg)
+{
+    static const Tag tid[6] =
+    {
+        DTA_TopVert, DTA_VisibleVert, DTA_TotalVert,
+        DTA_TopHoriz, DTA_VisibleHoriz, DTA_TotalHoriz
+    };
+
+    struct IGScrollData *my = INST_DATA(cls, obj);
+    struct TagItem *tgs = msg->opu_AttrList, *tag, prt[4], out[7];
+    size_t np = 0, no = 0;
+    BOOL all = FALSE;
+    LONG old[6];
+
+    memcpy(old, my->Val, sizeof(old));
+
+    while((tag = NextTagItem(&tgs)) != NULL)
+    {
+        switch(tag->ti_Tag)
+        {
+            case IGA_Scroll_Up:
+                my->Val[0]--;
+                break;
+
+            case IGA_Scroll_Down:
+                my->Val[0]++;
+                break;
+
+            case IGA_Scroll_Left:
+                my->Val[3]--;
+                break;
+
+            case IGA_Scroll_Right:
+                my->Val[3]++;
+                break;
+
+            case DTA_Sync:
+            case DTA_Busy:
+            case DTA_Title:
+                all = all || tag->ti_Tag == DTA_Sync;
+
+                if(np < 3)
+                {
+                    prt[np++] = *tag;
+                }
+                break;
+
+            default:
+                for(size_t i = 0; i < 6; i++)
+                {
+                    if(tag->ti_Tag == tid[i])
+                    {
+                        my->Val[i] = (LONG) tag->ti_Data;
+                    }
+                }
+                break;
+        }
+    }
+
+    // A top within 0 .. total - visible.
+    for(size_t i = 0; i < 6; i += 3)
+    {
+        if(my->Val[i] > my->Val[i + 2] - my->Val[i + 1])
+        {
+            my->Val[i] = my->Val[i + 2] - my->Val[i + 1];
+        }
+
+        if(my->Val[i] < 0)
+        {
+            my->Val[i] = 0;
+        }
+    }
+
+    // Dragging a knob is interim, as it was.
+    ULONG flg = msg->MethodID == OM_UPDATE ?
+                (msg->opu_Flags & OPUF_INTERIM) : 0;
+
+    for(size_t i = 0; i < 6; i++)
+    {
+        if(all || my->Val[i] != old[i])
+        {
+            out[no].ti_Tag = tid[i];
+            out[no++].ti_Data = (IPTR) my->Val[i];
+        }
+    }
+
+    if(no)
+    {
+        out[no].ti_Tag = TAG_DONE;
+        out[no].ti_Data = 0;
+
+        struct opUpdate opu = { OM_NOTIFY, out, msg->opu_GInfo, flg };
+        DoMethodA(obj, (Msg) &opu);
+    }
+
+    if(np)
+    {
+        prt[np].ti_Tag = TAG_DONE;
+        prt[np].ti_Data = 0;
+
+        struct opUpdate opu = { OM_UPDATE, prt, msg->opu_GInfo, flg };
+        DoMethodA(my->Port, (Msg) &opu);
+    }
+
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+// IGScrollDispatch - The dispatcher of the media windows' scrollers' model
+//                    (see BOOPSI_DEF(IGScroll)), a modelclass.
+// Input:             Pass through
+// Return:            Pass through
+//------------------------------------------------------------------------------
+DISPATCH(IGScroll)
+{
+    DISPATCH_HEAD;
+
+    switch(msg->MethodID)
+    {
+        case OM_NEW:
+        {
+            Object *nob = (Object *) DoSuperMethodA(cls, obj, msg);
+
+            if(nob)
+            {
+                struct IGScrollData *my = INST_DATA(cls, nob);
+                struct TagItem pot[] =
+                {
+                    { ICA_TARGET, (IPTR) ICTARGET_IDCMP },
+                    { TAG_DONE, 0 }
+                };
+
+                memset(my->Val, 0, sizeof(my->Val));
+                my->Port = NewObjectA(NULL, (ClassID) ICCLASS, pot);
+
+                if(!my->Port)
+                {
+                    struct opSet dsp = { OM_DISPOSE, NULL, NULL };
+                    DoSuperMethodA(cls, nob, (Msg) &dsp);
+                    nob = NULL;
+                }
+            }
+
+            return (IPTR) nob;
+        }
+
+        case OM_DISPOSE:
+        {
+            struct IGScrollData *my = INST_DATA(cls, obj);
+
+            if(my->Port)
+            {
+                DisposeObject(my->Port);
+            }
+            break;
+        }
+
+        // Not while it tells its members, one of which leads back here.
+        case OM_SET:
+        case OM_UPDATE:
+            return DoMethod(obj, ICM_CHECKLOOP) ? 0 :
+                   h_scroll_update(cls, obj, (struct opUpdate *) msg);
+
+        default:
+            break;
+    }
+
+    return DoSuperMethodA(cls, obj, msg);
+}
+
+//------------------------------------------------------------------------------
 // IGDispatch - MUI custom class dispatcher
 // Input:       Pass through
 // Return:      Pass through
@@ -4219,6 +4741,18 @@ inp_t gui_init(bool scr)
         return G_ERR;
     }
 
+    // The class of the media windows' scrollers' model (IGScroll), BOOPSI.
+    IGScrollClass = MakeClass(NULL, (ClassID) MODELCLASS, NULL,
+                              sizeof(struct CLASS_DATA(IGScroll)), 0);
+
+    if(!IGScrollClass)
+    {
+        GERR(tr(S_FMCC));
+        return G_ERR;
+    }
+
+    IGScrollClass->cl_Dispatcher.h_Entry = (HOOKFUNC) DISPATCH_GATE(IGScroll);
+
     // Create our GUI class.
     IGClass = (struct MUI_CustomClass *) MUI_CreateCustomClass
     (
@@ -4317,6 +4851,12 @@ void gui_exit(void)
     if(IGKeepClass)
     {
         MUI_DeleteCustomClass(IGKeepClass);
+    }
+
+    // The scrollers' class, once the media windows are gone.
+    if(IGScrollClass)
+    {
+        FreeClass(IGScrollClass);
     }
 # ifdef __amigaos4__
     if(IMUIMaster)
