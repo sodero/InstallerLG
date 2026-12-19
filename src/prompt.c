@@ -150,16 +150,13 @@ entry_p n_askchoice(entry_p contxt)
 
     // The choice is a 32 bit bitmask, refer to Installer.guide.
     const char *prt = str(prompt), *hlp = str(help), *chs[33] = { NULL };
-    int add[32], ndx = 0, off = 0;
+    int vis[32], ndx = 0, off = 0;
 
     // Pick up a string representation of all the options.
     for(entry_p *entry = choices->children; exists(*entry) && off < 32; entry++)
     {
         // Resolve once.
         char *opn = str(*entry);
-
-        // Save skip deltas. See (1).
-        add[ndx] = off - ndx;
 
         // From the Installer.guide:
         //
@@ -188,7 +185,8 @@ entry_p n_askchoice(entry_p contxt)
             // the string.
             if(*opn)
             {
-                // Something to show.
+                // Something to show, choice number 'off'.
+                vis[ndx] = off;
                 chs[ndx++] = opn;
             }
         }
@@ -238,20 +236,26 @@ entry_p n_askchoice(entry_p contxt)
         R_NUM(LG_FALSE);
     }
 
-    // Skipper and result.
-    int rm = 0, res = 0;
+    // The GUI counts the choices shown only. A hidden choice keeps its
+    // number: xad_rar hides the first of two by an empty name on AmigaOS 3,
+    // with (default 1), and must get 1 back. Like 44.10, a hidden default
+    // shows no choice selected and is the result unless the user picks one,
+    // also the 0 of no (default) (the test machine's probe, 2026-12-19).
+    // No (default) is (default 0).
+    int sel = -1, res = -1, cnt = 0;
 
-    // Cap / compute skipper.
-    if(ndx > 0 && ndx < 31 && ndx - add[ndx - 1] > 0 && ndx + add[ndx - 1] < 31)
+    while(cnt < 32 && chs[cnt])
     {
-        rm = add[ndx - 1];
+        sel = vis[cnt] == ndx ? cnt : sel;
+        cnt++;
     }
 
-    // Prompt user. Subtract skipper from default.
-    inp_t grc = gui_choice(prt, hlp, chs, ndx - rm, back != false, &res);
+    // Prompt user.
+    inp_t grc = gui_choice(prt, hlp, chs, sel, back != false, &res);
 
-    // Add skipper. Don't trust the GUI.
-    res += ((res < 32 && res >= 0) ? add[res] : 0);
+    // The number of the choice selected, or the default if none was. Don't
+    // trust the GUI.
+    res = (res >= 0 && res < cnt) ? vis[res] : ndx;
 
     // Is the back option available?
     if(back)

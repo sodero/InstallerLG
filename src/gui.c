@@ -2381,17 +2381,18 @@ MUIDSP IGRadio(Class *cls, Object *obj, struct MUIP_IG_Radio *msg)
     if(nms && *nms)
     {
         struct IGData *my = INST_DATA(cls, obj);
-        int32_t def = msg->Default;
+        int32_t def = msg->Default, cnt = 0;
 
-        // Make sure that the default value is a valid choice.
-        while(def && *nms)
+        while(nms[cnt])
         {
-            def--;
-            nms++;
+            cnt++;
         }
 
-        // Don't fail if it isn't, use a fallback of 0 instead.
-        def = !def ? msg->Default : 0;
+        // A negative default selects none, as the CBM installer does when
+        // the default choice is hidden: an active button past the last one,
+        // which MUI shows with no button selected and reads back as -1. Use
+        // 0 for any other default out of range.
+        def = def < 0 ? cnt : (def < cnt ? def : 0);
 
         // Unlike most other pages, this one is partly generated on the fly,
         // we have no choice.
