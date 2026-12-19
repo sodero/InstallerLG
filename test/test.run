@@ -61,3 +61,6 @@
 (user 0) (run (prompt "p") "echo my" (help "h") "script"); "","my script 0",""
 (run ((cat "echo " "blk"))) ; "","blk 0",""
 (set a "x") (run "echo" ((set b "y") (cat a b))) ; "","xy 0",""
+(user 2) (run ((cat "echo " "blk")) (prompt "p") (help "h") (confirm)) ; "","ph0 blk 0",""
+(run ((cat "echo " "nest" (safe)))) ; "","nest 0",""
+(run "echo" ((cat "a")) "b" (safe)) ; "","a b 0",""

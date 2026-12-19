@@ -20,6 +20,13 @@ typedef unsigned long IPTR;
 #endif
 
 //------------------------------------------------------------------------------
+// The id of the CONTXT that holds the options of (run), (execute) and (rexx),
+// refer to hoist() and con(). Any other CONTXT among their arguments is a block
+// of statements, ((cat "a" "b")), that gives a value. Other CONTXTs have id 0.
+//------------------------------------------------------------------------------
+#define LG_OPTCTX   1
+
+//------------------------------------------------------------------------------
 // File / dir type values according to the CBM installer documentation.
 //------------------------------------------------------------------------------
 #define LG_NONE     0

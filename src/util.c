@@ -982,9 +982,9 @@ char *get_optstr(entry_p contxt, opt_t type)
 //------------------------------------------------------------------------------
 // Name:        h_chlstr_value
 // Description: get_chlstr helper: does a child give a value? Options don't,
-//              nor does a CONTXT that is empty or holds options, such as the
-//              one the parser makes for the options of (run). Any other CONTXT
-//              is a block of statements.
+//              nor does an empty CONTXT or the one that holds the options of
+//              (run), (execute) and (rexx), refer to LG_OPTCTX. Any other
+//              CONTXT is a block of statements.
 // Input:       entry_p entry:  The child.
 // Return:      bool:           'true' if it gives a value, else 'false'.
 //------------------------------------------------------------------------------
@@ -1000,16 +1000,9 @@ static bool h_chlstr_value(entry_p entry)
         return true;
     }
 
-    // An empty CONTXT, or one with options in it, gives nothing.
-    for(entry_p *chl = entry->children; chl && exists(*chl); chl++)
-    {
-        if((*chl)->type == OPTION)
-        {
-            return false;
-        }
-    }
-
-    return entry->children && exists(entry->children[0]);
+    // The options of (run), or an empty CONTXT, give nothing.
+    return entry->id != LG_OPTCTX && entry->children &&
+           exists(entry->children[0]);
 }
 
 //------------------------------------------------------------------------------
@@ -1019,7 +1012,7 @@ static bool h_chlstr_value(entry_p entry)
 //              the value of its last statement, as in the CBM installer:
 //              SetupLJ runs (run ((cat "copy UEL to " #interface))). The
 //              CONTXT that holds the options of (run), (execute) and (rexx)
-//              is no block, refer to h_chlstr_value().
+//              is no block, refer to LG_OPTCTX.
 // Input:       entry_p contxt:  The context.
 //              bool pad:        Whitespace padding.
 // Return:      char *:          The concatenation of the string representations
@@ -1506,7 +1499,8 @@ size_t num_children(entry_p *vec)
 
 //------------------------------------------------------------------------------
 // Name:        con
-// Description: Find first sub context.
+// Description: Find the CONTXT of the options of (run), (execute) and (rexx),
+//              not a block among their values, refer to LG_OPTCTX.
 // Input:       entry_p contxt: Execution context.
 // Return:      entry_p:        Sub context if found, NULL otherwise.
 //------------------------------------------------------------------------------
@@ -1517,10 +1511,11 @@ entry_p con(entry_p contxt)
         return NULL;
     }
 
-    // Find first context among children.
+    // Find the context of the options among children.
     for(size_t cur = 0; exists(contxt->children[cur]); cur++)
     {
-        if(contxt->children[cur]->type == CONTXT)
+        if(contxt->children[cur]->type == CONTXT &&
+           contxt->children[cur]->id == LG_OPTCTX)
         {
             return contxt->children[cur];
         }
