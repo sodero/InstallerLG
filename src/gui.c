@@ -34,6 +34,9 @@
 # endif
 # include <proto/exec.h>
 # include <proto/datatypes.h>
+# include <datatypes/datatypesclass.h>
+# include <datatypes/textclass.h>
+# include <intuition/icclass.h>
 # include <proto/dos.h>
 # include <proto/graphics.h>
 # include <proto/intuition.h>
@@ -141,12 +144,32 @@ Object *DoSuperNew(struct IClass *cl, Object *obj, ...)
 Object *Win;
 
 //------------------------------------------------------------------------------
+// IG - An open (showmedia): a picture in an MUI window, or any other datatype
+// object, in an Intuition window of its own unless it's a sound or music.
+//------------------------------------------------------------------------------
+struct IGMedia
+{
+    struct IGMedia *Next;
+    IPTR ID;
+    Object *Pic;
+    Object *DTO;
+    struct Window *Win;
+    char Title[80];
+};
+
+//------------------------------------------------------------------------------
 // IG - Class members
 //------------------------------------------------------------------------------
 CLASS_DEF(IG)
 {
     // Timer.
     struct MUI_InputHandlerNode Ticker;
+
+    // Open media, and the message port that their windows share, served by
+    // an input handler.
+    struct IGMedia *Media;
+    struct MsgPort *MediaPort;
+    struct MUI_InputHandlerNode MediaInput;
 
     // Backdrop screen / window.
     struct Screen *Scr;
@@ -231,17 +254,13 @@ CLASS_DEF(IGKeep)
 #define MUIM_IG_GetScreenProp       (TAGBASE_LG + 129)
 #define MUIM_IG_GetWindowProp       (TAGBASE_LG + 130)
 #define MUIM_IG_About               (TAGBASE_LG + 131)
+#define MUIM_IG_MediaInput          (TAGBASE_LG + 132)
+#define MUIM_IG_CloseAllMedia       (TAGBASE_LG + 133)
 
 //------------------------------------------------------------------------------
 // IG - Attributes
 //------------------------------------------------------------------------------
 #define MUIA_IG_UseCustomScreen     (TAGBASE_LG + 201)
-
-//------------------------------------------------------------------------------
-// IG - Media ID
-//------------------------------------------------------------------------------
-#define MUIA_IG_MediaBase           (TAGBASE_LG + 301)
-#define MUIA_IG_MediaMax            (TAGBASE_LG + 399)
 
 //------------------------------------------------------------------------------
 // IG - Init parameters
@@ -2080,59 +2099,468 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 }
 
 //------------------------------------------------------------------------------
-// IGCloseMedia -  FIXME
-// Input:          FIXME
-// Return:         G_TRUE / G_FALSE
+// Name:        h_media_find
+// Description: Find an open (showmedia) by its ID.
+// Input:       struct IGData *my:  Instance data.
+//              IPTR mid:           Media ID.
+// Return:      struct IGMedia *:   The media, NULL if there's none.
 //------------------------------------------------------------------------------
-MUIDSP IGCloseMedia(Class *cls, Object *obj, const struct MUIP_IG_CloseMedia
-    *msg)
+static struct IGMedia *h_media_find(struct IGData *my, IPTR mid)
 {
-    // Silence.
-    (void) cls;
+    struct IGMedia *med = my->Media;
 
-    // Compute user data value.
-    IPTR mid = msg->MediaID + MUIA_IG_MediaBase;
-
-
-    // Is the media ID valid?
-    if(mid > MUIA_IG_MediaMax)
+    while(med && med->ID != mid)
     {
-        // Invalid / non existing ID.
-        return G_FALSE;
+        med = med->Next;
     }
 
-    // Is the ID in use?
-    Object *win = (Object *) DoMethod(_app(obj), MUIM_FindUData, mid);
+    return med;
+}
 
-    if(!win)
+//------------------------------------------------------------------------------
+// Name:        h_media_geometry
+// Description: Window size and position of a (showmedia), as CBM Installer
+//              44.10 computes them. small, medium and large are a third, a
+//              half and all of the screen, less small margins; the first word
+//              of a size gives the width and the second the height. Without a
+//              size, the media's own size and the window border, or 320 x 256.
+//              The position words place the window at an edge, with a margin
+//              of 1/160 of the screen width or 1/128 of its height (below the
+//              title bar), or in the middle.
+// Input:       struct Screen *scr: The screen.
+//              IPTR act:           G_* flags of the (showmedia).
+//              LONG *xp, *yp:      Out: the left and top edge.
+//              LONG *xs, *ys:      In: the media's own size, 0 if unknown.
+//                                  Out: the window size.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_media_geometry(struct Screen *scr, IPTR act, LONG *xp, LONG *yp,
+                             LONG *xs, LONG *ys)
+{
+    LONG sw = scr->Width, sh = scr->Height, bar = scr->BarHeight;
+
+    // Width: 0 none, 1 small, 2 medium, 3 large. The height is the same
+    // unless the size has a second word, G_LESS or G_MORE (h_size() in
+    // media.c): small_medium, medium_small, large_small and small_large,
+    // medium_large, large_medium.
+    int wcl = (act & G_SMALL) ? 1 : (act & G_MEDIUM) ? 2 :
+              (act & G_LARGE) ? 3 : 0, hcl = wcl;
+
+    if(act & G_LESS)
     {
-        // Invalid / non existing ID.
-        return G_FALSE;
+        hcl = wcl == 1 ? 2 : 1;
+    }
+    else if(act & G_MORE)
+    {
+        hcl = wcl == 3 ? 2 : 3;
     }
 
-    set(win, MUIA_Window_Open, FALSE);
+    // The border, title bar and size gadget of a window with a border.
+    LONG bdw = 0, bdh = 0;
+
+    if(act & G_BORDER)
+    {
+        bdw = scr->WBorLeft + scr->WBorRight + 4;
+        bdh = scr->WBorTop + (scr->Font ? scr->Font->ta_YSize : 8) + 1 +
+              scr->WBorBottom + 2;
+    }
+
+    LONG wid = wcl == 1 ? (sw - sw * 3 / 80) / 3 :
+               wcl == 2 ? (sw - sw * 2 / 80) / 2 :
+               wcl == 3 ? sw - sw / 80 : *xs ? *xs + bdw : 320,
+         hgt = hcl == 1 ? ((sh - bar) - sh * 3 / 64) / 3 :
+               hcl == 2 ? ((sh - bar) - sh * 2 / 64) / 2 :
+               hcl == 3 ? (sh - bar) - sh / 64 : *ys ? *ys + bdh : 256;
+
+    // Never larger than the screen.
+    *xs = wid > sw ? sw : wid;
+    *ys = hgt > sh ? sh : hgt;
+
+    *xp = (act & G_LEFT) ? sw / 160 :
+          (act & G_RIGHT) ? sw - sw / 160 - *xs : (sw - *xs) / 2;
+
+    *yp = (act & G_UPPER) ? bar + sh / 128 :
+          (act & G_LOWER) ? sh - sh / 128 - *ys : (sh - *ys) / 2;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_media_open
+// Description: Create the datatype object of a (showmedia) that isn't a
+//              picture and, unless it's a sound or music, put it in a window
+//              of its own on the installer's screen, as CBM Installer 44.10
+//              does: not activated, no close gadget; with a border it can be
+//              moved, sized and put behind, without one it's a backdrop. The
+//              media windows share a message port, served by an input handler
+//              (MUIM_IG_MediaInput).
+// Input:       Object *obj:        The installer window.
+//              struct IGData *my:  Its instance data.
+//              struct IGMedia *med:The new media.
+//              STRPTR nam:         File name.
+//              ULONG gid:          Datatype group ID.
+//              IPTR act:           G_* flags of the (showmedia).
+// Return:      BOOL:               TRUE on success, FALSE otherwise.
+//------------------------------------------------------------------------------
+static BOOL h_media_open(Object *obj, struct IGData *my, struct IGMedia *med,
+                         STRPTR nam, ULONG gid, IPTR act)
+{
+    struct Screen *scr = NULL;
+    get(obj, MUIA_Window_Screen, &scr);
+
+    if(!scr)
+    {
+        return FALSE;
+    }
+
+    // The four flags are always given, as 44.10 does. ICTARGET_IDCMP: the
+    // object's notifications (DTA_Sync, DTA_Busy) come as IDCMPUPDATE.
+    struct TagItem dtt[] =
+    {
+        { DTA_SourceType, DTST_FILE },
+        { DTA_TextAttr, (IPTR) scr->Font },
+        { GA_Immediate, TRUE },
+        { GA_RelVerify, TRUE },
+        { ICA_TARGET, (IPTR) ICTARGET_IDCMP },
+        { TDTA_WordWrap, (act & G_WORDWRAP) ? TRUE : FALSE },
+        { DTA_ControlPanel, (act & G_PANEL) ? TRUE : FALSE },
+        { DTA_Repeat, (act & G_REPEAT) ? TRUE : FALSE },
+        { DTA_Immediate, (act & G_PLAY) ? TRUE : FALSE },
+        { TAG_DONE, 0 }
+    };
+
+    med->DTO = NewDTObjectA((APTR) nam, dtt);
+
+    if(!med->DTO)
+    {
+        return FALSE;
+    }
+
+    // Sound and music need no window.
+    if(gid == GID_SOUND || gid == GID_MUSIC)
+    {
+        return TRUE;
+    }
+
+    // The port shared by the media windows, and its input handler.
+    if(!my->MediaPort)
+    {
+        my->MediaPort = CreateMsgPort();
+
+        if(!my->MediaPort)
+        {
+            DisposeDTObject(med->DTO);
+            med->DTO = NULL;
+            return FALSE;
+        }
+
+        my->MediaInput.ihn_Object = obj;
+        my->MediaInput.ihn_Signals = 1UL << my->MediaPort->mp_SigBit;
+        my->MediaInput.ihn_Flags = 0;
+        my->MediaInput.ihn_Method = MUIM_IG_MediaInput;
+        DoMethod(_app(obj), MUIM_Application_AddInputHandler, &my->MediaInput);
+    }
+
+    // The media's own size, used when the script gives none.
+    ULONG nmw = 0, nmh = 0;
+    struct TagItem nmt[] =
+    {
+        { DTA_NominalHoriz, (IPTR) &nmw },
+        { DTA_NominalVert, (IPTR) &nmh },
+        { TAG_DONE, 0 }
+    };
+
+    GetDTAttrsA(med->DTO, nmt);
+
+    LONG xps, yps, xsz = (LONG) nmw, ysz = (LONG) nmh;
+    h_media_geometry(scr, act, &xps, &yps, &xsz, &ysz);
+
+    // The window's title is the file's name, as in 44.10, until the object
+    // names what it shows (DTA_Title, e.g. a guide's node).
+    strncpy(med->Title, (char *) FilePart(nam), sizeof(med->Title) - 1);
+
+    IPTR brd = (act & G_BORDER) ? TRUE : FALSE;
+    struct TagItem wnt[] =
+    {
+        { WA_Left, (IPTR) xps },
+        { WA_Top, (IPTR) yps },
+        { WA_Width, (IPTR) xsz },
+        { WA_Height, (IPTR) ysz },
+        { WA_CustomScreen, (IPTR) scr },
+        { WA_AutoAdjust, TRUE },
+        { WA_DepthGadget, brd },
+        { WA_DragBar, brd },
+        { WA_SizeGadget, brd },
+        { WA_SizeBRight, brd },
+        { WA_SizeBBottom, brd },
+        { WA_MinWidth, 40 },
+        { WA_MinHeight, 30 },
+        { WA_MaxWidth, (IPTR) ~0 },
+        { WA_MaxHeight, (IPTR) ~0 },
+        { WA_Activate, FALSE },
+        { WA_NoCareRefresh, TRUE },
+        { WA_SmartRefresh, TRUE },
+        { WA_Borderless, !brd },
+        { WA_Backdrop, !brd },
+        { WA_RMBTrap, TRUE },
+        { WA_Title, (IPTR) med->Title },
+        { WA_IDCMP, 0 },
+        { TAG_DONE, 0 }
+    };
+
+    med->Win = OpenWindowTagList(NULL, wnt);
+
+    if(!med->Win)
+    {
+        DisposeDTObject(med->DTO);
+        med->DTO = NULL;
+        return FALSE;
+    }
+
+    // Share the port, then ask for the object's notifications (DTA_Sync,
+    // DTA_Busy) and for keys, as 44.10 does.
+    struct Window *win = med->Win;
+    win->UserPort = my->MediaPort;
+    ModifyIDCMP(win, IDCMP_IDCMPUPDATE | IDCMP_VANILLAKEY);
+
+    // Fill the inside of the window.
+    struct TagItem gat[] =
+    {
+        { GA_Left, (IPTR) win->BorderLeft },
+        { GA_Top, (IPTR) win->BorderTop },
+        { GA_RelWidth, (IPTR) (LONG) -(win->BorderLeft + win->BorderRight) },
+        { GA_RelHeight, (IPTR) (LONG) -(win->BorderTop + win->BorderBottom) },
+        { TAG_DONE, 0 }
+    };
+
+    SetDTAttrsA(med->DTO, NULL, NULL, gat);
+    AddDTObject(win, NULL, med->DTO, -1);
+    RefreshDTObjectA(med->DTO, win, NULL, NULL);
+
+    // The new window stays in front of the installer window, as in 44.10
+    // (the user, 2026-12-19: "do like 44.10"); its depth gadget puts it
+    // behind.
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_media_close
+// Description: Close a (showmedia): its window, if any, and its object.
+// Input:       Object *obj:        The installer window.
+//              struct IGData *my:  Its instance data.
+//              struct IGMedia *med:The media, no longer in the list.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_media_close(Object *obj, struct IGData *my, struct IGMedia *med)
+{
+    // A picture, in an MUI window.
+    if(med->Pic)
+    {
+        set(med->Pic, MUIA_Window_Open, FALSE);
+        DoMethod(_app(obj), OM_REMMEMBER, med->Pic);
+        MUI_DisposeObject(med->Pic);
+    }
+
+    // Anything else, maybe in a window that shares the media port.
+    if(med->Win)
+    {
+        RemoveDTObject(med->Win, med->DTO);
+
+        // Reply what is left for this window in the port, then close it.
+        Forbid();
+
+        struct Node *nod = my->MediaPort->mp_MsgList.lh_Head;
+
+        while(nod->ln_Succ)
+        {
+            struct Node *nxt = nod->ln_Succ;
+
+            if(((struct IntuiMessage *) nod)->IDCMPWindow == med->Win)
+            {
+                Remove(nod);
+                ReplyMsg((struct Message *) nod);
+            }
+
+            nod = nxt;
+        }
+
+        med->Win->UserPort = NULL;
+        ModifyIDCMP(med->Win, 0);
+        Permit();
+        CloseWindow(med->Win);
+    }
+
+    if(med->DTO)
+    {
+        DisposeDTObject(med->DTO);
+    }
+
+    free(med);
+}
+
+//------------------------------------------------------------------------------
+// IGMediaInput - Serve the media windows' port: refresh an object when its
+//                layout is done (DTA_Sync) and show the busy pointer while
+//                it works (DTA_Busy). Keys are ignored, as in 44.10.
+// Input:         -
+// Return:        0
+//------------------------------------------------------------------------------
+MUIDSP IGMediaInput(Class *cls, Object *obj)
+{
+    struct IGData *my = INST_DATA(cls, obj);
+    struct IntuiMessage *imsg;
+
+    (void) obj;
+
+    while(my->MediaPort &&
+          (imsg = (struct IntuiMessage *) GetMsg(my->MediaPort)) != NULL)
+    {
+        if(imsg->Class == IDCMP_IDCMPUPDATE)
+        {
+            struct IGMedia *med = my->Media;
+
+            while(med && (!med->Win || med->Win != imsg->IDCMPWindow))
+            {
+                med = med->Next;
+            }
+
+            if(med)
+            {
+                struct TagItem *tgs = (struct TagItem *) imsg->IAddress,
+                               *bsy = FindTagItem(DTA_Busy, tgs);
+
+                if(bsy)
+                {
+                    struct TagItem bpt[] =
+                    {
+                        { WA_BusyPointer, bsy->ti_Data ? TRUE : FALSE },
+                        { TAG_DONE, 0 }
+                    };
+
+                    SetWindowPointerA(med->Win, bpt);
+                }
+
+                if(FindTagItem(DTA_Sync, tgs))
+                {
+                    RefreshDTObjectA(med->DTO, med->Win, NULL, NULL);
+                }
+
+                // A title of its own, e.g. a guide's node: keep a copy, the
+                // window refers to it.
+                const struct TagItem *ttl = FindTagItem(DTA_Title, tgs);
+
+                if(ttl && ttl->ti_Data)
+                {
+                    strncpy(med->Title, (char *) ttl->ti_Data,
+                            sizeof(med->Title) - 1);
+                    SetWindowTitles(med->Win, (STRPTR) med->Title,
+                                    (STRPTR) ~0);
+                }
+            }
+        }
+
+        ReplyMsg((struct Message *) imsg);
+    }
+
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+// IGCloseAllMedia - Close every open media, and the port of their windows:
+//                   before the installer window and its screen close, as in
+//                   44.10.
+// Input:            -
+// Return:           G_TRUE
+//------------------------------------------------------------------------------
+MUIDSP IGCloseAllMedia(Class *cls, Object *obj)
+{
+    struct IGData *my = INST_DATA(cls, obj);
+
+    while(my->Media)
+    {
+        struct IGMedia *med = my->Media;
+        my->Media = med->Next;
+        h_media_close(obj, my, med);
+    }
+
+    if(my->MediaPort)
+    {
+        struct Message *rem;
+
+        DoMethod(_app(obj), MUIM_Application_RemInputHandler, &my->MediaInput);
+
+        while((rem = GetMsg(my->MediaPort)) != NULL)
+        {
+            ReplyMsg(rem);
+        }
+
+        DeleteMsgPort(my->MediaPort);
+        my->MediaPort = NULL;
+    }
+
     return G_TRUE;
 }
 
 //------------------------------------------------------------------------------
-// IGSetMedia -  FIXME
-// Input:        FIXME
-// Return:       G_TRUE / G_FALSE / G_ERR.
+// IGCloseMedia - Close a (showmedia).
+// Input:         MediaID - The media ID.
+// Return:        G_TRUE / G_FALSE (no such media).
 //------------------------------------------------------------------------------
-MUIDSP IGSetMedia(Class *cls, Object *obj, const struct MUIP_IG_SetMedia *msg)
+MUIDSP IGCloseMedia(Class *cls, Object *obj, const struct MUIP_IG_CloseMedia
+    *msg)
 {
-    // Silence.
-    (void) cls;
-    (void) obj;
+    struct IGData *my = INST_DATA(cls, obj);
+    struct IGMedia **pre = &my->Media;
 
-    // Do we have anything to do?
-    if(!msg->MediaID)
+    while(*pre && (*pre)->ID != msg->MediaID)
     {
-        // Invalid ID.
+        pre = &(*pre)->Next;
+    }
+
+    if(!*pre)
+    {
+        // Invalid / non existing ID.
         return G_FALSE;
     }
 
-    // Dummy.
+    struct IGMedia *med = *pre;
+    *pre = med->Next;
+    h_media_close(obj, my, med);
+    return G_TRUE;
+}
+
+//------------------------------------------------------------------------------
+// IGSetMedia - Perform a (setmedia) action: a DTM_TRIGGER with the STM_*
+//              function, as 44.10 does. Pictures, in MUI windows, take none.
+// Input:       MediaID - The media ID.
+//              Action - STM_*.
+//              Parameter - The string of STM_COMMAND, the number of
+//                          STM_LOCATE, else 0.
+// Return:      G_TRUE / G_FALSE (no such media).
+//------------------------------------------------------------------------------
+MUIDSP IGSetMedia(Class *cls, Object *obj, const struct MUIP_IG_SetMedia *msg)
+{
+    struct IGData *my = INST_DATA(cls, obj);
+    struct IGMedia *med = h_media_find(my, msg->MediaID);
+
+    (void) obj;
+
+    if(!med)
+    {
+        // Invalid / non existing ID.
+        return G_FALSE;
+    }
+
+    if(med->DTO)
+    {
+        struct dtTrigger dtt;
+
+        dtt.MethodID = DTM_TRIGGER;
+        dtt.dtt_GInfo = NULL;
+        dtt.dtt_Function = (ULONG) msg->Action;
+        dtt.dtt_Data = (APTR) msg->Parameter;
+
+        DoDTMethodA(med->DTO, med->Win, NULL, (Msg) &dtt);
+    }
+
     return G_TRUE;
 }
 
@@ -2234,52 +2662,45 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
         IPTR xs = 0, ys = 0, yp = MUIV_Window_TopEdge_Centered,
               xp = MUIV_Window_LeftEdge_Centered;
 
-        // Set size explicitly?
-        if(msg->Action & G_SIZE)
-        {
-            // Get screen dimensions.
-            struct Screen *scr = NULL;
-            get(obj, MUIA_Window_Screen, &scr);
+        // A picture with a size and a border: 44.10's size and position.
+        // Without them: its own size, placed with MUI's values.
+        struct Screen *scr = NULL;
+        get(obj, MUIA_Window_Screen, &scr);
 
-            // Can we not have a screen?
-            if(scr)
+        if((msg->Action & G_SIZE) && (msg->Action & G_BORDER) && scr)
+        {
+            LONG lft, top, wid = 0, hgt = 0;
+            h_media_geometry(scr, msg->Action, &lft, &top, &wid, &hgt);
+            xs = (IPTR) wid;
+            ys = (IPTR) hgt;
+            xp = (IPTR) lft;
+            yp = (IPTR) top;
+        }
+        else
+        {
+            // Explicit horizontal placement?
+            if(msg->Action & G_HORIZ)
             {
-                // Screen / 2 (large) 4 (medium) 8 (small).
-                xs = scr->Width >> ((msg->Action & G_SMALL) ? 3 :
-                                    (msg->Action & G_LARGE) ? 1 : 2);
-
-                // Height of the window depends on the width.
-                ys = (msg->Action & G_MORE) ? scr->Height >>
-                     ((msg->Action & G_LARGE) ? 2 : 1) :
-                     (msg->Action & G_LESS) ? scr->Height >>
-                     ((msg->Action & G_SMALL) ? 2 : 3) :
-                     scr->Height >> ((msg->Action & G_SMALL) ? 3 :
-                                     (msg->Action & G_LARGE) ? 1 : 2);
+                xp = (msg->Action & G_LEFT) ? 0 :
+#if !defined(__AROS__) && !defined(__VBCC__)
+                    // This doesn't work on AROS.
+                    MUIV_Window_LeftEdge_Right(0);
+#else
+                    MUIV_Window_LeftEdge_Centered;
+#endif /* !defined(__AROS__) && !defined(__VBCC__) */
             }
-        }
 
-        // Explicit horizontal placement?
-        if(msg->Action & G_HORIZ)
-        {
-            xp = (msg->Action & G_LEFT) ? 0 :
+            // Explicit vertical placement?
+            if(msg->Action & G_VERT)
+            {
+                yp = (msg->Action & G_UPPER) ? 0 :
 #if !defined(__AROS__) && !defined(__VBCC__)
-                // This doesn't work on AROS.
-                MUIV_Window_LeftEdge_Right(0);
+                    // This doesn't work on AROS.
+                    MUIV_Window_TopEdge_Bottom(0);
 #else
-                MUIV_Window_LeftEdge_Centered;
+                    MUIV_Window_TopEdge_Centered;
 #endif /* !defined(__AROS__) && !defined(__VBCC__) */
-        }
-
-        // Explicit vertical placement?
-        if(msg->Action & G_VERT)
-        {
-            yp = (msg->Action & G_UPPER) ? 0 :
-#if !defined(__AROS__) && !defined(__VBCC__)
-                // This doesn't work on AROS.
-                MUIV_Window_TopEdge_Bottom(0);
-#else
-                MUIV_Window_TopEdge_Centered;
-#endif /* !defined(__AROS__) && !defined(__VBCC__) */
+            }
         }
 
         // Proper window unless borderless is set.
@@ -2293,7 +2714,6 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
                 my->Scr ? MUIA_Window_Screen : TAG_IGNORE, my->Scr,
                 MUIA_Window_TopEdge, yp,
                 MUIA_Window_LeftEdge, xp,
-                MUIA_UserData, msg->MediaID,
                 xs ? MUIA_Window_Width : TAG_IGNORE, xs,
                 ys ? MUIA_Window_Height : TAG_IGNORE, ys,
                 MUIA_Window_Activate, FALSE,
@@ -2322,7 +2742,6 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
                 MUIA_Window_TopEdge, yp,
                 MUIA_Window_LeftEdge, xp,
                 MUIA_Window_DragBar, FALSE,
-                MUIA_UserData, msg->MediaID,
                 MUIA_Window_Activate, FALSE,
                 MUIA_Window_Borderless, TRUE,
                 MUIA_Window_SizeGadget, FALSE,
@@ -2337,14 +2756,13 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
         }
     }
 
-    // On success, let the application manage the new window. Make sure that
-    // the installer window is in front of it.
+    // On success, let the application manage the new window. It stays in
+    // front of the installer window, as in 44.10.
     if(win)
     {
         DoMethod(_app(obj), OM_ADDMEMBER, win);
         set(win, MUIA_Window_Open, TRUE);
         DoMethod(win, MUIM_Show);
-        DoMethod(obj, MUIM_Window_ToFront);
     }
 
     // FIXME
@@ -2352,84 +2770,72 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
 }
 
 //------------------------------------------------------------------------------
-// IGShowMedia -  FIXME
-// Input:         MediaID - Output FIXME
-//                Media - Media file.
-//                Action - FIXME
-// Return:        G_TRUE / G_FALSE / G_ERR.
+// IGShowMedia - Show a (showmedia): a picture in an MUI window, anything else
+//               datatypes can open as 44.10 does (h_media_open).
+// Input:        MediaID - Out: the media ID.
+//               Media - Media file.
+//               Action - G_* flags.
+// Return:       G_TRUE / G_FALSE (could not be shown) / G_ERR (no file name).
 //------------------------------------------------------------------------------
 MUIDSP IGShowMedia(Class *cls, Object *obj, struct MUIP_IG_ShowMedia *msg)
 {
-    // Silence.
-    (void) cls;
+    struct IGData *my = INST_DATA(cls, obj);
 
     // ID counter.
-    static int32_t mid;
+    static IPTR mid;
 
-    // Test name and cap the number of open files.
-    if(mid + MUIA_IG_MediaBase <= MUIA_IG_MediaMax && msg->Media)
+    if(!msg->Media)
     {
-        // And we need permission to read from the file.
-        BPTR flk = Lock((STRPTR) msg->Media, ACCESS_READ);
-
-        if(flk)
-        {
-            // Check datatype before opening the file for real.
-            struct DataType *dtp = ObtainDataTypeA(DTST_FILE, (APTR) flk, NULL);
-
-            if(dtp)
-            {
-                // Get group ID of datatype.
-                const struct DataTypeHeader *dth = dtp->dtn_Header;
-                ULONG gid = dth->dth_GroupID;
-
-                // Free datatype resources and release lock.
-                ReleaseDataType(dtp);
-                UnLock(flk);
-
-                // We only support pictures at the moment.
-                if(gid == GID_PICTURE)
-                {
-                    DoMethod(obj, MUIM_IG_ShowPicture,
-                             mid + MUIA_IG_MediaBase,
-                             msg->Media, msg->Action);
-
-                    // Return current media ID.
-                    *((int32_t *) msg->MediaID) = mid;
-
-                    // Next ID.
-                    mid++;
-
-                    // FIXME.
-                    return G_TRUE;
-                }
-                else
-                {
-                    /*
-                    case GID_SYSTEM:
-                    case GID_TEXT:
-                    case GID_DOCUMENT:
-                    case GID_SOUND:
-                    case GID_INSTRUMENT:
-                    case GID_MUSIC:
-                    case GID_ANIMATION:
-                    case GID_MOVIE:
-                    */
-                    // FIXME - ID?.
-                    return G_FALSE;
-                }
-
-            }
-            else
-            {
-                // Unknown data.
-                UnLock(flk);
-            }
-        }
+        // Invalid input.
+        return G_ERR;
     }
 
-    // Invalid input.
-    return G_ERR;
+    // The datatype group, if the file can be read.
+    BPTR flk = Lock((STRPTR) msg->Media, ACCESS_READ);
+    struct DataType *dtp = NULL;
+    ULONG gid = 0;
+
+    if(flk)
+    {
+        dtp = ObtainDataTypeA(DTST_FILE, (APTR) flk, NULL);
+
+        if(dtp)
+        {
+            gid = dtp->dtn_Header->dth_GroupID;
+            ReleaseDataType(dtp);
+        }
+
+        UnLock(flk);
+    }
+
+    struct IGMedia *med = dtp ? calloc(1, sizeof(struct IGMedia)) : NULL;
+
+    if(!med)
+    {
+        // Unknown data, or out of memory.
+        return G_FALSE;
+    }
+
+    med->ID = mid;
+
+    if(gid == GID_PICTURE)
+    {
+        med->Pic = (Object *) DoMethod(obj, MUIM_IG_ShowPicture, mid,
+                                       msg->Media, msg->Action);
+    }
+
+    if(!med->Pic && (gid == GID_PICTURE ||
+       !h_media_open(obj, my, med, (STRPTR) msg->Media, gid, msg->Action)))
+    {
+        free(med);
+        return G_FALSE;
+    }
+
+    // Keep it, and return its ID.
+    med->Next = my->Media;
+    my->Media = med;
+    *((int32_t *) msg->MediaID) = (int32_t) mid++;
+    return G_TRUE;
 }
 
 //------------------------------------------------------------------------------
@@ -3702,6 +4108,12 @@ DISPATCH(IG)
         case MUIM_IG_ShowPicture:
             return IGShowPicture(cls, obj, (struct MUIP_IG_ShowPicture *) msg);
 
+        case MUIM_IG_MediaInput:
+            return IGMediaInput(cls, obj);
+
+        case MUIM_IG_CloseAllMedia:
+            return IGCloseAllMedia(cls, obj);
+
         case MUIM_IG_Abort:
             return IGAbort(cls, obj, (struct MUIP_IG_Abort *) msg);
 
@@ -3883,7 +4295,8 @@ void gui_exit(void)
         struct Screen *scr = (struct Screen *)
         DoMethod(Win, MUIM_IG_GetCustomScreen);
 
-        // Close window.
+        // Close media, then the window.
+        DoMethod(Win, MUIM_IG_CloseAllMedia);
         set(Win, MUIA_Window_Open, FALSE);
 
         // Destroy application.
@@ -4342,9 +4755,9 @@ void gui_effect(int32_t eff, int32_t cl1, int32_t cl2)
 
 //------------------------------------------------------------------------------
 // Name:        gui_closemedia
-// Description: FIXME
+// Description: Close a (showmedia).
 // Input:       int32_t mid:    Media ID.
-// Return:      FIXME
+// Return:      G_TRUE
 //------------------------------------------------------------------------------
 inp_t gui_closemedia(int32_t mid)
 {
@@ -4358,38 +4771,50 @@ inp_t gui_closemedia(int32_t mid)
 
 //------------------------------------------------------------------------------
 // Name:        gui_setmedia
-// Description: FIXME
-// Input:       int32_t mid:        Media ID
-//              int32_t act:        Action
-//              const char* par:    Parameter
-// Return:      FIXME
+// Description: Perform a (setmedia) action.
+// Input:       int32_t mid:        Media ID.
+//              int32_t act:        Action, STM_*.
+//              const char* par:    The string parameter (command), or NULL.
+//              const int32_t *val: The number parameter (locate), or NULL.
+// Return:      G_TRUE
 //------------------------------------------------------------------------------
-inp_t gui_setmedia(int32_t mid, int32_t act, const char *par)
+inp_t gui_setmedia(int32_t mid, int32_t act, const char *par,
+                   const int32_t *val)
 {
 #if defined(AMIGA) && !defined(LG_TEST)
-    DoMethod(Win, MUIM_IG_SetMedia, mid, act, par);
+    DoMethod(Win, MUIM_IG_SetMedia, mid, act,
+             par ? (IPTR) par : val ? (IPTR) *val : 0);
 #else
-    OUT("%d:%d:%s\n", mid, act, par ? par : "_");
+    if(val)
+    {
+        OUT("%d:%d:%d\n", mid, act, *val);
+    }
+    else
+    {
+        OUT("%d:%d:%s\n", mid, act, par ? par : "_");
+    }
 #endif /* defined(AMIGA) && !defined(LG_TEST) */
     return G_TRUE;
 }
 
 //------------------------------------------------------------------------------
 // Name:        gui_showmedia
-// Description: FIXME
-// Input:       FIXME
-// Return:      FIXME
+// Description: Show a media file.
+// Input:       int32_t *mid:   Out: the media ID.
+//              const char *mda:The file.
+//              int32_t act:    G_* flags.
+// Return:      G_TRUE on success, G_FALSE / G_ERR if it could not be shown.
 //------------------------------------------------------------------------------
 inp_t gui_showmedia(int32_t *mid, const char* mda, int32_t act)
 {
 #if defined(AMIGA) && !defined(LG_TEST)
-    DoMethod(Win, MUIM_IG_ShowMedia, mid, mda, act);
+    return (inp_t) DoMethod(Win, MUIM_IG_ShowMedia, mid, mda, act);
 #else
     static int32_t num;
     *mid = num++;
     OUT("%d:%d:%s\n", *mid, act, mda ? mda : "_");
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
     return G_TRUE;
+#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------

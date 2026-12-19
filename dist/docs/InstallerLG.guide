@@ -97,6 +97,13 @@ The (database) function supports a new attribute, 'os', that makes it
 possible for scripts to get the host OS without the guesswork used by
 many multiplatform installers.
 
+The attribute 'fpu-model' tells which FPU there is: 'FPU40' (the FPU of
+a 68040 or 68060), '68882', '68881' or 'NOFPU'. The attribute 'fpu'
+answers as the CBM installer does, '68881' with any FPU, which is what
+many scripts expect. Both are answered on AmigaOS 3 only, 'Unknown'
+elsewhere. The CBM installer answers 'unknown' for 'fpu-model', so a
+script that is to run with both installers can fall back to 'fpu'.
+
 Since InstallerLG is compatible with the latest Installer for AmigaOS
 3, it has features not present in the AmigaOS 4 Installer (which must
 be an older implementation, despite being labeled V53.x), for example
@@ -143,6 +150,7 @@ Russian translation.
 - Improved V44.10 compatibility.
 - SYNTAX switch for checking the syntax of a script without executing it.
 - C-style comments, /* ... */, an extension of InstallerNG, are accepted.
+- (database "fpu") as the CBM installer, (database "fpu-model") for the FPU.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.

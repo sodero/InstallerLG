@@ -238,17 +238,31 @@ static char *h_os_name(void)
 //------------------------------------------------------------------------------
 // Name:        h_fpu_name
 // Description: Helper for n_database. Get FPU type.
-// Input:       ---
+// Input:       bool model: The FPU it is ("fpu-model"), not what CBM
+//                          Installer 44.10 says ("fpu").
 // Return:      char *: FPU type.
 //------------------------------------------------------------------------------
-static char *h_fpu_name(void)
+static char *h_fpu_name(bool model)
 {
 #if defined(__amigaos3__) && !defined(LG_TEST)
     UWORD flags = SysBase->AttnFlags;
 
-    if(flags & AFF_FPU40)
+    // "fpu-model": the most exact flag first, as exec sets AFF_68881 with
+    // every FPU.
+    if(model)
     {
-        return "FPU40";
+        return (flags & AFF_FPU40) ? "FPU40" :
+               (flags & AFF_68882) ? "68882" :
+               (flags & AFF_68881) ? "68881" : "NOFPU";
+    }
+
+    // "fpu": in the order of CBM Installer 44.10 (0x90f6): 68881, 68882,
+    // FPU40. Exec sets AFF_68881 with every FPU, so this is "68881" whenever
+    // there is one, as scripts written for 44.10 expect: some take their FPU
+    // binary only on "68881".
+    if(flags & AFF_68881)
+    {
+        return "68881";
     }
 
     if(flags & AFF_68882)
@@ -256,13 +270,14 @@ static char *h_fpu_name(void)
         return "68882";
     }
 
-    if(flags & AFF_68881)
+    if(flags & AFF_FPU40)
     {
-        return "68881";
+        return "FPU40";
     }
 
     return "NOFPU";
 #else
+    (void) model;
     return "Unknown";
 #endif
 }
@@ -381,8 +396,13 @@ entry_p n_database(entry_p contxt)
     }
     else if(strcasecmp(feat, "fpu") == 0)
     {
-        // Get host FPU name.
-        snprintf(buf_get(B_KEY), buf_len(), "%s", h_fpu_name());
+        // Get host FPU name, as CBM Installer 44.10 does.
+        snprintf(buf_get(B_KEY), buf_len(), "%s", h_fpu_name(false));
+    }
+    else if(strcasecmp(feat, "fpu-model") == 0)
+    {
+        // Get host FPU name, the FPU it is (an InstallerLG extension).
+        snprintf(buf_get(B_KEY), buf_len(), "%s", h_fpu_name(true));
     }
     else if(strcasecmp(feat, "vblank") == 0)
     {
@@ -403,14 +423,19 @@ entry_p n_database(entry_p contxt)
     // Are we testing for a specific value?
     if(exists(C_ARG(2)))
     {
-        if(strcasecmp(buf_put(B_KEY), str(C_ARG(2))) == 0)
+        // A number, 1 on a match and 0 if not, as CBM Installer 44.10 does
+        // (0x9246): "" would be false as well, but not equal to 0. A call
+        // has a check value every time or never, so the type doesn't change
+        // between runs of one call. The STRING's name, 1 byte, goes with
+        // it: str() of a NUMBER writes into its name if it has one.
+        if(contxt->resolved->type == STRING)
         {
-            // Value <-> result match.
-            R_STR(DBG_ALLOC(strdup("1")));
+            free(contxt->resolved->name);
+            contxt->resolved->name = NULL;
+            contxt->resolved->type = NUMBER;
         }
 
-        // Value <-> result mismatch.
-        R_EST;
+        R_NUM(strcasecmp(buf_put(B_KEY), str(C_ARG(2))) == 0 ? 1 : 0);
     }
 
     // Return result as string.
