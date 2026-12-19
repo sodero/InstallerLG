@@ -883,9 +883,12 @@ MUIDSP IGWrapString(const char *src, size_t len, bool chomp)
     memcpy(buf, src, cnt);
     buf[cnt] = '\0';
 
+    // Characters above 127 (a umlaut, e acute) are letters, not white space:
+    // compare as unsigned, or a char that is signed takes them for control
+    // codes.
     if(chomp)
     {
-        while(cnt && buf[--cnt] < '!')
+        while(cnt && (unsigned char) buf[--cnt] <= ' ')
         {
             buf[cnt] = '\0';
         }
@@ -903,8 +906,12 @@ MUIDSP IGWrapString(const char *src, size_t len, bool chomp)
             // Last wrapping point.
             size_t ref = cur - len;
 
-            // Go backwards from where we are to a point where we can wrap.
-            while(cur > ref && buf[cur] > '!')
+            // Go backwards from where we are to a point where we can wrap: a
+            // space or a control code. Not a '!', which the newline would
+            // take the place of, nor a character above 127: the newline took
+            // the place of the a umlaut in "jetzt aendern" (BackupRestore at
+            // expert on the test machine, 2026-12-19: "jetzt" / "ndern").
+            while(cur > ref && (unsigned char) buf[cur] > ' ')
             {
                 cur--;
             }
