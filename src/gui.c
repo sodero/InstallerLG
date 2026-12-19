@@ -175,6 +175,23 @@ CLASS_DEF(IG)
 };
 
 //------------------------------------------------------------------------------
+// IGRoot - Class members. The root group of the installer window: its minimum
+//          and default size never go down, so a page narrower or lower than
+//          the one before doesn't shrink the window. Commodore's Installer
+//          keeps one size; on MUI 3.8 a window that shrank on a page change
+//          kept the old page's drawing on its new right border (the test
+//          machine, 2026-12-19: the welcome text's rows, the Abort button).
+//------------------------------------------------------------------------------
+#define IG_MAX(A, B) ((A) > (B) ? (A) : (B))
+CLASS_DEF(IGRoot)
+{
+    WORD MinWidth;
+    WORD MinHeight;
+    WORD DefWidth;
+    WORD DefHeight;
+};
+
+//------------------------------------------------------------------------------
 // IG - Public methods
 //------------------------------------------------------------------------------
 #define MUIM_IG_Init                (TAGBASE_LG + 101)
@@ -3156,8 +3173,8 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         MUIA_Window_ID, MAKE_ID('W','D','L','A'),
         MUIA_Window_Menustrip, mn,
         scr ? MUIA_Window_Screen : TAG_IGNORE, scr,
-        MUIA_Window_RootObject, MUI_NewObject(
-            MUIC_Group,
+        MUIA_Window_RootObject, NewObject(
+            IGRootClass->mcc_Class, NULL,
             /* Application banner */
             MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
             MUIA_Group_Child, MUI_NewObject(
@@ -3541,6 +3558,37 @@ MUIDSP IGCleanup (Class *cls, Object *obj, Msg msg)
 }
 
 //------------------------------------------------------------------------------
+// IGRootDispatch - The root group's dispatcher: a group whose minimum and
+//                  default size never go down (see CLASS_DEF(IGRoot)).
+// Input:           Pass through
+// Return:          Pass through
+//------------------------------------------------------------------------------
+DISPATCH(IGRoot)
+{
+    DISPATCH_HEAD;
+    IPTR ret = DoSuperMethodA(cls, obj, msg);
+
+    // The sizes the group needs now, raised to the largest it has needed:
+    // the window grows when a page needs it, and never shrinks for one.
+    if(msg->MethodID == MUIM_AskMinMax)
+    {
+        struct IGRootData *my = INST_DATA(cls, obj);
+        struct MUI_MinMax *mm = ((struct MUIP_AskMinMax *) msg)->MinMaxInfo;
+
+        my->MinWidth = mm->MinWidth = IG_MAX(mm->MinWidth, my->MinWidth);
+        my->MinHeight = mm->MinHeight = IG_MAX(mm->MinHeight, my->MinHeight);
+        my->DefWidth = mm->DefWidth = IG_MAX(mm->DefWidth, my->DefWidth);
+        my->DefHeight = mm->DefHeight = IG_MAX(mm->DefHeight, my->DefHeight);
+        mm->DefWidth = IG_MAX(mm->DefWidth, mm->MinWidth);
+        mm->DefHeight = IG_MAX(mm->DefHeight, mm->MinHeight);
+        mm->MaxWidth = IG_MAX(mm->MaxWidth, mm->DefWidth);
+        mm->MaxHeight = IG_MAX(mm->MaxHeight, mm->DefHeight);
+    }
+
+    return ret;
+}
+
+//------------------------------------------------------------------------------
 // IGDispatch - MUI custom class dispatcher
 // Input:       Pass through
 // Return:      Pass through
@@ -3719,6 +3767,20 @@ inp_t gui_init(bool scr)
 
     const Object *App;
 
+    // The root group's class (IGRoot), used by the window class.
+    IGRootClass = (struct MUI_CustomClass *) MUI_CreateCustomClass
+    (
+        NULL, MUIC_Group, NULL,
+        sizeof (struct CLASS_DATA(IGRoot)),
+        (APTR) DISPATCH_GATE (IGRoot)
+    );
+
+    if(!IGRootClass)
+    {
+        GERR(tr(S_FMCC));
+        return G_ERR;
+    }
+
     // Create our GUI class.
     IGClass = (struct MUI_CustomClass *) MUI_CreateCustomClass
     (
@@ -3810,6 +3872,12 @@ void gui_exit(void)
             // It's no longer needed.
             CloseScreen(scr);
         }
+    }
+
+    // The root group's class, once the window using it is gone.
+    if(IGRootClass)
+    {
+        MUI_DeleteCustomClass(IGRootClass);
     }
 # ifdef __amigaos4__
     if(IMUIMaster)
