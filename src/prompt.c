@@ -23,6 +23,9 @@
 #include <dos/dos.h>
 #include <dos/dosextens.h>
 #include <proto/dos.h>
+#ifdef __amigaos4__
+#include <dos/obsolete.h>
+#endif
 #include <proto/exec.h>
 #endif
 
@@ -360,12 +363,38 @@ entry_p n_askdir(entry_p contxt)
 //              that name will do: an assign of the same name, such as the
 //              system's LOCALE: for the Workbench disk Locale, doesn't count.
 //              With (assigns), anything that DOS can lock by that name does.
+//              An empty name, ":", is not the current volume here: only an
+//              assign named "" will do, with (assigns), as in 44.10 (the test
+//              machine, 2026-12-19: without one it asks again and again;
+//              AEMail230 makes one with (makeassign "" ...) first).
 // Input:       const char *vol:    The name with a ':' appended.
 //              bool asn:           Whether (assigns) was given.
 // Return:      BPTR:               A lock on the disk, or 0.
 //------------------------------------------------------------------------------
 static BPTR h_askdisk_lock(const char *vol, bool asn)
 {
+    if(!vol[1])
+    {
+        BPTR lock = (BPTR) 0;
+
+        if(asn)
+        {
+            // Is there an assign named ""?
+            struct DosList *dl = LockDosList(LDF_ASSIGNS | LDF_READ);
+            dl = FindDosEntry(dl, "", LDF_ASSIGNS);
+
+            // A plain assign, not a late or non-binding one.
+            if(dl && dl->dol_Type == DLT_DIRECTORY && dl->dol_Lock)
+            {
+                lock = DupLock(dl->dol_Lock);
+            }
+
+            UnLockDosList(LDF_ASSIGNS | LDF_READ);
+        }
+
+        return lock;
+    }
+
     if(!asn)
     {
         // The name without the ':' that n_askdisk appended.
@@ -428,13 +457,6 @@ entry_p n_askdisk(entry_p contxt)
     if(DID_ERR)
     {
         (void) buf_put(B_KEY);
-        R_NUM(LG_FALSE);
-    }
-
-    // Volume names must be > 0 (+ :) characters long.
-    if(strlen(buf_get(B_KEY)) < 2)
-    {
-        ERR(ERR_INVALID_VOLUME, buf_put(B_KEY));
         R_NUM(LG_FALSE);
     }
 
