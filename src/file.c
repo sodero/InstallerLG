@@ -1308,12 +1308,8 @@ static bool h_protect_get_amiga(entry_p contxt, const char *file, int32_t *mask)
     // Exit on OOM.
     LG_ASSERT(fib, false);
 
-    if(*file == '\0')
-    {
-        return false;
-    }
-
-    // Attempt to lock file / directory.
+    // Attempt to lock file / directory. As in Installer 44.10 (0x6460), ""
+    // is the current directory.
     BPTR lock = (BPTR) Lock(file, ACCESS_READ);
 
     // Fill up FIB.
@@ -1332,19 +1328,14 @@ static bool h_protect_get_amiga(entry_p contxt, const char *file, int32_t *mask)
     FreeDosObject(DOS_FIB, fib);
     UnLock(lock);
 
-    // Only fail if we're in 'strict' mode (and not in test mode).
+    // Only fail if we're in 'strict' mode (and not in test mode). Else the
+    // callers return -1, as Installer 44.10 does (0x643a).
     #ifndef LG_TEST
     if(get_num(contxt, "@strict"))
     {
         ERR(ERR_GET_PERM, file);
-        *mask = -1;
     }
-    else
     #endif
-    {
-        // Fallback to RWED.
-        *mask = 0;
-    }
 
     return false;
 }
@@ -1361,8 +1352,9 @@ static bool h_protect_get_posix(const char *file, int32_t *mask)
 {
     struct stat fst;
 
-    // Get POSIX file / dir permission.
-    if(DBG_ZERO(stat(file, &fst)))
+    // Get POSIX file / dir permission. "" is the current directory, as on
+    // the Amiga.
+    if(DBG_ZERO(stat(*file ? file : ".", &fst)))
     {
         // Could not get file / dir permission.
         return false;
@@ -3962,10 +3954,9 @@ static int32_t h_protect_arg_get(entry_p contxt)
     // ----rwed.
     int32_t msk = 0;
 
-    // Get is (safe).
-    (void) h_protect_get(contxt, str(C_ARG(1)), &msk);
-
-    return msk;
+    // Get is (safe). Like Installer 44.10 (0x643a, 0x9610), -1 when the bits
+    // can't be read, of a missing file for instance. Before, 0 (----rwed).
+    return h_protect_get(contxt, str(C_ARG(1)), &msk) ? msk : -1;
 }
 
 //------------------------------------------------------------------------------
@@ -4060,7 +4051,8 @@ static int32_t h_protect_delta(entry_p contxt, const char *flags,
     else
     if(!h_protect_get(contxt, file, &msk))
     {
-        return msk;
+        // As h_protect_arg_get.
+        return -1;
     }
 
     // Apply permission string to mask.
@@ -4094,6 +4086,15 @@ static int32_t h_protect_arg_set(entry_p contxt)
     // used as absolute permission values.
     if(msk || val->type != STRING)
     {
+        // Installer 44.10 reads the bits first in this form too (0x95fe) and
+        // returns -1, setting nothing, when that fails (0x9610).
+        int32_t cur = 0;
+
+        if(!opt(contxt, OPT_OVERRIDE) && !h_protect_get(contxt, file, &cur))
+        {
+            return -1;
+        }
+
         // Apply mask to file unless pretend mode is active.
         if(opt(contxt, OPT_SAFE) || !get_num(contxt, "@pretend"))
         {
