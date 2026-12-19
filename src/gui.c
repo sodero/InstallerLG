@@ -175,20 +175,27 @@ CLASS_DEF(IG)
 };
 
 //------------------------------------------------------------------------------
-// IGRoot - Class members. The root group of the installer window, which
-//          redraws the window's frame after drawing the contents at a new
-//          window size. When a page is narrower than the one before, the
-//          window shrinks, and MUI 3.8 draws part of the old page, with its
-//          old size, after Intuition has drawn the narrower frame: the
-//          frame was left with gaps where the old page's rows and buttons
-//          had been, or the Abort button over it (the test machine,
-//          2026-12-19). The new layout is drawn inside the new frame only.
+// IGKeep - Class members. The space above the text at the top of the window
+//          (a Rectangle as MUIO_VSpace 0 was: it takes a share of the height
+//          the window has to spare, which centres the text), as wide as the
+//          window's contents have been. A page narrower than the one before
+//          is laid out to the width the window has, and the window doesn't
+//          shrink. Commodore's Installer keeps one size. On MUI 3.8 the
+//          window shrank to the narrower page, and what the old page had
+//          drawn stayed on its new right border (the welcome text's rows,
+//          the Abort button); with only the root group's minimum raised, the
+//          window kept its width but the page was still laid out at its own,
+//          with the old page's line ends beside it (the test machine,
+//          2026-12-19). The size of a child is what every layout of the
+//          group asks for.
 //------------------------------------------------------------------------------
-CLASS_DEF(IGRoot)
+CLASS_DEF(IGKeep)
 {
-    // The window's size when its frame was last drawn here.
+    // The width it keeps.
     WORD Width;
-    WORD Height;
+
+    // Laid out since the last MUIM_Setup: its box has a width to keep.
+    BOOL Shown;
 };
 
 //------------------------------------------------------------------------------
@@ -3173,10 +3180,11 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         MUIA_Window_ID, MAKE_ID('W','D','L','A'),
         MUIA_Window_Menustrip, mn,
         scr ? MUIA_Window_Screen : TAG_IGNORE, scr,
-        MUIA_Window_RootObject, NewObject(
-            IGRootClass->mcc_Class, NULL,
+        MUIA_Window_RootObject, MUI_NewObject(
+            MUIC_Group,
+            /* The width of the contents, kept (IGKeep) */
+            MUIA_Group_Child, NewObject(IGKeepClass->mcc_Class, NULL, TAG_END),
             /* Application banner */
-            MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
             MUIA_Group_Child, MUI_NewObject(
                 MUIC_Group,
                 MUIA_ShowMe, (img && *img) ? TRUE : FALSE,
@@ -3558,31 +3566,48 @@ MUIDSP IGCleanup (Class *cls, Object *obj, Msg msg)
 }
 
 //------------------------------------------------------------------------------
-// IGRootDispatch - The dispatcher of the window's root group (see
-//                  CLASS_DEF(IGRoot)).
+// IGKeepDispatch - The dispatcher of the space that keeps the width of the
+//                  window's contents (see CLASS_DEF(IGKeep)).
 // Input:           Pass through
 // Return:          Pass through
 //------------------------------------------------------------------------------
-DISPATCH(IGRoot)
+DISPATCH(IGKeep)
 {
     DISPATCH_HEAD;
     IPTR ret = DoSuperMethodA(cls, obj, msg);
+    struct IGKeepData *my = INST_DATA(cls, obj);
 
-    // All of the contents drawn: if the window has a new size since its
-    // frame was last drawn here, draw the frame again, over what the old
-    // layout may have left on it.
-    if(msg->MethodID == MUIM_Draw &&
-       (((struct MUIP_Draw *) msg)->flags & MADF_DRAWOBJECT))
+    switch(msg->MethodID)
     {
-        struct IGRootData *my = INST_DATA(cls, obj);
-        struct Window *win = _window(obj);
+        // A new screen, font or window: start from what the pages need.
+        case MUIM_Setup:
+            my->Width = 0;
+            my->Shown = FALSE;
+            break;
 
-        if(win && (win->Width != my->Width || win->Height != my->Height))
+        case MUIM_Show:
+            my->Shown = TRUE;
+            break;
+
+        // Asked before a new layout: the width it has until then, that of
+        // the contents (it can be as wide as the group), is the least it
+        // takes. The height is a Rectangle's, as before.
+        case MUIM_AskMinMax:
         {
-            my->Width = win->Width;
-            my->Height = win->Height;
-            RefreshWindowFrame(win);
+            struct MUI_MinMax *mm = ((struct MUIP_AskMinMax *) msg)->MinMaxInfo;
+
+            if(my->Shown && _mwidth(obj) > my->Width)
+            {
+                my->Width = (WORD) _mwidth(obj);
+            }
+
+            mm->MinWidth = mm->DefWidth = my->Width;
+            mm->MaxWidth = MUI_MAXMAX;
+            break;
         }
+
+        default:
+            break;
     }
 
     return ret;
@@ -3767,16 +3792,16 @@ inp_t gui_init(bool scr)
 
     const Object *App;
 
-    // The class of the window's root group (IGRoot), used by the window
-    // class.
-    IGRootClass = (struct MUI_CustomClass *) MUI_CreateCustomClass
+    // The class of the space keeping the width of the window's contents
+    // (IGKeep), used by the window class.
+    IGKeepClass = (struct MUI_CustomClass *) MUI_CreateCustomClass
     (
-        NULL, MUIC_Group, NULL,
-        sizeof (struct CLASS_DATA(IGRoot)),
-        (APTR) DISPATCH_GATE (IGRoot)
+        NULL, MUIC_Rectangle, NULL,
+        sizeof (struct CLASS_DATA(IGKeep)),
+        (APTR) DISPATCH_GATE (IGKeep)
     );
 
-    if(!IGRootClass)
+    if(!IGKeepClass)
     {
         GERR(tr(S_FMCC));
         return G_ERR;
@@ -3875,10 +3900,10 @@ void gui_exit(void)
         }
     }
 
-    // The root group's class, once the window is gone.
-    if(IGRootClass)
+    // The class of the space keeping the width, once the window is gone.
+    if(IGKeepClass)
     {
-        MUI_DeleteCustomClass(IGRootClass);
+        MUI_DeleteCustomClass(IGKeepClass);
     }
 # ifdef __amigaos4__
     if(IMUIMaster)
