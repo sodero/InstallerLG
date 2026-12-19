@@ -246,9 +246,13 @@ static char *h_fpu_name(void)
 #if defined(__amigaos3__) && !defined(LG_TEST)
     UWORD flags = SysBase->AttnFlags;
 
-    if(flags & AFF_FPU40)
+    // In the order of CBM Installer 44.10 (0x90f6): 68881, 68882, FPU40.
+    // Exec sets AFF_68881 with every FPU, so this is "68881" whenever there
+    // is one, as scripts written for 44.10 expect: some take their FPU
+    // binary only on "68881".
+    if(flags & AFF_68881)
     {
-        return "FPU40";
+        return "68881";
     }
 
     if(flags & AFF_68882)
@@ -256,9 +260,9 @@ static char *h_fpu_name(void)
         return "68882";
     }
 
-    if(flags & AFF_68881)
+    if(flags & AFF_FPU40)
     {
-        return "68881";
+        return "FPU40";
     }
 
     return "NOFPU";
