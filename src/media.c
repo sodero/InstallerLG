@@ -56,8 +56,9 @@ entry_p n_closemedia(entry_p contxt)
     // Media identifier.
     int32_t mid = num(C_ARG(1));
 
-    // Invoke GUI to close media.
-    R_NUM(gui_closemedia(mid) == G_TRUE ? LG_TRUE : LG_FALSE);
+    // Invoke GUI to close media. Like 44.10, return an empty string.
+    gui_closemedia(mid);
+    R_EST;
 }
 
 //------------------------------------------------------------------------------

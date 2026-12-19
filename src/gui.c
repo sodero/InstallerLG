@@ -154,6 +154,7 @@ struct IGMedia
     Object *Pic;
     Object *DTO;
     struct Window *Win;
+    char Title[80];
 };
 
 //------------------------------------------------------------------------------
@@ -2248,6 +2249,10 @@ static BOOL h_media_open(Object *obj, struct IGData *my, struct IGMedia *med,
     LONG xps, yps, xsz = (LONG) nmw, ysz = (LONG) nmh;
     h_media_geometry(scr, act, &xps, &yps, &xsz, &ysz);
 
+    // The window's title is the file's name, as in 44.10, until the object
+    // names what it shows (DTA_Title, e.g. a guide's node).
+    strncpy(med->Title, (char *) FilePart(nam), sizeof(med->Title) - 1);
+
     IPTR brd = (act & G_BORDER) ? TRUE : FALSE;
     struct TagItem wnt[] =
     {
@@ -2272,6 +2277,7 @@ static BOOL h_media_open(Object *obj, struct IGData *my, struct IGMedia *med,
         { WA_Borderless, !brd },
         { WA_Backdrop, !brd },
         { WA_RMBTrap, TRUE },
+        { WA_Title, (IPTR) med->Title },
         { WA_IDCMP, 0 },
         { TAG_DONE, 0 }
     };
@@ -2410,6 +2416,18 @@ MUIDSP IGMediaInput(Class *cls, Object *obj)
                 if(FindTagItem(DTA_Sync, tgs))
                 {
                     RefreshDTObjectA(med->DTO, med->Win, NULL, NULL);
+                }
+
+                // A title of its own, e.g. a guide's node: keep a copy, the
+                // window refers to it.
+                struct TagItem *ttl = FindTagItem(DTA_Title, tgs);
+
+                if(ttl && ttl->ti_Data)
+                {
+                    strncpy(med->Title, (char *) ttl->ti_Data,
+                            sizeof(med->Title) - 1);
+                    SetWindowTitles(med->Win, (STRPTR) med->Title,
+                                    (STRPTR) ~0);
                 }
             }
         }

@@ -713,7 +713,7 @@ xor:            '(' XOR vs ')'                   { $$ = h_cmd(scanner, "XOR", LI
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* media.c|h                                                                                                                                                                            */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-closemedia:     '(' CLOSEMEDIA p ')'             { $$ = new_native(DBG_ALLOC(strdup("closemedia")), LINE, n_closemedia, push(new_contxt(), $3), NUMBER); };
+closemedia:     '(' CLOSEMEDIA p ')'             { $$ = new_native(DBG_ALLOC(strdup("closemedia")), LINE, n_closemedia, push(new_contxt(), $3), STRING); };
 effect:         '(' EFFECT pp pp ')'   	         { $$ = new_native(DBG_ALLOC(strdup("effect")), LINE, n_effect, merge($3, $4), NUMBER); };
 setmedia:       '(' SETMEDIA pp ')'              { $$ = new_native(DBG_ALLOC(strdup("setmedia")), LINE, n_setmedia, $3, NUMBER); } |
                 '(' SETMEDIA pp p ')'            { $$ = new_native(DBG_ALLOC(strdup("setmedia")), LINE, n_setmedia, push($3, $4), NUMBER); };
