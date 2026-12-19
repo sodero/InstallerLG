@@ -59,3 +59,5 @@
 (user 0) (run "echo my" (if (>= @user-level 0) (confirm 0)) (prompt "p") (help "h") "script"); "","ph0 my script 0",""
 (user 0) (run "echo my" (prompt "p") "script" (help "h")); "","my script 0","printf '(run 1 (prompt 1) 2 (help 1))' > _w && $prg _w SYNTAX && rm _w"
 (user 0) (run (prompt "p") "echo my" (help "h") "script"); "","my script 0",""
+(run ((cat "echo " "blk"))) ; "","blk 0",""
+(set a "x") (run "echo" ((set b "y") (cat a b))) ; "","xy 0",""
