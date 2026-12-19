@@ -35,4 +35,6 @@
 (if (= (database "cpu" "68000") 0) (+ 1) (+ 2)) ; "","1",""
 (if (database "cpu" "68000") (+ 1) (+ 2)) ; "","2",""
 (if (database "cpu" "Unknown CPU") (+ 1) (+ 2)) ; "","1",""
+(cat "a" (database "os" "Windows") "b") ; "","a0b",""
+(set r "") (set n 0) (while (< n 3) (set r (cat r (database "cpu" "Unknown CPU"))) (set n (+ n 1))) (cat r) ; "","111",""
 (if (= "1" (database "chiprev" "Unknown")) (+ 1) (+ 2)) ; "","1",""

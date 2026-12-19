@@ -426,8 +426,15 @@ entry_p n_database(entry_p contxt)
         // A number, 1 on a match and 0 if not, as CBM Installer 44.10 does
         // (0x9246): "" would be false as well, but not equal to 0. A call
         // has a check value every time or never, so the type doesn't change
-        // between runs of one call.
-        contxt->resolved->type = NUMBER;
+        // between runs of one call. The STRING's name, 1 byte, goes with
+        // it: str() of a NUMBER writes into its name if it has one.
+        if(contxt->resolved->type == STRING)
+        {
+            free(contxt->resolved->name);
+            contxt->resolved->name = NULL;
+            contxt->resolved->type = NUMBER;
+        }
+
         R_NUM(strcasecmp(buf_put(B_KEY), str(C_ARG(2))) == 0 ? 1 : 0);
     }
 
