@@ -2420,7 +2420,7 @@ MUIDSP IGMediaInput(Class *cls, Object *obj)
 
                 // A title of its own, e.g. a guide's node: keep a copy, the
                 // window refers to it.
-                struct TagItem *ttl = FindTagItem(DTA_Title, tgs);
+                const struct TagItem *ttl = FindTagItem(DTA_Title, tgs);
 
                 if(ttl && ttl->ti_Data)
                 {
