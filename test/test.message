@@ -41,3 +41,5 @@
 (user 2) (welcome "W") (message "1" "2") ; "","W200000 0",""
 (user 0) (message "1" "2") ; "","0",""
 (symbolset "@user-level" 0) (message "1" "2") ; "","0",""
+(message ((cat "a" "b")) "c" (all)) ; "","abc01",""
+(message ((set m "x") (cat m "y")) (help "h") (all)) ; "","xy01",""

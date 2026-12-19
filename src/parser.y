@@ -161,6 +161,17 @@ static entry_p h_only(entry_p native, int32_t id)
     return native;
 }
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* Mark a CONTXT as the one holding the options of (run), (execute) or (rexx), refer to LG_OPTCTX. A block among their values, (run ((cat "a" "b"))), is a CONTXT too.                  */
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+static entry_p h_optctx(entry_p opts)
+{
+    if(opts)
+    {
+        opts->id = LG_OPTCTX;
+    }
+    return opts;
+}
+/*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* A command and its arguments, the values and options in args (vs, vos or oos). With fewer than min values or more than max (-1: no limit), refer to h_count(). Options:               */
 /* O_NONE:   none, args is vs.                                                                                                                                                          */
 /* O_MERGE:  after the values, with the options nested in the values, refer to hoist().                                                                                                 */
@@ -221,7 +232,7 @@ static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, 
             opts = o ? NULL : opts;
             break;
         case O_SUB:
-            chl = hoist(o ? push(vals, opts) : vals, true);
+            chl = hoist(o ? push(vals, h_optctx(opts)) : vals, true);
             opts = o ? NULL : opts;
             break;
         default:
@@ -612,9 +623,9 @@ execute:        '(' EXECUTE vos ')'              { $$ = h_cmd(scanner, "execute"
 rexx:           '(' REXX vos ')'                 { $$ = h_cmd(scanner, "rexx", LINE, n_rexx, $3, 1, -1, NUMBER, O_SUB); };
 /* The CBM Installer joins all values of (run) with spaces, wherever they are among the options, (run "cmd" (prompt "p") (help "h") "arg").                                             */
 run:            '(' RUN vos ')'                  { $$ = h_cmd(scanner, "run", LINE, n_run, $3, 1, -1, NUMBER, O_SUB); } |
-                '(' RUN ps opts ps ')'           { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge($3, $5), $4), true), NUMBER); } |
-                '(' RUN ps opts ps opts ')'      { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge($3, $5), merge($4, $6)), true), NUMBER); } |
-                '(' RUN opts ps opts ps ')'      { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge($4, $6), merge($3, $5)), true), NUMBER); };
+                '(' RUN ps opts ps ')'           { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge($3, $5), h_optctx($4)), true), NUMBER); } |
+                '(' RUN ps opts ps opts ')'      { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge($3, $5), h_optctx(merge($4, $6))), true), NUMBER); } |
+                '(' RUN opts ps opts ps ')'      { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge($4, $6), h_optctx(merge($3, $5))), true), NUMBER); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* exit.c|h                                                                                                                                                                             */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/

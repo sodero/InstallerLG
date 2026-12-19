@@ -980,13 +980,43 @@ char *get_optstr(entry_p contxt, opt_t type)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_chlstr_value
+// Description: get_chlstr helper: does a child give a value? Options don't,
+//              nor does an empty CONTXT or the one that holds the options of
+//              (run), (execute) and (rexx), refer to LG_OPTCTX. Any other
+//              CONTXT is a block of statements.
+// Input:       entry_p entry:  The child.
+// Return:      bool:           'true' if it gives a value, else 'false'.
+//------------------------------------------------------------------------------
+static bool h_chlstr_value(entry_p entry)
+{
+    if(entry->type == OPTION)
+    {
+        return false;
+    }
+
+    if(entry->type != CONTXT)
+    {
+        return true;
+    }
+
+    // The options of (run), or an empty CONTXT, give nothing.
+    return entry->id != LG_OPTCTX && entry->children &&
+           exists(entry->children[0]);
+}
+
+//------------------------------------------------------------------------------
 // Name:        get_chlstr
 // Description: Concatenate the string representations of all children of a
-//              context that are neither contexts nor options.
+//              context that are not options. A block, ((cat "a") "b"), gives
+//              the value of its last statement, as in the CBM installer:
+//              SetupLJ runs (run ((cat "copy UEL to " #interface))). The
+//              CONTXT that holds the options of (run), (execute) and (rexx)
+//              is no block, refer to LG_OPTCTX.
 // Input:       entry_p contxt:  The context.
 //              bool pad:        Whitespace padding.
 // Return:      char *:          The concatenation of the string representations
-//                               of all non context children of 'contxt'.
+//                               of all non option children of 'contxt'.
 //------------------------------------------------------------------------------
 char *get_chlstr(entry_p contxt, bool pad)
 {
@@ -1000,10 +1030,10 @@ char *get_chlstr(entry_p contxt, bool pad)
     // We might not have any children.
     if(child)
     {
-        // Count children that are neither contexts nor options.
+        // Count children that are not options.
         while(child && exists(*child))
         {
-            cnt += ((*child)->type != CONTXT && (*child)->type != OPTION) ? 1 : 0;
+            cnt += h_chlstr_value(*child) ? 1 : 0;
             child++;
         }
     }
@@ -1036,8 +1066,8 @@ char *get_chlstr(entry_p contxt, bool pad)
     {
         entry_p cur = *child;
 
-        // Ignore contexts and options, (message "a" (help "h")) shows "a".
-        if(cur->type == CONTXT || cur->type == OPTION)
+        // Ignore options, (message "a" (help "h")) shows "a".
+        if(!h_chlstr_value(cur))
         {
             continue;
         }
@@ -1469,7 +1499,8 @@ size_t num_children(entry_p *vec)
 
 //------------------------------------------------------------------------------
 // Name:        con
-// Description: Find first sub context.
+// Description: Find the CONTXT of the options of (run), (execute) and (rexx),
+//              not a block among their values, refer to LG_OPTCTX.
 // Input:       entry_p contxt: Execution context.
 // Return:      entry_p:        Sub context if found, NULL otherwise.
 //------------------------------------------------------------------------------
@@ -1480,10 +1511,11 @@ entry_p con(entry_p contxt)
         return NULL;
     }
 
-    // Find first context among children.
+    // Find the context of the options among children.
     for(size_t cur = 0; exists(contxt->children[cur]); cur++)
     {
-        if(contxt->children[cur]->type == CONTXT)
+        if(contxt->children[cur]->type == CONTXT &&
+           contxt->children[cur]->id == LG_OPTCTX)
         {
             return contxt->children[cur];
         }

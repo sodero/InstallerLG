@@ -885,10 +885,12 @@ entry_p hoist(entry_p contxt, bool sub)
     {
         dst = NULL;
 
-        // Use the first CONTXT, if there is one.
+        // Use the CONTXT of the options, if there is one, not a block among
+        // the values, (run ((cat "a" (safe)))).
         for(size_t i = 0; !dst && exists(contxt->children[i]); i++)
         {
-            if(contxt->children[i]->type == CONTXT)
+            if(contxt->children[i]->type == CONTXT &&
+               contxt->children[i]->id == LG_OPTCTX)
             {
                 dst = contxt->children[i];
             }
@@ -901,6 +903,7 @@ entry_p hoist(entry_p contxt, bool sub)
 
             if(dst)
             {
+                dst->id = LG_OPTCTX;
                 push(contxt, dst);
             }
             else
