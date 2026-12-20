@@ -638,6 +638,44 @@ static void h_dclose(DIR **dir)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_filetree_exists
+// Description: Helper for h_filetree_type. The type of an entry that a scan of
+//              its directory listed: as h_exists(), but on the Amiga an entry
+//              that can't be locked because another program holds it
+//              (ERROR_OBJECT_IN_USE) is a file. The CBM installer 44.10 takes
+//              the type from its directory scan, so such a file is copied,
+//              and the copy fails and stops the script: "Problem with source
+//              file/drawer". InstallerLG left it out without a word, as if it
+//              weren't there (GeNe1_1Demo copying the root of a volume where a
+//              file was open for writing).
+// Input:       const char *src:    The directory entry.
+// Return:      int32_t:            LG_NONE, LG_FILE or LG_DIR.
+//------------------------------------------------------------------------------
+static int32_t h_filetree_exists(const char *src)
+{
+    int32_t type = h_exists(src);
+
+    #if defined(AMIGA) && !defined(LG_TEST)
+    if(type == LG_NONE)
+    {
+        // Listed but not there? Held by another program, then.
+        BPTR lock = (BPTR) Lock(src, ACCESS_READ);
+
+        if(lock)
+        {
+            UnLock(lock);
+        }
+        else if(IoErr() == ERROR_OBJECT_IN_USE)
+        {
+            type = LG_FILE;
+        }
+    }
+    #endif
+
+    return type;
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_filetree_type
 // Description: Helper for h_filetree. The type of a directory entry, or
 //              LG_NONE if it doesn't match the pattern.
@@ -650,7 +688,7 @@ static int32_t h_filetree_type(entry_p pattern, const char *src)
     // File or directory?
     if(!pattern)
     {
-        return h_exists(src);
+        return h_filetree_exists(src);
     }
 
     // Like the CBM installer, match the pattern against the name of the
@@ -675,13 +713,13 @@ static int32_t h_filetree_type(entry_p pattern, const char *src)
     if(w == 0 && strcasecmp(pat, nam) == 0)
     {
         // Get type of match.
-        type = h_exists(src);
+        type = h_filetree_exists(src);
     }
     // Use pattern matching if we have any wildcards.
     else if(w > 0 && MatchPatternNoCase(buf_get(B_KEY), (STRPTR) nam))
     {
         // Get type of match.
-        type = h_exists(src);
+        type = h_filetree_exists(src);
     }
     else
     {
@@ -691,7 +729,7 @@ static int32_t h_filetree_type(entry_p pattern, const char *src)
     #else
     // Get rid of warning and increase test coverage.
     snprintf(buf_get(B_KEY), buf_len(), "%s", pat);
-    type = h_exists(src);
+    type = h_filetree_exists(src);
     #endif
 
     // Unlock buffer.
