@@ -2716,12 +2716,24 @@ static inp_t h_copylib_known_none(entry_p contxt, const char *src,
 // Input:       entry_p contxt:     The execution context.
 //              const char *src:    Source file.
 //              const char *dst:    Destination file.
+//              bool dfile:         The destination, (dest), is a file.
 // Return:      inp_t:              G_TRUE / G_FALSE / G_ABORT / G_ERR.
 //------------------------------------------------------------------------------
-static inp_t h_copylib_none(entry_p contxt, const char *src, const char *dst)
+static inp_t h_copylib_none(entry_p contxt, const char *src, const char *dst,
+                            bool dfile)
 {
     // Get source file version.
     int32_t ver = h_getversion_file(src);
+
+    // A (dest) that is a file holds nothing, so the version installed there
+    // is 0 in the CBM installer 44.10 (0x1175e), and a file of unknown
+    // version, also 0 there, isn't newer: nothing is done and nothing is
+    // asked (the user, 2026-12-20, #182: "It should do the same as 44.10").
+    // A file with a version goes on to the copy, which fails (#165).
+    if(dfile && (ver == LG_NOVER || !ver))
+    {
+        return G_FALSE;
+    }
 
     // With nothing installed, a file of unknown version is copied too (the
     // user, 2026-12-20, issue #171: "Copy versionless when destination is
@@ -2964,6 +2976,7 @@ entry_p n_copylib(entry_p contxt)
 
     // Destination type.
     int32_t type = h_exists(dst);
+    bool dfile = type == LG_FILE;
 
     // A non safe operation in pretend mode always succeeds.
     if(!opt(contxt, OPT_SAFE) && get_num(contxt, "@pretend"))
@@ -2981,8 +2994,9 @@ entry_p n_copylib(entry_p contxt)
     // Otherwise, like the CBM installer 44.10, a destination that is a file
     // is not a reason to stop here (0x11830: it's locked as if a drawer, and
     // nothing is installed in it). With no version to install there's
-    // nothing to do; otherwise the copy into it below fails, and stops the
-    // script unless (optional "nofail"): "Couldn't copy file" in 44.10.
+    // nothing to do (h_copylib_none); otherwise the copy into it below
+    // fails, and stops the script unless (optional "nofail"): "Couldn't
+    // copy file" in 44.10.
 
     // The real path of the destination, see h_dest_real. Like in the CBM
     // installer, the version of the old file is the one in that directory.
@@ -3033,7 +3047,7 @@ entry_p n_copylib(entry_p contxt)
     if(type == LG_NONE)
     {
         // No we're not overwriting anything.
-        grc = h_copylib_none(contxt, src, name);
+        grc = h_copylib_none(contxt, src, name, dfile);
     }
     else
     // It's a file.
