@@ -247,16 +247,16 @@ static int32_t h_hex_digit(char c)
 //              and a sign first). Each stops at the first character it can't
 //              read, the hex and binary ones wrap at 32 bits. (+ "$10" 1) is
 //              17, as $10 in the script is (#153).
-// Input:       const char *str:    The string.
+// Input:       const char *txt:    The string.
 // Return:      int32_t:            The number.
 //------------------------------------------------------------------------------
-static int32_t h_str_to_num(const char *str)
+static int32_t h_str_to_num(const char *txt)
 {
     uint32_t res = 0;
 
-    if(*str == '$')
+    if(*txt == '$')
     {
-        const char *pos = str + 1;
+        const char *pos = txt + 1;
         bool neg = *pos == '-';
 
         if(*pos == '-' || *pos == '+')
@@ -272,9 +272,9 @@ static int32_t h_str_to_num(const char *str)
         return (int32_t) (neg ? 0U - res : res);
     }
 
-    if(*str == '%')
+    if(*txt == '%')
     {
-        for(const char *pos = str + 1; *pos == '0' || *pos == '1'; pos++)
+        for(const char *pos = txt + 1; *pos == '0' || *pos == '1'; pos++)
         {
             res = (res << 1) | (uint32_t) (*pos - '0');
         }
@@ -282,7 +282,7 @@ static int32_t h_str_to_num(const char *str)
         return (int32_t) res;
     }
 
-    return atoi(str);
+    return atoi(txt);
 }
 
 //------------------------------------------------------------------------------
