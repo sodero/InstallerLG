@@ -2428,15 +2428,25 @@ entry_p n_copyfiles(entry_p contxt)
     }
 
     // If source is a directory (all)/(choices)/(pattern) are needed.
-    if(h_exists(src) == LG_DIR && !all && !choices && !pattern)
+    int32_t stp = h_exists(src);
+
+    if(stp == LG_DIR && !all && !choices && !pattern)
     {
         ERR(ERR_MISSING_OPTION, "all/choices/pattern");
         R_EST;
     }
 
-    // A non safe operation in pretend mode always succeeds.
+    // A non safe operation in pretend mode always succeeds, once its source
+    // is there: like the CBM installer 44.10, a dry run stops at a missing
+    // source as a real one does (see h_filetree), after asking for its
+    // volume if that's missing.
     if(get_num(contxt, "@pretend") && !safe)
     {
+        if(stp == LG_NONE && !nofail)
+        {
+            ERR(ERR_NO_SUCH_FILE_OR_DIR, src);
+        }
+
         R_STR(DBG_ALLOC(strdup(dst)));
     }
 
