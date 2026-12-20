@@ -835,8 +835,17 @@ entry_p n_getsize(entry_p contxt)
     // We need a file name.
     C_SANE(1, NULL);
 
-    // Open file in read only mode.
     const char *name = str(C_ARG(1));
+
+    // A drawer is 0, as in Installer 44.10, which returns the fib_Size of an
+    // Examine() of a Lock() on the name (0x1a70a), 0 for a drawer on FFS, and
+    // -1 when the Lock() fails. Before, a drawer was -1 (it can't be opened).
+    if(h_exists(name) == LG_DIR)
+    {
+        R_NUM(0);
+    }
+
+    // Open file in read only mode.
     FILE *file = DBG_FOPEN(h_fopen(contxt, name, "r", true));
 
     if(file)
@@ -2106,9 +2115,12 @@ entry_p n_getversion(entry_p contxt)
     }
 
 #if defined(AMIGA) && !defined(LG_TEST)
-    // No arguments, return version of Exec.
+    // No arguments, return the version and revision of exec.library, as in
+    // Installer 44.10 (0x8e72: SysBase lib_Version << 16 | lib_Revision).
+    // This was the Kickstart's revision, SoftVer: 40.68 on Kickstart 3.1,
+    // where 44.10 gives 40.10 (#150).
     struct ExecBase *base = (struct ExecBase *) SysBase;
-    R_NUM((base->LibNode.lib_Version << 16) | base->SoftVer);
+    R_NUM((base->LibNode.lib_Version << 16) | base->LibNode.lib_Revision);
 #else
     R_NUM(LG_FALSE);
 #endif

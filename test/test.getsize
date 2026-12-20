@@ -6,3 +6,6 @@
 (getsize "_gs_") ; "touch _gs_ && chmod a-r _gs_","Line 1: Could not read from file '_gs_' 0","rm -f _gs_"
 (set @strict 0) (getsize "_gs_") ; "touch _gs_ && chmod a-r _gs_","0","rm -f _gs_"
 (set @strict 0) (getsize "_ne_") ; "","-1",""
+(getsize "_gd_") ; "mkdir -p _gd_","0","rmdir _gd_"
+(getsize "_gd_") ; "mkdir -p _gd_ && echo '123' > _gd_/f","0","rm -rf _gd_"
+(set @strict 0) (getsize "_gd_") ; "mkdir -p _gd_","0","rmdir _gd_"

@@ -5,7 +5,7 @@
 (showmedia "m" "file" "lower_center" "small" 0 "panel" "play") ; "","0:24642:file 1",""
 (showmedia "m" "file" "lower_center" "small" 0 "repeat" "panel" "play") ; "","0:57410:file 1",""
 (set i 1) (while (<= i 5) ((showmedia ("m%ld" i) "file" "nopos" "nosize" 0) (set i (+ i 1)))) (debug m1 m2 m3 m4 m5) ; "","0:0:file 1:0:file 2:0:file 3:0:file 4:0:file 0 1 2 3 4 1",""
-(set i 0) (while (<= i 5) ((showmedia ("m%ld" i) "file" "nopos" "nosize" 0) (set i (+ i 1)))) ; "","0:0:file 1:0:file 2:0:file 3:0:file 4:0:file 5:0:file 6",""
+(set i 0) (while (<= i 5) ((showmedia ("m%ld" i) "file" "nopos" "nosize" 0) (set i (+ i 1)))) ; "","0:0:file 1:0:file 2:0:file 3:0:file 4:0:file 5:0:file",""
 (set i 0) (while (<= i 5) ((showmedia "same" "file" "nopos" "nosize" 0) (set i (+ i 1)))) (debug same) ; "","0:0:file 1:0:file 2:0:file 3:0:file 4:0:file 5:0:file 5 1",""
 (showmedia "m" "file" "nopos" "nosize" 0) (showmedia "m" "file" "nopos" "nosize" 0) (showmedia "m" "file" "nopos" "nosize" 0) (debug m); "","0:0:file 1:0:file 2:0:file 2 1",""
 (showmedia "zero" "file" "nopos" "nosize" 0) (showmedia "one" "file" "nopos" "nosize" 0) (showmedia "two" "file" "nopos" "nosize" 0) (debug zero one two); "","0:0:file 1:0:file 2:0:file 0 1 2 1",""

@@ -89,23 +89,21 @@ static entry_p h_whunt(entry_p contxt, bool until)
     // One or more arguments, the condition and the (optional) body.
     C_SANE(1, NULL);
 
-    // Prepare to dangle if the condition is false from the start.
-    entry_p ret = end();
-
     // Use XOR to support both 'while' and 'until'. Break on error.
     for(bool cont = until ^ tru(C_ARG(1)); cont && NOT_ERR;
         cont = until ^ tru(C_ARG(1)))
     {
-        // Save the return value of the last function in the CONTXT or, if the
-        // body is empty, don't do anything at all. The return value will always
-        // be LG_FALSE if there's no body (since we either won't return at all,
-        // or we'll return when the condition is false).
-        ret = exists(C_ARG(2)) ? invoke(C_ARG(2)) : ret;
+        // Run the body, if there is one.
+        if(exists(C_ARG(2)))
+        {
+            (void) invoke(C_ARG(2));
+        }
     }
 
-    // Return either LG_FALSE, the value of the resolved value of this function,
-    // or the return value of the last function in the last iteration.
-    return ret;
+    // The value of a loop is always empty, whether the body ran or not, as in
+    // Installer 44.10, which ends WHILE and UNTIL with an empty value (0x7180,
+    // 0x71b2). This was the value of the body's last item (#152).
+    return end();
 }
 
 //------------------------------------------------------------------------------
