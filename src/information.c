@@ -210,16 +210,24 @@ entry_p n_welcome(entry_p contxt)
             prt = get_num(contxt, "@pretend"), lgf = get_num(contxt, "@log"),
             min = get_num(contxt, "@user-min");
 
-    // The level that (welcome) offers is never below MINUSER, whatever a
-    // (user) before it set. Installer 44.10 (0x18718 .. 0x18730) sets EXPERT
-    // and skips the level page when MINUSER is EXPERT; InstallerLG showed
-    // the page with the level radio disabled, at the level of the script's
-    // (user 1), and the script went on at AVERAGE. ArtStudioV1.0 (Aminet,
-    // gfx/misc) at EXPERT: its (user 1) before (welcome) left out its
-    // (startup) and (copylib) confirmations, 2026-12-19.
-    if(lvl < min && min <= LG_EXPERT)
+    // MINUSER EXPERT: Installer 44.10 (0x18718 .. 0x18730) sets EXPERT and
+    // skips the level page, whatever a (user) before (welcome) set.
+    // ArtStudioV1.0 (Aminet, gfx/misc) at EXPERT: its (user 1) before
+    // (welcome) left out its (startup) and (copylib) confirmations, 2026-12-19.
+    if(min == LG_EXPERT)
     {
         lvl = min;
+    }
+    // Below that, 44.10's level page selects the current level (0x187e6),
+    // also when a (user) before (welcome) set it below MINUSER, and the
+    // script goes on at that level when the user proceeds (0x188b8). Show
+    // all levels from the current one then: the "average / expert" radio of
+    // MINUSER AVERAGE can't show NOVICE. ArtEffect26 and ArtEffect4Demo
+    // (Aminet, gfx/arteff), (user 0) under MINUSER AVERAGE: 44.10 ran at
+    // NOVICE, InstallerLG at AVERAGE (issue #175).
+    else if(lvl < min && min < LG_EXPERT)
+    {
+        min = lvl;
     }
 
     // Welcome message.
