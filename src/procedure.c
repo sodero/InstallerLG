@@ -93,6 +93,32 @@ static bool h_gosub_predef(entry_p sym)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_param_set
+// Description: Give a parameter of a user defined procedure a copy of a value.
+//              The parameters are global variables (see n_gosub()).
+// Input:       entry_p par:    The parameter, a SYMBOL.
+//              entry_p val:    The value.
+// Return:      bool:           'true' on success, 'false' if out of memory.
+//------------------------------------------------------------------------------
+static bool h_param_set(entry_p par, entry_p val)
+{
+    entry_p res = DBG_ALLOC(malloc(sizeof(entry_t)));
+
+    if(!res)
+    {
+        return false;
+    }
+
+    // Copy and free the resources from the last invocation, if any.
+    memmove(res, val, sizeof(entry_t));
+    res->name = res->name ? DBG_ALLOC(strdup(res->name)) : NULL;
+    res->parent = par;
+    del(par->resolved);
+    par->resolved = res;
+    return true;
+}
+
+//------------------------------------------------------------------------------
 // (<procedure-name>)
 //
 // Trampoline function for invoking user defined procedures.
@@ -154,17 +180,8 @@ entry_p n_gosub(entry_p contxt)
             // (message (P_ADDMUL 4 5))   ; shows 27
             while(exists(*arg) && exists(*ina))
             {
-                entry_p res = DBG_ALLOC(malloc(sizeof(entry_t)));
-
                 // Exit on OOM.
-                LG_ASSERT(res, end());
-
-                // Copy and free the resources from the last invocation, if any.
-                memmove(res, resolve(*ina), sizeof(entry_t));
-                res->name = res->name ? DBG_ALLOC(strdup(res->name)) : NULL;
-                res->parent = *arg;
-                del((*arg)->resolved);
-                (*arg)->resolved = res;
+                LG_ASSERT(h_param_set(*arg, resolve(*ina)), end());
 
                 // Turn function arguments into global variables.
                 push(global(contxt), *arg);
@@ -243,6 +260,24 @@ entry_p n_procedure(entry_p contxt)
     // Create global reference to arguments and reparent.
     for(entry_p *arg = cus->symbols; exists(*arg); arg++)
     {
+        // A parameter is the global variable of that name. Like the CBM
+        // installer 44.10, a variable that is already set keeps its value
+        // when a procedure with a parameter of that name is defined: the
+        // parameter's symbol, which takes its place in the global table,
+        // gets a copy. It read as unset (0) until the procedure was called,
+        // so (procedure P_AskDocs #Documents ...) made a (P_AskDocs
+        // #Documents) pass 0 (guideformat, issue #181).
+        for(entry_p *old = dst->symbols; exists(*old); old++)
+        {
+            if(*old != *arg && (*old)->type == SYMBOL && (*old)->resolved &&
+               !strcasecmp((*old)->name, (*arg)->name))
+            {
+                // Exit on OOM.
+                LG_ASSERT(h_param_set(*arg, (*old)->resolved), end());
+                break;
+            }
+        }
+
         push(dst, *arg);
         (*arg)->parent = cus;
     }
