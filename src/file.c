@@ -2660,8 +2660,8 @@ entry_p n_copyfiles(entry_p contxt)
 //------------------------------------------------------------------------------
 // Name:        h_copylib_known_none
 // Description: Prompt and copy without overwriting anything. Source version is
-//              known. Options must be validated before calling this function.
-//              Used by h_copylib_none.
+//              known, or unknown (LG_NOVER or 0). Options must be validated
+//              before calling this function. Used by h_copylib_none.
 //
 // Prompt example:
 //
@@ -2678,15 +2678,29 @@ static inp_t h_copylib_known_none(entry_p contxt, const char *src,
     const char *dst,
                                   int32_t ver)
 {
-    // Major and minor version.
-    int32_t maj = ver >> 16, min = ver & 0xffff;
-
-    if(!h_confirm(contxt, "", "%s\n\n%s: %d.%d\n%s\n\n%s: %s",
-       str(opt(contxt, OPT_PROMPT)), tr(S_VINS), maj, min, tr(S_NINS),
-       tr(S_DDRW), str(opt(contxt, OPT_DEST))))
+    // Unknown version (none found, or 0).
+    if(ver == LG_NOVER || !ver)
     {
-        // No confirmation.
-        return G_FALSE;
+        if(!h_confirm(contxt, "", "%s\n\n%s: %s\n%s\n\n%s: %s",
+           str(opt(contxt, OPT_PROMPT)), tr(S_VINS), tr(S_VUNK), tr(S_NINS),
+           tr(S_DDRW), str(opt(contxt, OPT_DEST))))
+        {
+            // No confirmation.
+            return G_FALSE;
+        }
+    }
+    else
+    {
+        // Major and minor version.
+        int32_t maj = ver >> 16, min = ver & 0xffff;
+
+        if(!h_confirm(contxt, "", "%s\n\n%s: %d.%d\n%s\n\n%s: %s",
+           str(opt(contxt, OPT_PROMPT)), tr(S_VINS), maj, min, tr(S_NINS),
+           tr(S_DDRW), str(opt(contxt, OPT_DEST))))
+        {
+            // No confirmation.
+            return G_FALSE;
+        }
     }
 
     // User confirmed. Go ahead and copy file.
@@ -2695,9 +2709,9 @@ static inp_t h_copylib_known_none(entry_p contxt, const char *src,
 
 //------------------------------------------------------------------------------
 // Name:        h_copylib_none
-// Description: Prompt and copy without overwriting anything, if the source
-//              version is known. Options must be validated before calling this
-//              function.
+// Description: Prompt and copy without overwriting anything, whether the
+//              source version is known or not. Options must be validated
+//              before calling this function.
 //
 // Input:       entry_p contxt:     The execution context.
 //              const char *src:    Source file.
@@ -2709,20 +2723,18 @@ static inp_t h_copylib_none(entry_p contxt, const char *src, const char *dst)
     // Get source file version.
     int32_t ver = h_getversion_file(src);
 
-    if(ver == LG_NOVER || !ver)
-    {
-        // Like the CBM installer, count an unknown version as 0, the version
-        // of a file that isn't there. Nothing to do, and nothing to ask.
-        return G_FALSE;
-    }
-
+    // With nothing installed, a file of unknown version is copied too (the
+    // user, 2026-12-20, issue #171: "Copy versionless when destination is
+    // missing"). The CBM installer 44.10 counts an unknown version as 0, the
+    // version of a missing file, and copies only now and then, when its
+    // version reader returns something else (#83).
     if(!opt(contxt, OPT_CONFIRM))
     {
         // No confirmation needed.
         return h_copyfile(contxt, src, dst, false, true, true);
     }
 
-    // Source version is known.
+    // Source version is known, or unknown.
     return h_copylib_known_none(contxt, src, dst, ver);
 }
 
