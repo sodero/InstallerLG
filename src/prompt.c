@@ -704,25 +704,33 @@ entry_p n_asknumber(entry_p contxt)
         R_NUM(LG_FALSE);
     }
 
-    int32_t min = 0, max = 100;
+    int32_t min = 0, max = 100, low = 0, high = 0;
 
     if(range)
     {
         // Assert a non-broken parser.
         LG_ASSERT(c_sane(range, 2), end());
 
-        min = num(range->children[0]);
-        max = num(range->children[1]);
+        low = num(range->children[0]);
+        high = num(range->children[1]);
 
         // Use default range when range is invalid.
-        if(min >= max)
-        {
-            max = 100;
-            min = 0;
-        }
+        min = low < high ? low : 0;
+        max = low < high ? high : 100;
     }
 
     int32_t def = num(deflt);
+
+    if(range)
+    {
+        // Like Installer 44.10 (0x110ac, 0x110d6, 0x1dfa0), move a default
+        // outside the range into it, at every user level. A negative default
+        // first lowers a minimum of 0, so it stays as it is. Without a range
+        // 44.10 has 0 to 2^31 - 1, lowered the same way: nothing to move.
+        low = (def < 0 && !low) ? def : low;
+        def = def > low ? def : low;
+        def = def < high ? def : high;
+    }
 
     // Use default value in 'novice' mode.
     if(get_level(contxt) == LG_NOVICE)
