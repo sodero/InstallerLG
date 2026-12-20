@@ -302,7 +302,7 @@ static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, 
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Token data types                                                                                                                                                                     */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-%type<e> /* all nodes    */ start s p pp ps vs vos oos nvs xo ivp vp vps sqv ovs onps dynopt opt opts xpb xpbs np nps cp sps spsx sargs par c cv cvv add sub lt lte neq gt gte eq set cus dcl fmt if while until and or xor bitand
+%type<e> /* all nodes    */ start s p pp ps vs vos oos nvs xo ivp vp vps sqv lpb ovs onps dynopt opt opts xpb xpbs np nps cp sps spsx sargs par c cv cvv add sub lt lte neq gt gte eq set cus dcl fmt if while until and or xor bitand
        /*                */ bitor bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk cat exists expandpath not
        /*                */ earlier fileonly getassign getdefaulttool getposition getstack gettooltype getdevice getdiskspace getenv getsize getsum getversion iconinfo querydisplay
        /*                */ pathonly patmatch div select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib database debug delete execute exit
@@ -320,7 +320,7 @@ static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, 
 /* Primitive strings are freed like you would expect                                                                                                                                    */
 %destructor { free($$); }   SYM STR sym
 /* Complex types are freed using the del() function found in alloc.c                                                                                                                   */
-%destructor { del($$); }    s p pp ps vs vos oos nvs xo ivp vp vps sqv ovs onps dynopt opt opts xpb xpbs np nps cp sps spsx sargs par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
+%destructor { del($$); }    s p pp ps vs vos oos nvs xo ivp vp vps sqv lpb ovs onps dynopt opt opts xpb xpbs np nps cp sps spsx sargs par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
                             bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk exists expandpath earlier not
                             fileonly getassign pattern getdefaulttool getposition getstack gettooltype optional resident override source getdevice getdiskspace getenv getsize getsum
                             getversion iconinfo querydisplay pathonly patmatch select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib
@@ -350,6 +350,15 @@ p:              vp                               |
 /* no effect, so they are dropped here. Mostly they are mistakes, e.g. stray bytes or a misplaced parenthesis, so SYNTAX warns about them.                                          */
 sqv:            vps nps vps                      { yywarn(scanner, $2->children[0], "warning, value among statements is ignored"); del($2); $$ = merge($1, $3); } |
                 sqv nps vps                      { yywarn(scanner, $2->children[0], "warning, value among statements is ignored"); del($2); $$ = merge($1, $3); };
+/* A loop body with values in it, (while 0 1), (until c (set a 1) 2): the CBM Installer runs every item after the condition (44.10                                                */
+/* WHILE 0x715c, UNTIL 0x718c), values included, where only statements were accepted here (#152). As inside a sequence (see p), a                                                 */
+/* value last is kept, values before it are dropped with a warning, and a body of values alone is kept as it is.                                                                  */
+lpb:            nps                              |
+                vps np                           { $$ = push($1, $2); } |
+                sqv                              |
+                sqv np                           { $$ = push($1, $2); } |
+                vps nps np                       { yywarn(scanner, $2->children[0], "warning, value among statements is ignored"); del($2); $$ = push($1, $3); } |
+                sqv nps np                       { yywarn(scanner, $2->children[0], "warning, value among statements is ignored"); del($2); $$ = push($1, $3); };
 pp:             p p                              { $$ = push(push(new_contxt(), $1), $2); };
 ps:             ps p                             { $$ = push($1, $2); } |
                 p                                { $$ = push(new_contxt(), $1); };
@@ -603,8 +612,10 @@ if:             '(' IF cvv ps ')'                { yywarn(scanner, $4 && $4->chi
                 '(' IF c ')'                     { $$ = new_native(DBG_ALLOC(strdup("if")), LINE, n_if, push(new_contxt(), $3), DANGLE); };
 select:         '(' SELECT p xpbs ')'            { $$ = new_native(DBG_ALLOC(strdup("select")), LINE, n_select, push(push(new_contxt(), $3), $4), NUMBER); };
 until:          '(' UNTIL p vps ')'              { $$ = new_native(DBG_ALLOC(strdup("until")), LINE, n_until, push(push(new_contxt(), $3), $4), DANGLE); } |
+                '(' UNTIL p lpb ')'              { $$ = new_native(DBG_ALLOC(strdup("until")), LINE, n_until, push(push(new_contxt(), $3), $4), DANGLE); } |
                 '(' UNTIL p ')'                  { $$ = new_native(DBG_ALLOC(strdup("until")), LINE, n_until, push(new_contxt(), $3), DANGLE); };
 while:          '(' WHILE p vps ')'              { $$ = new_native(DBG_ALLOC(strdup("while")), LINE, n_while, push(push(new_contxt(), $3), $4), DANGLE); } |
+                '(' WHILE p lpb ')'              { $$ = new_native(DBG_ALLOC(strdup("while")), LINE, n_while, push(push(new_contxt(), $3), $4), DANGLE); } |
                 '(' WHILE p ')'                  { $$ = new_native(DBG_ALLOC(strdup("while")), LINE, n_while, push(new_contxt(), $3), DANGLE); };
 trace:          '(' TRACE ')'                    { $$ = new_native(DBG_ALLOC(strdup("trace")), LINE, n_trace, NULL, NUMBER); };
 retrace:        '(' RETRACE ')'                  { $$ = new_native(DBG_ALLOC(strdup("retrace")), LINE, n_retrace, NULL, NUMBER); };
