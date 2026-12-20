@@ -219,8 +219,8 @@ static entry_p h_run(entry_p contxt, const char *pre, const char *dir)
     {
         // Pretend mode and not safe: not run. Like the CBM installer 44.10
         // (RUN 0x11e70 / 0x11ed0, EXECUTE and REXX alike), the result is then
-        // 1, not 0: scripts that take a non zero result as a failure, e.g.
-        // (if (run "UnLZX ...") (abort ...)), stop in a dry run.
+        // 1, not 0: scripts that take a non zero result as a failure stop
+        // in a dry run.
         err = LG_TRUE;
     }
 
