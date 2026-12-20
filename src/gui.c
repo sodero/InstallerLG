@@ -4821,13 +4821,24 @@ static void h_main_widen(Object *obj)
 
     get(obj, MUIA_Window_Window, &win);
 
-    if(!win || !my->Keep || my->Want <= win->Width)
+    if(!win || !my->Keep)
+    {
+        return;
+    }
+
+    // Not past the right edge of the screen, wherever the window opened (a
+    // position snapshot by the user, a narrow screen).
+    LONG want = my->Want, room = win->WScreen ?
+                win->WScreen->Width - win->LeftEdge : want;
+    want = want > room ? room : want;
+
+    if(want <= win->Width)
     {
         return;
     }
 
     struct IGKeepData *kd = INST_DATA(IGKeepClass->mcc_Class, my->Keep);
-    kd->Least = (WORD) (_mwidth(my->Keep) + my->Want - win->Width);
+    kd->Least = (WORD) (_mwidth(my->Keep) + want - win->Width);
 
     if(get(obj, MUIA_Window_RootObject, &root) && root &&
        DoMethod((Object *) root, MUIM_Group_InitChange))
