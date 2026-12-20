@@ -36,6 +36,7 @@
 # include <proto/exec.h>
 # include <proto/datatypes.h>
 # include <datatypes/datatypesclass.h>
+# include <datatypes/pictureclass.h>
 # include <datatypes/textclass.h>
 # include <intuition/gadgetclass.h>
 # include <intuition/icclass.h>
@@ -45,6 +46,11 @@
 # include <proto/intuition.h>
 # include <proto/muimaster.h>
 # include <proto/utility.h>
+# ifdef __amigaos3__
+#  include <cybergraphx/cybergraphics.h>
+#  include <proto/cybergraphics.h>
+   struct Library *CyberGfxBase;
+# endif
 # ifdef __amigaos4__
 #  include <dos/obsolete.h>
    struct Library *MUIMasterBase;
@@ -250,6 +256,34 @@ CLASS_DEF(IGKeep)
     BOOL Shown;
 };
 
+#ifdef __amigaos3__
+//------------------------------------------------------------------------------
+// IGBanner - Class members. The application banner (APPBANNER) on MUI 3.8
+//            and older, whose Dtpic draws a picture without its alpha channel
+//            or its mask: the transparent parts of a PNG or an ILBM came out
+//            black (the user, 2026-12-21: "should be transparent"). The
+//            picture is loaded through datatypes. On a hi or true colour
+//            screen (cybergraphics) it is blended with the background by its
+//            alpha channel; else it is remapped to the screen and drawn
+//            through a mask: the datatype's own, else one made from the
+//            alpha channel (a pixel shows if its alpha is half or more).
+//------------------------------------------------------------------------------
+CLASS_DEF(IGBanner)
+{
+    // The file, the datatype object, its bitmap and size.
+    const char *Name;
+    Object *Dto;
+    struct BitMap *Bm;
+    WORD Width, Height;
+
+    // The mask, and the one made here from the alpha channel (chip memory).
+    PLANEPTR Mask, Own;
+
+    // Hi / true colour: the picture and the background under it, ARGB.
+    ULONG *Argb, *Back;
+};
+#endif /* __amigaos3__ */
+
 //------------------------------------------------------------------------------
 // IGScroll - Class members. The scrollers of a media window with a border, as
 //            in CBM Installer 44.10: a modelclass (BOOPSI, not MUI) that holds
@@ -316,6 +350,7 @@ BOOPSI_DEF(IGScroll)
 // IG - Attributes
 //------------------------------------------------------------------------------
 #define MUIA_IG_UseCustomScreen     (TAGBASE_LG + 201)
+#define MUIA_IGBanner_Name          (TAGBASE_LG + 202)
 
 //------------------------------------------------------------------------------
 // IG - Init parameters
@@ -2302,6 +2337,27 @@ static void h_main_geometry(struct Screen *scr, LONG *xp, LONG *yp, LONG *xs,
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_banner
+// Description: The application banner: MUI's Dtpic, or on MUI 3.8 and older
+//              (AmigaOS 3), whose Dtpic shows no transparency, IGBanner.
+// Input:       const char *img:    The picture file.
+// Return:      Object *:           The banner.
+//------------------------------------------------------------------------------
+static Object *h_banner(const char *img)
+{
+#ifdef __amigaos3__
+    if(MUIMasterBase->lib_Version < 20 && IGBannerClass)
+    {
+        return (Object *) NewObject(IGBannerClass->mcc_Class, NULL,
+                                    MUIA_IGBanner_Name, (IPTR) img, TAG_END);
+    }
+#endif /* __amigaos3__ */
+
+    return (Object *) MUI_NewObject(MUIC_Dtpic, MUIA_Dtpic_Name, (IPTR) img,
+                                    TAG_END);
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_media_unscroll
 // Description: Free the scrollers of a media window (h_media_scrollers),
 //              after the window has closed, or when it didn't open.
@@ -4034,10 +4090,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                 MUIA_ShowMe, (img && *img) ? TRUE : FALSE,
                 MUIA_Group_Horiz, TRUE,
                 MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
-                MUIA_Group_Child, MUI_NewObject(
-                    MUIC_Dtpic,
-                    MUIA_Dtpic_Name, (img && *img) ? img : "",
-                    TAG_END),
+                MUIA_Group_Child, h_banner((img && *img) ? img : ""),
                 MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
                 TAG_END),
             MUIA_Group_Child, (Object *) MUI_NewObject(
@@ -4465,6 +4518,271 @@ DISPATCH(IGKeep)
 
     return ret;
 }
+
+#ifdef __amigaos3__
+//------------------------------------------------------------------------------
+// Name:        h_banner_argb
+// Description: IGBanner: the picture as ARGB, one ULONG a pixel, opaque
+//              where the datatype can't give the alpha (PDTM_READPIXELARRAY,
+//              V43). h_banner_mask makes a mask from it, one bit a pixel, set
+//              where the alpha is 128 or more, laid out as a plane of the
+//              bitmap; none if the picture is opaque or the bitmap is
+//              interleaved.
+// Input:       struct IGBannerData *my:    The banner.
+// Return:      ULONG *:                    The pixels (FreeVec), or NULL.
+//------------------------------------------------------------------------------
+static ULONG *h_banner_argb(struct IGBannerData *my)
+{
+    WORD w = my->Width, h = my->Height;
+    ULONG *argb = (ULONG *) AllocVec((ULONG) w * h * 4, MEMF_ANY);
+
+    if(argb)
+    {
+        // Opaque unless the datatype says otherwise.
+        for(LONG i = 0; i < (LONG) w * h; i++)
+        {
+            argb[i] = 0xffffffff;
+        }
+
+        DoMethod(my->Dto, PDTM_READPIXELARRAY, (IPTR) argb, PBPAFMT_ARGB,
+                 (ULONG) w * 4, 0, 0, w, h);
+    }
+
+    return argb;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_banner_mask
+// Description: IGBanner: the mask (see h_banner_argb).
+// Input:       struct IGBannerData *my:    The banner.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_banner_mask(struct IGBannerData *my)
+{
+    WORD w = my->Width, h = my->Height;
+    ULONG bpr = ((GetBitMapAttr(my->Bm, BMA_WIDTH) + 15) >> 4) << 1, *argb;
+
+    if(GetBitMapAttr(my->Bm, BMA_FLAGS) & BMF_INTERLEAVED)
+    {
+        return;
+    }
+
+    argb = h_banner_argb(my);
+
+    if(!argb)
+    {
+        return;
+    }
+
+    my->Own = (PLANEPTR) AllocVec(bpr * h, MEMF_CHIP | MEMF_CLEAR);
+    bool see = false;
+
+    for(WORD y = 0; my->Own && y < h; y++)
+    {
+        for(WORD x = 0; x < w; x++)
+        {
+            if((argb[(LONG) y * w + x] >> 24) >= 128)
+            {
+                my->Own[y * bpr + (x >> 3)] |= (UBYTE) (0x80 >> (x & 7));
+            }
+            else
+            {
+                see = true;
+            }
+        }
+    }
+
+    FreeVec(argb);
+
+    // Nothing to see through: no mask.
+    if(!see)
+    {
+        FreeVec(my->Own);
+        my->Own = NULL;
+    }
+
+    my->Mask = my->Own;
+}
+
+//------------------------------------------------------------------------------
+// IGBannerDispatch - The dispatcher of the application banner on MUI 3.8 and
+//                    older (see CLASS_DEF(IGBanner)).
+// Input:             Pass through
+// Return:            Pass through
+//------------------------------------------------------------------------------
+DISPATCH(IGBanner)
+{
+    DISPATCH_HEAD;
+
+    switch(msg->MethodID)
+    {
+        case OM_NEW:
+        {
+            IPTR ret = DoSuperMethodA(cls, obj, msg);
+
+            if(ret)
+            {
+                struct IGBannerData *my = (struct IGBannerData *)
+                    INST_DATA(cls, (Object *) ret);
+                my->Name = (const char *) GetTagData(MUIA_IGBanner_Name, 0,
+                    ((struct opSet *) msg)->ops_AttrList);
+            }
+
+            return ret;
+        }
+
+        // Load the picture for the screen the window is on.
+        case MUIM_Setup:
+        {
+            struct IGBannerData *my = INST_DATA(cls, obj);
+            struct BitMapHeader *bmh = NULL;
+
+            if(!DoSuperMethodA(cls, obj, msg))
+            {
+                return FALSE;
+            }
+
+            my->Dto = my->Name ? NewDTObject((APTR) my->Name,
+                DTA_GroupID, GID_PICTURE, PDTA_Remap, TRUE,
+                PDTA_Screen, (IPTR) _screen(obj), PDTA_DestMode, PMODE_V43,
+                TAG_END) : NULL;
+
+            if(my->Dto && DoMethod(my->Dto, DTM_PROCLAYOUT, NULL, TRUE) &&
+               GetDTAttrs(my->Dto, PDTA_BitMapHeader, (IPTR) &bmh,
+                          PDTA_DestBitMap, (IPTR) &my->Bm,
+                          PDTA_MaskPlane, (IPTR) &my->Mask, TAG_END) && bmh)
+            {
+                if(!my->Bm)
+                {
+                    GetDTAttrs(my->Dto, PDTA_BitMap, (IPTR) &my->Bm, TAG_END);
+                }
+
+                my->Width = (WORD) bmh->bmh_Width;
+                my->Height = (WORD) bmh->bmh_Height;
+                struct BitMap *sbm = _screen(obj)->RastPort.BitMap;
+
+                // A hi or true colour screen: blend by the alpha channel.
+                if(my->Bm && CyberGfxBase && sbm &&
+                   GetCyberMapAttr(sbm, CYBRMATTR_ISCYBERGFX) &&
+                   GetCyberMapAttr(sbm, CYBRMATTR_DEPTH) > 8)
+                {
+                    my->Argb = h_banner_argb(my);
+                    my->Back = my->Argb ? (ULONG *) AllocVec((ULONG) my->Width
+                               * my->Height * 4, MEMF_ANY) : NULL;
+
+                    if(!my->Back)
+                    {
+                        FreeVec(my->Argb);
+                        my->Argb = NULL;
+                    }
+                }
+
+                if(my->Bm && !my->Mask && !my->Argb)
+                {
+                    h_banner_mask(my);
+                }
+            }
+
+            if(!my->Bm)
+            {
+                my->Width = my->Height = 0;
+            }
+
+            return TRUE;
+        }
+
+        case MUIM_Cleanup:
+        {
+            struct IGBannerData *my = INST_DATA(cls, obj);
+
+            if(my->Dto)
+            {
+                DisposeDTObject(my->Dto);
+            }
+
+            FreeVec(my->Own);
+            FreeVec(my->Argb);
+            FreeVec(my->Back);
+            my->Dto = NULL;
+            my->Bm = NULL;
+            my->Mask = my->Own = NULL;
+            my->Argb = my->Back = NULL;
+            break;
+        }
+
+        case MUIM_AskMinMax:
+        {
+            struct IGBannerData *my = INST_DATA(cls, obj);
+            struct MUI_MinMax *mm = ((struct MUIP_AskMinMax *) msg)->MinMaxInfo;
+
+            DoSuperMethodA(cls, obj, msg);
+            mm->MinWidth += my->Width;
+            mm->DefWidth += my->Width;
+            mm->MaxWidth += my->Width;
+            mm->MinHeight += my->Height;
+            mm->DefHeight += my->Height;
+            mm->MaxHeight += my->Height;
+            return 0;
+        }
+
+        // The background first, then the picture through its mask.
+        case MUIM_Draw:
+        {
+            struct IGBannerData *my = INST_DATA(cls, obj);
+
+            DoSuperMethodA(cls, obj, msg);
+
+            if(my->Bm && (((struct MUIP_Draw *) msg)->flags & MADF_DRAWOBJECT))
+            {
+                // The background read back, the picture mixed in by its alpha.
+                if(my->Argb)
+                {
+                    LONG n = (LONG) my->Width * my->Height;
+                    ReadPixelArray(my->Back, 0, 0, my->Width * 4, _rp(obj),
+                                   _mleft(obj), _mtop(obj), my->Width,
+                                   my->Height, RECTFMT_ARGB);
+
+                    for(LONG i = 0; i < n; i++)
+                    {
+                        ULONG f = my->Argb[i], b = my->Back[i], a = f >> 24,
+                              r = 0;
+
+                        for(int c = 0; c < 24; c += 8)
+                        {
+                            ULONG fc = (f >> c) & 0xff, bc = (b >> c) & 0xff;
+                            r |= ((fc * a + bc * (255 - a) + 127) / 255) << c;
+                        }
+
+                        my->Back[i] = r;
+                    }
+
+                    WritePixelArray(my->Back, 0, 0, my->Width * 4, _rp(obj),
+                                    _mleft(obj), _mtop(obj), my->Width,
+                                    my->Height, RECTFMT_ARGB);
+                }
+                else if(my->Mask)
+                {
+                    BltMaskBitMapRastPort(my->Bm, 0, 0, _rp(obj), _mleft(obj),
+                        _mtop(obj), my->Width, my->Height,
+                        (ABC | ABNC | ANBC), my->Mask);
+                }
+                else
+                {
+                    BltBitMapRastPort(my->Bm, 0, 0, _rp(obj), _mleft(obj),
+                        _mtop(obj), my->Width, my->Height, 0xc0);
+                }
+            }
+
+            return 0;
+        }
+
+        default:
+            break;
+    }
+
+    return DoSuperMethodA(cls, obj, msg);
+}
+#endif /* __amigaos3__ */
 
 //------------------------------------------------------------------------------
 // Name:        h_scroll_update
@@ -4898,6 +5216,24 @@ inp_t gui_init(bool scr)
         return G_ERR;
     }
 
+#ifdef __amigaos3__
+    // The class of the application banner on MUI 3.8 and older (IGBanner),
+    // and cybergraphics for blending it on a hi or true colour screen.
+    CyberGfxBase = OpenLibrary("cybergraphics.library", 41);
+    IGBannerClass = (struct MUI_CustomClass *) MUI_CreateCustomClass
+    (
+        NULL, MUIC_Area, NULL,
+        sizeof (struct CLASS_DATA(IGBanner)),
+        (APTR) DISPATCH_GATE (IGBanner)
+    );
+
+    if(!IGBannerClass)
+    {
+        GERR(tr(S_FMCC));
+        return G_ERR;
+    }
+#endif /* __amigaos3__ */
+
     // The class of the media windows' scrollers' model (IGScroll), BOOPSI.
     IGScrollClass = MakeClass(NULL, (ClassID) MODELCLASS, NULL,
                               sizeof(struct CLASS_DATA(IGScroll)), 0);
@@ -5010,6 +5346,20 @@ void gui_exit(void)
     {
         MUI_DeleteCustomClass(IGKeepClass);
     }
+
+#ifdef __amigaos3__
+    // The banner's class, likewise.
+    if(IGBannerClass)
+    {
+        MUI_DeleteCustomClass(IGBannerClass);
+    }
+
+    if(CyberGfxBase)
+    {
+        CloseLibrary(CyberGfxBase);
+        CyberGfxBase = NULL;
+    }
+#endif /* __amigaos3__ */
 
     // The scrollers' class, once the media windows are gone.
     if(IGScrollClass)
