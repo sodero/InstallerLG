@@ -2585,8 +2585,9 @@ static BOOL h_media_open(Object *obj, struct IGData *my, struct IGMedia *med,
     LONG xps, yps, xsz = (LONG) nmw, ysz = (LONG) nmh;
     h_media_geometry(scr, act, &xps, &yps, &xsz, &ysz);
 
-    // The window's title is the file's name, as in 44.10, until the object
-    // names what it shows (DTA_Title, e.g. a guide's node).
+    // With a border, the window's title is the file's name, as in 44.10,
+    // until the object names what it shows (DTA_Title, e.g. a guide's node).
+    // Without one it has no title, so no title bar, as there (#159).
     strncpy(med->Title, (char *) FilePart(nam), sizeof(med->Title) - 1);
 
     // With a border, scrollers in it.
@@ -2626,7 +2627,7 @@ static BOOL h_media_open(Object *obj, struct IGData *my, struct IGMedia *med,
         { WA_Borderless, !brd },
         { WA_Backdrop, !brd },
         { WA_RMBTrap, TRUE },
-        { WA_Title, (IPTR) med->Title },
+        { WA_Title, brd ? (IPTR) med->Title : (IPTR) NULL },
         { WA_IDCMP, 0 },
         { TAG_DONE, 0 }
     };
@@ -2647,18 +2648,21 @@ static BOOL h_media_open(Object *obj, struct IGData *my, struct IGMedia *med,
     win->UserPort = my->MediaPort;
     ModifyIDCMP(win, IDCMP_IDCMPUPDATE | IDCMP_VANILLAKEY);
 
-    // Fill the inside of the window; with a border, as 44.10, one pixel less
-    // each way. The object then tells the scrollers' model what it shows,
-    // and the model passes its other notifications on to the port.
-    LONG brp = brd ? 1 : 0;
+    // Fill the inside of the window as 44.10 does: relative to the window's
+    // size, one pixel short, where it has a border on the right or at the
+    // bottom; the window's own width or height where it has none (#159). The
+    // object then tells the scrollers' model what it shows, and the model
+    // passes its other notifications on to the port.
+    LONG wid = win->BorderRight ?
+               -(win->BorderLeft + win->BorderRight + 1) : win->Width,
+         hgt = win->BorderBottom ?
+               -(win->BorderTop + win->BorderBottom + 1) : win->Height;
     struct TagItem gat[] =
     {
         { GA_Left, (IPTR) win->BorderLeft },
         { GA_Top, (IPTR) win->BorderTop },
-        { GA_RelWidth,
-          (IPTR) (LONG) -(win->BorderLeft + win->BorderRight + brp) },
-        { GA_RelHeight,
-          (IPTR) (LONG) -(win->BorderTop + win->BorderBottom + brp) },
+        { win->BorderRight ? GA_RelWidth : GA_Width, (IPTR) wid },
+        { win->BorderBottom ? GA_RelHeight : GA_Height, (IPTR) hgt },
         { med->Scroll ? ICA_TARGET : TAG_IGNORE, (IPTR) med->Scroll },
         { TAG_DONE, 0 }
     };
@@ -2783,10 +2787,12 @@ MUIDSP IGMediaInput(Class *cls, Object *obj)
                 }
 
                 // A title of its own, e.g. a guide's node: keep a copy, the
-                // window refers to it.
+                // window refers to it. Not on a window without a border,
+                // which has no title bar (#159).
                 const struct TagItem *ttl = FindTagItem(DTA_Title, tgs);
 
-                if(ttl && ttl->ti_Data)
+                if(ttl && ttl->ti_Data &&
+                   !(med->Win->Flags & WFLG_BORDERLESS))
                 {
                     strncpy(med->Title, (char *) ttl->ti_Data,
                             sizeof(med->Title) - 1);
