@@ -203,6 +203,11 @@ CLASS_DEF(IG)
     // Menu items: Project/About..., About MUI..., Quit, Settings/MUI....
     Object *MenuAbout, *MenuAboutMUI, *MenuQuit, *MenuMUI;
 
+    // The space that keeps the width (IGKeep), and the width 44.10's window
+    // has (h_main_geometry), 0 if unknown.
+    Object *Keep;
+    LONG Want;
+
     // String buffer.
     char Buf[1 << 10];
 
@@ -236,6 +241,10 @@ CLASS_DEF(IGKeep)
 {
     // The width it keeps.
     WORD Width;
+
+    // The least width it takes: what makes the window as wide as 44.10's
+    // (h_main_widen), 0 until the window is open.
+    WORD Least;
 
     // Laid out since the last MUIM_Setup: its box has a width to keep.
     BOOL Shown;
@@ -3896,7 +3905,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
 {
     // Temp widgets.
     Object *el, *ul, *fp, *pr, *st, *nm, *bp, *em, *tx, *ls, *lg, *tp, *af,
-        *ys, *no, *ya, *ab, *ao, *ar, *yn;
+        *ys, *no, *ya, *ab, *ao, *ar, *yn, *kp = NULL;
 
     // Radio button strings.
     static const char *lev[4], *pre[3], *log[3];
@@ -4017,7 +4026,8 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         MUIA_Window_RootObject, MUI_NewObject(
             MUIC_Group,
             /* The width of the contents, kept (IGKeep) */
-            MUIA_Group_Child, NewObject(IGKeepClass->mcc_Class, NULL, TAG_END),
+            MUIA_Group_Child, kp = NewObject(IGKeepClass->mcc_Class, NULL,
+                                             TAG_END),
             /* Application banner */
             MUIA_Group_Child, MUI_NewObject(
                 MUIC_Group,
@@ -4313,6 +4323,10 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         my->Scr = scr;
         my->Win = win;
 
+        // The width to widen the window to once it's open.
+        my->Keep = kp;
+        my->Want = wxs;
+
         // Save widgets.
         if(el && ul && fp && pr && st && nm && bp && em && tx &&
            ls && lg && tp && af && ys && no && ab && ao && ar && yn &&
@@ -4439,7 +4453,8 @@ DISPATCH(IGKeep)
                 my->Width = (WORD) _mwidth(obj);
             }
 
-            mm->MinWidth = mm->DefWidth = my->Width;
+            mm->MinWidth = mm->DefWidth = my->Width > my->Least ?
+                                          my->Width : my->Least;
             mm->MaxWidth = MUI_MAXMAX;
             break;
         }
@@ -4784,6 +4799,44 @@ DISPATCH(IG)
 // Amiga style version string.
 static char version[] __attribute__((used)) = VERSION_STRING;
 
+#if defined(AMIGA) && !defined(LG_TEST)
+//------------------------------------------------------------------------------
+// Name:        h_main_widen
+// Description: Make the open installer window as wide as 44.10's (see
+//              h_main_geometry). MUI doesn't open a window wider than its
+//              narrowest member allows, so the width given was cut to that
+//              of the contents. With the window open, the borders and
+//              spacing are known: IGKeep, as wide as the contents, is told
+//              the width that makes the window 44.10's, and the window is
+//              laid out again. The window grows to the right, its top left
+//              corner where it is.
+// Input:       Object *obj:    The window.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_main_widen(Object *obj)
+{
+    struct IGData *my = INST_DATA(IGClass->mcc_Class, obj);
+    struct Window *win = NULL;
+    IPTR root = 0;
+
+    get(obj, MUIA_Window_Window, &win);
+
+    if(!win || !my->Keep || my->Want <= win->Width)
+    {
+        return;
+    }
+
+    struct IGKeepData *kd = INST_DATA(IGKeepClass->mcc_Class, my->Keep);
+    kd->Least = (WORD) (_mwidth(my->Keep) + my->Want - win->Width);
+
+    if(get(obj, MUIA_Window_RootObject, &root) && root &&
+       DoMethod((Object *) root, MUIM_Group_InitChange))
+    {
+        DoMethod((Object *) root, MUIM_Group_ExitChange);
+    }
+}
+#endif /* AMIGA && !LG_TEST */
+
 //------------------------------------------------------------------------------
 // Name:        gui_init
 // Description: Initialize and show GUI.
@@ -4895,8 +4948,9 @@ inp_t gui_init(bool scr)
         return G_ERR;
     }
 
-    // Open the window to finish setup.
+    // Open the window to finish setup, as wide as 44.10's.
     set(Win, MUIA_Window_Open, TRUE);
+    h_main_widen(Win);
     DoMethod(Win, MUIM_Show);
 
     return G_TRUE;
