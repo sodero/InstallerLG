@@ -35,3 +35,8 @@
 (user 1) (set @user-min 1) (welcome "Welcome") ; "","Welcome100100 1",""
 (user 1) (set @user-min 2) (welcome "Welcome") ; "","Welcome200200 1",""
 (user 0) (set @user-min 4) (welcome "Welcome") ; "","Welcome000400 1",""
+(user 0) (welcome "Welcome" (user 2)) ; "","Welcome0200000 1",""
+(user 2) (welcome "Welcome" (user 0)) ; "","Welcome2000000 1",""
+(user 0) (set @user-min 1) (welcome "Welcome" (user 2)) ; "","Welcome0200100 1",""
+(user 2) (set @user-min 1) (welcome "Welcome" (user 0)) ; "","Welcome2000000 1",""
+(user 2) (welcome "Welcome" (set @pretend 1)) ; "","Welcome1201000 1",""
