@@ -16,6 +16,7 @@
 #include "version.h"
 
 #if defined(AMIGA) && !defined(LG_TEST)
+# include <graphics/gfxbase.h>
 # include <graphics/rpattr.h>
 # include <libraries/asl.h>
 # include <libraries/gadtools.h>
@@ -202,6 +203,11 @@ CLASS_DEF(IG)
     // Menu items: Project/About..., About MUI..., Quit, Settings/MUI....
     Object *MenuAbout, *MenuAboutMUI, *MenuQuit, *MenuMUI;
 
+    // The space that keeps the width (IGKeep), and the width 44.10's window
+    // has (h_main_geometry), 0 if unknown.
+    Object *Keep;
+    LONG Want;
+
     // String buffer.
     char Buf[1 << 10];
 
@@ -235,6 +241,10 @@ CLASS_DEF(IGKeep)
 {
     // The width it keeps.
     WORD Width;
+
+    // The least width it takes: what makes the window as wide as 44.10's
+    // (h_main_widen), 0 until the window is open.
+    WORD Least;
 
     // Laid out since the last MUIM_Setup: its box has a width to keep.
     BOOL Shown;
@@ -2229,6 +2239,69 @@ static void h_media_geometry(struct Screen *scr, IPTR act, LONG *xp, LONG *yp,
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_main_geometry
+// Description: The size and place of the installer window, as the CBM
+//              installer 44.10 makes them (0x19700, 0x14f16, 0xb2a0). The
+//              width is the average width of the font (of "MEi", 8 to 100)
+//              times 56, or 62 for a proportional font; the height is 16
+//              times the height of the font plus one (8 to 100), plus the
+//              height of the screen's font and 7 for the title bar. The font
+//              is the screen's if the window fits on the screen, else the
+//              system's default font, else topaz 8 (8 x 8). The window is
+//              centered. 44.10 centers it in the visible part of the screen,
+//              which is all of it unless the screen is larger than the
+//              display. MUI makes the window larger if its contents need it.
+// Input:       struct Screen *scr: The screen.
+//              LONG *xp, *yp:      Left and top edge.
+//              LONG *xs, *ys:      Width and height.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_main_geometry(struct Screen *scr, LONG *xp, LONG *yp, LONG *xs,
+                            LONG *ys)
+{
+    LONG sw = scr->Width, sh = scr->Height,
+         bar = scr->RastPort.Font ? scr->RastPort.Font->tf_YSize : 8;
+    struct TextFont *fnt[] = { scr->RastPort.Font,
+        ((struct GfxBase *) GfxBase)->DefaultFont, NULL };
+
+    for(int i = 0; i < 3; i++)
+    {
+        // topaz 8 if there's nothing else.
+        LONG cw = 8, ch = 8;
+        bool prp = false;
+
+        if(fnt[i])
+        {
+            struct RastPort rp;
+            InitRastPort(&rp);
+            SetFont(&rp, fnt[i]);
+            cw = TextLength(&rp, (STRPTR) "MEi", 3) / 3;
+            ch = fnt[i]->tf_YSize;
+            prp = (fnt[i]->tf_Flags & FPF_PROPORTIONAL) ? true : false;
+        }
+        else if(i < 2)
+        {
+            // No such font, try the next one.
+            continue;
+        }
+
+        cw = cw < 8 ? 8 : cw > 100 ? 100 : cw;
+        ch = ch < 8 ? 8 : ch > 100 ? 100 : ch;
+        *xs = cw * (prp ? 62 : 56);
+        *ys = (ch + 1) * 16 + bar + 7;
+
+        // Done if it fits.
+        if(*xs <= sw && *ys <= sh)
+        {
+            break;
+        }
+    }
+
+    *xp = *xs < sw ? (sw - *xs) / 2 : 0;
+    *yp = *ys < sh ? (sh - *ys) / 2 : 0;
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_media_unscroll
 // Description: Free the scrollers of a media window (h_media_scrollers),
 //              after the window has closed, or when it didn't open.
@@ -3832,7 +3905,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
 {
     // Temp widgets.
     Object *el, *ul, *fp, *pr, *st, *nm, *bp, *em, *tx, *ls, *lg, *tp, *af,
-        *ys, *no, *ya, *ab, *ao, *ar, *yn;
+        *ys, *no, *ya, *ab, *ao, *ar, *yn, *kp = NULL;
 
     // Radio button strings.
     static const char *lev[4], *pre[3], *log[3];
@@ -3919,6 +3992,21 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
             TAG_END),
         TAG_END);
 
+    // The size and place of the window, as 44.10's. The default public
+    // screen is the one MUI uses unless told otherwise.
+    LONG wxp = 0, wyp = 0, wxs = 0, wys = 0;
+    struct Screen *wsc = scr ? scr : LockPubScreen(NULL);
+
+    if(wsc)
+    {
+        h_main_geometry(wsc, &wxp, &wyp, &wxs, &wys);
+
+        if(wsc != scr)
+        {
+            UnlockPubScreen(NULL, wsc);
+        }
+    }
+
     // The GUI is, as far as possible, a static construct. We're not
     // constructing things on the fly, instead we use paging to let
     // widgets become visible / disappear.
@@ -3929,12 +4017,17 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         MUIA_Window_Title, arg_get(ARG_APPNAME),
         MUIA_Window_AppWindow, TRUE,
         MUIA_Window_ID, MAKE_ID('W','D','L','A'),
+        wxs ? MUIA_Window_LeftEdge : TAG_IGNORE, wxp,
+        wxs ? MUIA_Window_TopEdge : TAG_IGNORE, wyp,
+        wxs ? MUIA_Window_Width : TAG_IGNORE, wxs,
+        wxs ? MUIA_Window_Height : TAG_IGNORE, wys,
         MUIA_Window_Menustrip, mn,
         scr ? MUIA_Window_Screen : TAG_IGNORE, scr,
         MUIA_Window_RootObject, MUI_NewObject(
             MUIC_Group,
             /* The width of the contents, kept (IGKeep) */
-            MUIA_Group_Child, NewObject(IGKeepClass->mcc_Class, NULL, TAG_END),
+            MUIA_Group_Child, kp = NewObject(IGKeepClass->mcc_Class, NULL,
+                                             TAG_END),
             /* Application banner */
             MUIA_Group_Child, MUI_NewObject(
                 MUIC_Group,
@@ -4205,6 +4298,10 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         MUIA_Window_Title, arg_get(ARG_APPNAME),
         MUIA_Window_AppWindow, TRUE,
         MUIA_Window_ID, MAKE_ID('W','D','L','A'),
+        wxs ? MUIA_Window_LeftEdge : TAG_IGNORE, wxp,
+        wxs ? MUIA_Window_TopEdge : TAG_IGNORE, wyp,
+        wxs ? MUIA_Window_Width : TAG_IGNORE, wxs,
+        wxs ? MUIA_Window_Height : TAG_IGNORE, wys,
         MUIA_Window_Menustrip, mn,
         scr ? MUIA_Window_Screen : TAG_IGNORE, scr,
         TAG_END
@@ -4225,6 +4322,10 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         // Backdrop.
         my->Scr = scr;
         my->Win = win;
+
+        // The width to widen the window to once it's open.
+        my->Keep = kp;
+        my->Want = wxs;
 
         // Save widgets.
         if(el && ul && fp && pr && st && nm && bp && em && tx &&
@@ -4352,7 +4453,8 @@ DISPATCH(IGKeep)
                 my->Width = (WORD) _mwidth(obj);
             }
 
-            mm->MinWidth = mm->DefWidth = my->Width;
+            mm->MinWidth = mm->DefWidth = my->Width > my->Least ?
+                                          my->Width : my->Least;
             mm->MaxWidth = MUI_MAXMAX;
             break;
         }
@@ -4697,6 +4799,55 @@ DISPATCH(IG)
 // Amiga style version string.
 static char version[] __attribute__((used)) = VERSION_STRING;
 
+#if defined(AMIGA) && !defined(LG_TEST)
+//------------------------------------------------------------------------------
+// Name:        h_main_widen
+// Description: Make the open installer window as wide as 44.10's (see
+//              h_main_geometry). MUI doesn't open a window wider than its
+//              narrowest member allows, so the width given was cut to that
+//              of the contents. With the window open, the borders and
+//              spacing are known: IGKeep, as wide as the contents, is told
+//              the width that makes the window 44.10's, and the window is
+//              laid out again. The window grows to the right, its top left
+//              corner where it is.
+// Input:       Object *obj:    The window.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_main_widen(Object *obj)
+{
+    struct IGData *my = INST_DATA(IGClass->mcc_Class, obj);
+    struct Window *win = NULL;
+    IPTR root = 0;
+
+    get(obj, MUIA_Window_Window, &win);
+
+    if(!win || !my->Keep)
+    {
+        return;
+    }
+
+    // Not past the right edge of the screen, wherever the window opened (a
+    // position snapshot by the user, a narrow screen).
+    LONG want = my->Want, room = win->WScreen ?
+                win->WScreen->Width - win->LeftEdge : want;
+    want = want > room ? room : want;
+
+    if(want <= win->Width)
+    {
+        return;
+    }
+
+    struct IGKeepData *kd = INST_DATA(IGKeepClass->mcc_Class, my->Keep);
+    kd->Least = (WORD) (_mwidth(my->Keep) + want - win->Width);
+
+    if(get(obj, MUIA_Window_RootObject, &root) && root &&
+       DoMethod((Object *) root, MUIM_Group_InitChange))
+    {
+        DoMethod((Object *) root, MUIM_Group_ExitChange);
+    }
+}
+#endif /* AMIGA && !LG_TEST */
+
 //------------------------------------------------------------------------------
 // Name:        gui_init
 // Description: Initialize and show GUI.
@@ -4808,8 +4959,9 @@ inp_t gui_init(bool scr)
         return G_ERR;
     }
 
-    // Open the window to finish setup.
+    // Open the window to finish setup, as wide as 44.10's.
     set(Win, MUIA_Window_Open, TRUE);
+    h_main_widen(Win);
     DoMethod(Win, MUIM_Show);
 
     return G_TRUE;
