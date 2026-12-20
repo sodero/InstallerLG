@@ -835,8 +835,17 @@ entry_p n_getsize(entry_p contxt)
     // We need a file name.
     C_SANE(1, NULL);
 
-    // Open file in read only mode.
     const char *name = str(C_ARG(1));
+
+    // A drawer is 0, as in Installer 44.10, which returns the fib_Size of an
+    // Examine() of a Lock() on the name (0x1a70a), 0 for a drawer on FFS, and
+    // -1 when the Lock() fails. Before, a drawer was -1 (it can't be opened).
+    if(h_exists(name) == LG_DIR)
+    {
+        R_NUM(0);
+    }
+
+    // Open file in read only mode.
     FILE *file = DBG_FOPEN(h_fopen(contxt, name, "r", true));
 
     if(file)
