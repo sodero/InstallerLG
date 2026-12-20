@@ -361,6 +361,36 @@ entry_p n_askdir(entry_p contxt)
 
 #if defined(AMIGA) && !defined(LG_TEST)
 //------------------------------------------------------------------------------
+// Name:        h_askdisk_volume
+// Description: Is there a volume of this name, not just an assign or a
+//              device? (askdisk) asks for a volume, and like the CBM
+//              installer 44.10 (newname) is only made for one (0x114fe:
+//              FindDosEntry() among the volumes only, LDF_VOLUMES).
+// Input:       const char *vol:    The name with a ':' appended.
+// Return:      bool:               true if there is, false if not or out of
+//                                  memory.
+//------------------------------------------------------------------------------
+static bool h_askdisk_volume(const char *vol)
+{
+    // The name without the ':' that n_askdisk appended.
+    char *name = DBG_ALLOC(strdup(vol));
+    bool found = false;
+
+    if(name)
+    {
+        name[strlen(name) - 1] = '\0';
+
+        // Is there a volume of that name?
+        struct DosList *dl = LockDosList(LDF_VOLUMES | LDF_READ);
+        found = FindDosEntry(dl, name, LDF_VOLUMES) != NULL;
+        UnLockDosList(LDF_VOLUMES | LDF_READ);
+        free(name);
+    }
+
+    return found;
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_askdisk_lock
 // Description: n_askdisk helper; lock the disk that (askdisk) asks for. Like
 //              the CBM installer 44.10, without (assigns) only a volume of
@@ -401,28 +431,10 @@ static BPTR h_askdisk_lock(const char *vol, bool asn)
         return lock;
     }
 
-    if(!asn)
+    if(!asn && !h_askdisk_volume(vol))
     {
-        // The name without the ':' that n_askdisk appended.
-        char *name = DBG_ALLOC(strdup(vol));
-        bool found = false;
-
-        if(name)
-        {
-            name[strlen(name) - 1] = '\0';
-
-            // Is there a volume of that name?
-            struct DosList *dl = LockDosList(LDF_VOLUMES | LDF_READ);
-            found = FindDosEntry(dl, name, LDF_VOLUMES) != NULL;
-            UnLockDosList(LDF_VOLUMES | LDF_READ);
-            free(name);
-        }
-
-        if(!found)
-        {
-            // Not inserted, or out of memory.
-            return (BPTR) 0;
-        }
+        // Not inserted, or out of memory.
+        return (BPTR) 0;
     }
 
     return (BPTR) Lock(vol, ACCESS_READ);
@@ -536,6 +548,10 @@ entry_p n_askdisk(entry_p contxt)
         }
     }
 
+    // Like the CBM installer 44.10, (newname) is only made for a volume, not
+    // when an assign (with (assigns)) answered the request.
+    bool isv = vol && newname && h_askdisk_volume(buf_get(B_KEY));
+
     // Volume not needed anymore.
     buf_put(B_KEY);
 
@@ -548,6 +564,13 @@ entry_p n_askdisk(entry_p contxt)
             const char *nn = str(newname);
 
             // Assigns must be > 0 characters long.
+            if(*nn && !DID_ERR && !isv)
+            {
+                // Found through an assign: no new name, as in 44.10.
+                ret = LG_TRUE;
+                UnLock(vol);
+            }
+            else
             if(*nn && !DID_ERR)
             {
                 // On success, the lock belongs to
