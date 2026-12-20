@@ -2919,18 +2919,18 @@ entry_p n_copylib(entry_p contxt)
         R_NUM(LG_TRUE);
     }
 
-    // Destination must be a directory.
-    if(type == LG_FILE)
+    // Destination must be a directory in strict mode.
+    if(type == LG_FILE && get_num(contxt, "@strict"))
     {
-        // Fail silently in sloppy mode.
-        if(get_num(contxt, "@strict"))
-        {
-            ERR(ERR_NOT_A_DIR, dst);
-        }
-
-        // Nothing to do.
+        ERR(ERR_NOT_A_DIR, dst);
         R_NUM(LG_FALSE);
     }
+
+    // Otherwise, like the CBM installer 44.10, a destination that is a file
+    // is not a reason to stop here (0x11830: it's locked as if a drawer, and
+    // nothing is installed in it). With no version to install there's
+    // nothing to do; otherwise the copy into it below fails, and stops the
+    // script unless (optional "nofail"): "Couldn't copy file" in 44.10.
 
     // The real path of the destination, see h_dest_real. Like in the CBM
     // installer, the version of the old file is the one in that directory.
