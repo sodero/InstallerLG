@@ -72,10 +72,12 @@ static entry_p h_run(entry_p contxt, const char *pre, const char *dir)
             HALT;
         }
 
-        // FIXME
+        // Not confirmed: the command is skipped and, like the CBM installer
+        // 44.10 (RUN 0x11ec0), the result is 1, as for any command that
+        // isn't run.
         if(grc != G_TRUE)
         {
-            R_NUM(err);
+            R_NUM(LG_TRUE);
         }
     }
 
@@ -212,6 +214,14 @@ static entry_p h_run(entry_p contxt, const char *pre, const char *dir)
 
         // Free concatenation.
         free(cmd);
+    }
+    else
+    {
+        // Pretend mode and not safe: not run. Like the CBM installer 44.10
+        // (RUN 0x11e70 / 0x11ed0, EXECUTE and REXX alike), the result is then
+        // 1, not 0: scripts that take a non zero result as a failure stop
+        // in a dry run.
+        err = LG_TRUE;
     }
 
     // Write an explanation of what we just did / tried to do to the log file:

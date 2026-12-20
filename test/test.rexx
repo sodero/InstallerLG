@@ -33,3 +33,5 @@
 (user 2) (rexx "_rx_.rexx" (confirm 2) (prompt "p") (help "h")); "cp ../test/data.rexx.i1 _rx_.rexx","ph0 rx _rx_.rexx 0","rm _rx_.rexx"
 (user 2) (rexx "_rx_.rexx" (confirm) (prompt "p") (help "h")); "cp ../test/data.rexx.i1 _rx_.rexx","ph0 rx _rx_.rexx 0","rm _rx_.rexx"
 (user 2) (rexx "_rx_.rexx" (prompt "p") (help "h")); "cp ../test/data.rexx.i1 _rx_.rexx","rx _rx_.rexx 0","rm _rx_.rexx"
+(set @pretend 1) (rexx "_rx_.rexx"); "cp ../test/data.rexx.i1 _rx_.rexx","1","rm _rx_.rexx"
+(set @pretend 1) (rexx "_rx_.rexx" (safe)); "cp ../test/data.rexx.i1 _rx_.rexx","rx _rx_.rexx 0","rm _rx_.rexx"
