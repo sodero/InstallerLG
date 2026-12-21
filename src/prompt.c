@@ -141,7 +141,7 @@ entry_p n_askchoice(entry_p contxt)
             help     = opt(contxt, OPT_HELP),
             back     = opt(contxt, OPT_BACK),
             choices  = opt(contxt, OPT_CHOICES),
-            deflt    = opt(contxt, OPT_DEFAULT);
+            deflt    = NULL;
 
     // We need something to choose from, a help text and a prompt text.
     if(!prompt || !help || !choices)
@@ -198,6 +198,11 @@ entry_p n_askchoice(entry_p contxt)
         // these as well.
         off++;
     }
+
+    // Like the CBM installer 44.10, a (default) in a choice counts only if
+    // the choice was resolved, in a branch that runs, so it's read when
+    // they are (#203), refer to opt_taken().
+    deflt = opt(contxt, OPT_DEFAULT);
 
     // Exit if there's nothing to show.
     if(!ndx)
@@ -817,7 +822,7 @@ entry_p n_askoptions(entry_p contxt)
             help     = opt(contxt, OPT_HELP),
             back     = opt(contxt, OPT_BACK),
             choices  = opt(contxt, OPT_CHOICES),
-            deflt    = opt(contxt, OPT_DEFAULT);
+            deflt    = NULL;
 
     D_NUM = -1;
 
@@ -866,6 +871,11 @@ entry_p n_askoptions(entry_p contxt)
         // Next option.
         chl++;
     }
+
+    // Like the CBM installer 44.10, a (default) in a choice counts only if
+    // the choice was resolved, in a branch that runs (#203), as in
+    // n_askchoice.
+    deflt = opt(contxt, OPT_DEFAULT);
 
     // Exit if there's nothing to show.
     if(!ndx)

@@ -39,6 +39,9 @@ entry_p n_if(entry_p contxt)
 
         if(exists(sel))
         {
+            // The options nested in it are for the command, refer to hoist().
+            opt_taken(sel);
+
             // Execute the branch by resolving it.
             return resolve(sel);
         }
@@ -68,6 +71,9 @@ entry_p n_select(entry_p contxt)
         // Are we there yet?
         if(ndx == sel)
         {
+            // The options nested in it are for the command, refer to hoist().
+            opt_taken(items[ndx]);
+
             // Return resolved value.
             return resolve(items[ndx]);
         }
