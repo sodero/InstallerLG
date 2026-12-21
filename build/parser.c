@@ -4868,13 +4868,13 @@ yyreduce:
 
   case 280: /* foreach: '(' FOREACH pp vps ')'  */
 #line 671 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("foreach")), LINE, n_foreach, push((yyvsp[-2].e), (yyvsp[-1].e)), NUMBER); }
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("foreach")), LINE, n_foreach, push((yyvsp[-2].e), (yyvsp[-1].e)), STRING); }
 #line 4873 "parser.c"
     break;
 
   case 281: /* foreach: '(' FOREACH pp ')'  */
 #line 672 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("foreach")), LINE, n_foreach, push((yyvsp[-1].e), new_contxt()), NUMBER); }
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("foreach")), LINE, n_foreach, push((yyvsp[-1].e), new_contxt()), STRING); }
 #line 4879 "parser.c"
     break;
 
