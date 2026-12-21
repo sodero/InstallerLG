@@ -68,3 +68,6 @@
 (set c 0) (askchoice (prompt "p") (help "h") (default 0) (choices "a" "b" (if c ("x" (default 1)) (if 1 ("c" (default 2)))))) ; "","pha20 2",""
 (set c 0) (askchoice (prompt "p") (help "h") (default 0) (choices "a" "b" (if c ("x" (default 1)) (if 0 ("c" (default 2)))))) ; "","pha00 0",""
 (set c 1) (askchoice (prompt "p") (help "h") (default 0) (choices "a" "b" (select c "y" (if 1 ("x" (default 1)))) (select c (if 1 ("c" (default 2))) "z"))) ; "","pha10 1",""
+(askchoice (prompt "p") (help "h") (choices "a" "b" ("c%s" (default 2))) (default 0)) ; "","pha00 0",""
+(askchoice (prompt "p") (help "h") (default 0) (choices "a" "b" ("c%s" (default 2)))) ; "","pha20 2",""
+(askchoice (prompt "p") (help "h") (choices "a" (if 1 ("b" (default 1)) "") "c") (default 2)) ; "","pha20 2",""
