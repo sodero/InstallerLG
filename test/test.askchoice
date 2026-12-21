@@ -64,3 +64,7 @@
 (set n 0) (while (< n 2) (debug (askchoice (prompt "p") (help "h") (default 0) (choices "a" (if n ("b" (default 1)) "")))) (set n (+ n 1))) ; "","pha00 0 pha10 1",""
 (askchoice (prompt "p") (help "h") (default 0) (choices "a" (if 0 ("b" (default 1))))) ; "","pha00 0",""
 (askchoice (prompt "p") (help "h") (default 0) (choices "a" (if 1 ("b" (default 1))))) ; "","pha10 1",""
+(set c 1) (askchoice (prompt "p") (help "h") (default 0) (choices "a" "b" (if c ("x" (default 1)) (if 1 ("c" (default 2)))))) ; "","pha10 1",""
+(set c 0) (askchoice (prompt "p") (help "h") (default 0) (choices "a" "b" (if c ("x" (default 1)) (if 1 ("c" (default 2)))))) ; "","pha20 2",""
+(set c 0) (askchoice (prompt "p") (help "h") (default 0) (choices "a" "b" (if c ("x" (default 1)) (if 0 ("c" (default 2)))))) ; "","pha00 0",""
+(set c 1) (askchoice (prompt "p") (help "h") (default 0) (choices "a" "b" (select c "y" (if 1 ("x" (default 1)))) (select c (if 1 ("c" (default 2))) "z"))) ; "","pha10 1",""

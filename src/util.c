@@ -313,7 +313,7 @@ static entry_p opt_last;
 // that hold them, refer to opt_ran().
 //------------------------------------------------------------------------------
 #define OPT_BRN 64
-static struct { entry_p opt, branch, par; bool off; } opt_brn[OPT_BRN];
+static struct { entry_p opt, branch; bool off; } opt_brn[OPT_BRN];
 static size_t opt_brn_cnt;
 
 //------------------------------------------------------------------------------
@@ -333,7 +333,6 @@ bool opt_branch(entry_p option, entry_p branch)
 
     opt_brn[opt_brn_cnt].opt = option;
     opt_brn[opt_brn_cnt].branch = branch;
-    opt_brn[opt_brn_cnt].par = branch->parent;
     opt_brn[opt_brn_cnt++].off = false;
     return true;
 }
@@ -341,8 +340,9 @@ bool opt_branch(entry_p option, entry_p branch)
 //------------------------------------------------------------------------------
 // Name:        opt_ran
 // Description: An (if) or a (select) has run: the options nested in the branch
-//              it took are for their command, and those of its other branches
-//              no longer, in this call of the command.
+//              it took, at any depth, are for their command until an inner
+//              (if) or (select) runs, and those in its other branches no
+//              longer, in this call of the command.
 // Input:       entry_p par:     The parent of the branches: the (if), or the
 //                               CONTXT of the items of the (select).
 //              entry_p branch:  The branch taken, or NULL if none was.
@@ -352,7 +352,16 @@ void opt_ran(entry_p par, entry_p branch)
 {
     for(size_t i = 0; par && i < opt_brn_cnt; i++)
     {
-        bool off = opt_brn[i].par == par ? opt_brn[i].branch != branch :
+        // The branch of par that the options are in, if any, up to their
+        // command.
+        entry_p own = opt_brn[i].opt->parent, sub = opt_brn[i].branch;
+
+        while(sub && sub != own && sub->parent != par)
+        {
+            sub = sub->parent;
+        }
+
+        bool off = sub && sub != own && sub->parent == par ? sub != branch :
                    opt_brn[i].off;
 
         // The options of the command change.
