@@ -2215,10 +2215,18 @@ entry_p n_iconinfo(entry_p contxt)
             // Is this a numerical value?
             if(type == OPT_GETSTACK || type == OPT_GETPOSITION)
             {
-                int v = (type == OPT_GETSTACK ? obj->do_StackSize : j == 0 ?
-                         obj->do_CurrentX : obj->do_CurrentY);
+                LONG v = (type == OPT_GETSTACK ? obj->do_StackSize : j == 0 ?
+                          obj->do_CurrentX : obj->do_CurrentY);
 
-                snprintf(buf_get(B_KEY), buf_len(), "%d", v);
+                // An icon without a position, as (noposition) leaves it,
+                // reads -1, as in the CBM installer 44.10 (#194): the value
+                // (setposition) takes for no position.
+                if(type == OPT_GETPOSITION && v == (LONG) NO_ICON_POSITION)
+                {
+                    v = -1;
+                }
+
+                snprintf(buf_get(B_KEY), buf_len(), "%ld", (long) v);
                 svl = buf_put(B_KEY);
             }
             else if(type == OPT_GETDEFAULTTOOL && obj->do_DefaultTool)
