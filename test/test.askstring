@@ -26,3 +26,4 @@
 (askstring (help "h") (prompt "p") (default "d") (back)) ; "","phd1 d","printf '(askstring (help 1) (prompt 1) (default 1) (back))' > _w && $prg _w SYNTAX 2>&1 | grep -q '(back) without statements' && rm _w"
 (askstring (prompt (if 1 ("p" (default "x")) "q")) (help "h")) ; "","phx0 x",""
 (askstring (prompt "p") (help (if 1 ("h" (default "x")) "q"))) ; "","phx0 x",""
+(set @user-level 0) (askstring (prompt (if 0 ("p" (default "x")) "q")) (help "h") (default "y")) ; "","y",""
