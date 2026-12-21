@@ -2,6 +2,9 @@
 ; Install script for InstallerLG
 
 (set #app-bin "Installer")
+; The binary in the archive. Install.info names it as its default tool, as a tool
+; named "Installer" may start the system's Installer instead (MorphOS).
+(set #app-src "InstallerLG")
 (set @app-name "InstallerLG")
 (set @default-dest "C:")
 
@@ -90,20 +93,21 @@
 ;---------------------------------------------------------------------------------------------------------------------------------------------
 ; Copy executable
 ;---------------------------------------------------------------------------------------------------------------------------------------------
-(if (<> (exists #app-bin) 1)
+(if (<> (exists #app-src) 1)
     ; This will fail and exit.
     (copyfiles
-        (source #app-bin)
+        (source #app-src)
         (dest "T:")
     )
 )
 
 ; Copy binary with version check.
 (copylib
-    (prompt (#copy_diff_str #app-bin (tackon @default-dest #app-bin)))
+    (prompt (#copy_diff_str #app-src (tackon @default-dest #app-bin)))
     (help #copy_diff_hlp_str)
-    (source #app-bin)
+    (source #app-src)
     (dest @default-dest)
+    (newname #app-bin)
     (confirm 0)
 )
 
