@@ -37,6 +37,10 @@ entry_p n_if(entry_p contxt)
         // Select branch to execute (if any).
         entry_p sel = val ? C_ARG(2) : C_ARG(3);
 
+        // The options nested in it are for the command, not those of the
+        // other branch, refer to hoist().
+        opt_ran(contxt, exists(sel) ? sel : NULL);
+
         if(exists(sel))
         {
             // Execute the branch by resolving it.
@@ -68,12 +72,17 @@ entry_p n_select(entry_p contxt)
         // Are we there yet?
         if(ndx == sel)
         {
+            // The options nested in it are for the command, not those of the
+            // other items, refer to hoist().
+            opt_ran(C_ARG(2), items[ndx]);
+
             // Return resolved value.
             return resolve(items[ndx]);
         }
     }
 
     // No such item, n + 1 > the number of items.
+    opt_ran(C_ARG(2), NULL);
     ERR(ERR_NO_ITEM, str(C_ARG(1)));
     R_NUM(LG_FALSE);
 }

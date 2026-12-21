@@ -305,6 +305,95 @@ static size_t opt_dyn_nxt, opt_dyn_cnt;
 static entry_p opt_last;
 
 //------------------------------------------------------------------------------
+// Options nested in a branch of an (if) or an item of a (select), refer to
+// hoist(), and whether another branch ran in the current call of their
+// command. Like in the CBM installer 44.10, they are not for the command then
+// (#203). Until their (if) or (select) has run in the call, they are, as
+// before: most commands read their options before they resolve the values
+// that hold them, refer to opt_ran().
+//------------------------------------------------------------------------------
+#define OPT_BRN 64
+static struct { entry_p opt, branch; bool off; } opt_brn[OPT_BRN];
+static size_t opt_brn_cnt;
+
+//------------------------------------------------------------------------------
+// Name:        opt_branch
+// Description: Note the options nested in a branch, refer to hoist().
+// Input:       entry_p option:  The OPT_BRANCH option holding them.
+//              entry_p branch:  The branch.
+// Return:      bool:            'true' if noted, 'false' if there are too many,
+//                               then they are for the command in any case.
+//------------------------------------------------------------------------------
+bool opt_branch(entry_p option, entry_p branch)
+{
+    if(opt_brn_cnt >= OPT_BRN || !option || !branch)
+    {
+        return false;
+    }
+
+    opt_brn[opt_brn_cnt].opt = option;
+    opt_brn[opt_brn_cnt].branch = branch;
+    opt_brn[opt_brn_cnt++].off = false;
+    return true;
+}
+
+//------------------------------------------------------------------------------
+// Name:        opt_ran
+// Description: An (if) or a (select) has run: the options nested in the branch
+//              it took, at any depth, are for their command until an inner
+//              (if) or (select) runs, and those in its other branches no
+//              longer, in this call of the command.
+// Input:       entry_p par:     The parent of the branches: the (if), or the
+//                               CONTXT of the items of the (select).
+//              entry_p branch:  The branch taken, or NULL if none was.
+// Return:      -
+//------------------------------------------------------------------------------
+void opt_ran(entry_p par, entry_p branch)
+{
+    for(size_t i = 0; par && i < opt_brn_cnt; i++)
+    {
+        // The branch of par that the options are in, if any, up to their
+        // command.
+        entry_p own = opt_brn[i].opt->parent, sub = opt_brn[i].branch;
+
+        while(sub && sub != own && sub->parent != par)
+        {
+            sub = sub->parent;
+        }
+
+        bool off = sub && sub != own && sub->parent == par ? sub != branch :
+                   opt_brn[i].off;
+
+        // The options of the command change.
+        if(off != opt_brn[i].off)
+        {
+            opt_brn[i].off = off;
+            opt_last = NULL;
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        opt_on
+// Description: Tell whether the options of an OPT_BRANCH option are for its
+//              command: not if another branch ran in the current call.
+// Input:       entry_p option:  The OPT_BRANCH option.
+// Return:      bool:            'true' if they are, 'false' otherwise.
+//------------------------------------------------------------------------------
+static bool opt_on(entry_p option)
+{
+    for(size_t i = 0; i < opt_brn_cnt; i++)
+    {
+        if(opt_brn[i].opt == option)
+        {
+            return !opt_brn[i].off;
+        }
+    }
+
+    return true;
+}
+
+//------------------------------------------------------------------------------
 // Name:        opt_new_call
 // Description: Forget the options of a command, and what its conditional
 //              options resolved to, before the command is called (again).
@@ -315,6 +404,18 @@ void opt_new_call(entry_p cmd)
 {
     // The options of the last call must not be used.
     opt_last = opt_last == cmd ? NULL : opt_last;
+
+    // Nor the branches that weren't taken in it.
+    for(size_t i = 0; i < opt_brn_cnt; i++)
+    {
+        entry_p own = opt_brn[i].off ? opt_brn[i].opt->parent : NULL;
+
+        // In the CONTXT of the options of (run), (execute) and (rexx).
+        own = own && own->type == CONTXT && own->id == LG_OPTCTX ?
+              own->parent : own;
+
+        opt_brn[i].off = own == cmd ? false : opt_brn[i].off;
+    }
 
     for(size_t i = 0; opt_dyn_cnt && i < OPT_DYN; i++)
     {
@@ -383,9 +484,9 @@ entry_p opt_cond(entry_p option)
 //------------------------------------------------------------------------------
 static void opt_push_cache(entry_p option, entry_p *cache)
 {
-    // Nested options left in a conditional option, refer to hoist(). Only the
-    // options inside are cached.
-    if(option->id == OPT_NESTED)
+    // Nested options left in a conditional option, refer to hoist(), and the
+    // options of a branch. Only the options inside are cached.
+    if(option->id == OPT_NESTED || option->id == OPT_BRANCH)
     {
         return;
     }
@@ -469,6 +570,12 @@ static void opt_fill_nested(entry_p entry, entry_p *cache)
 //------------------------------------------------------------------------------
 static void opt_fill_cache(entry_p contxt, entry_p *cache)
 {
+    // The options of a branch that hasn't run in this call of the command.
+    if(contxt->type == OPTION && contxt->id == OPT_BRANCH && !opt_on(contxt))
+    {
+        return;
+    }
+
     // Naked option.
     if(contxt->type == OPTION)
     {

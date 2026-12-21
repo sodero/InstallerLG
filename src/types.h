@@ -138,7 +138,8 @@ typedef enum
     OPT_UNIX,               // 47
     OPT_INIT,               // 48
     OPT_NESTED,             // 49, options to be moved, never cached.
-    OPT_LAST,               // 50
+    OPT_BRANCH,             // 50, options of a branch, cached if it runs.
+    OPT_LAST,               // 51
 } opt_t;
 
 //------------------------------------------------------------------------------

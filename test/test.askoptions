@@ -41,3 +41,6 @@
 (askoptions (prompt "p") (help "h") (choices "a" "" "c") (default 7)) ; "","pha7-10 7",""
 (askoptions (prompt "p") (help "h") (choices "a" "b" "") (default 5)) ; "","pha5-10 5",""
 (askoptions (prompt "p") (help "h") (choices "a" "b" "") (default 3)) ; "","pha3-10 3",""
+(askoptions (prompt "p") (help "h") (default 1) (choices "a" (if 1 ("b" (default 3)) "") "c")) ; "","pha3-10 3",""
+(askoptions (prompt "p") (help "h") (default 1) (choices "a" (if 0 ("b" (default 3)) "") "c")) ; "","pha1-10 1",""
+(askoptions (prompt "p") (help "h") (choices "a" "b" ("c%s" (default 4))) (default 1)) ; "","pha1-10 1",""

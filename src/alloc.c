@@ -803,12 +803,21 @@ entry_p keep(entry_p dst, entry_p opts, int32_t id)
 // Description: Detach the OPT_NESTED options found in the children of an entry,
 //              and in their children, and push them to a CONTXT. Conditional
 //              options and (back) are left as they are, they are resolved when
-//              the command runs, refer to opt().
+//              the command runs, refer to opt(). An OPT_NESTED in a branch of
+//              an (if) or an item of a (select) is noted with that branch in
+//              h_brn: like in the CBM installer 44.10, its options are not for
+//              the command when another branch runs (#203), refer to hoist()
+//              and opt_ran().
 // Input:       entry_p entry:  The entry to search.
 //              entry_p found:  A CONTXT to hold the OPT_NESTED options found.
+//              entry_p branch: The innermost branch the entry is in, or NULL.
 // Return:      -
 //------------------------------------------------------------------------------
-static void h_nested(entry_p entry, entry_p found)
+#define H_BRN 32
+static struct { entry_p wrap, branch; } h_brn[H_BRN];
+static size_t h_brn_cnt;
+
+static void h_nested(entry_p entry, entry_p found, entry_p branch)
 {
     // Skip conditional options, (back) and procedure definitions.
     if(!entry->children || entry->type == CUSTOM || (entry->type == OPTION &&
@@ -817,6 +826,14 @@ static void h_nested(entry_p entry, entry_p found)
     {
         return;
     }
+
+    // The branches of an (if), after its condition, and the items of a
+    // (select), the CONTXT after its index.
+    bool ifs = entry->type == NATIVE && entry->call == n_if,
+         sel = entry->type == CONTXT && entry->parent &&
+               entry->parent->type == NATIVE && entry->parent->call ==
+               n_select && entry->parent->children &&
+               entry->parent->children[0] != entry;
 
     for(size_t i = 0; exists(entry->children[i]);)
     {
@@ -830,12 +847,20 @@ static void h_nested(entry_p entry, entry_p found)
         }
 
         // Search the children first, nested options may contain nested options.
-        h_nested(cur, found);
+        h_nested(cur, found, (ifs && i) || sel ? cur : branch);
 
         if(cur->type != OPTION || cur->id != OPT_NESTED)
         {
             i++;
             continue;
+        }
+
+        // In a branch. If there are too many, they are for the command
+        // whether the branch runs or not, as before.
+        if(branch && h_brn_cnt < H_BRN)
+        {
+            h_brn[h_brn_cnt].wrap = cur;
+            h_brn[h_brn_cnt++].branch = branch;
         }
 
         // Detach and close the gap.
@@ -850,12 +875,53 @@ static void h_nested(entry_p entry, entry_p found)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_unwrap
+// Description: hoist() helper: append the options in an OPT_NESTED found by
+//              h_nested() to the children of their command, or the OPT_NESTED
+//              itself, as OPT_BRANCH, if it was in a branch.
+// Input:       entry_p wrap:   The OPT_NESTED.
+//              entry_p **vec:  The children.
+//              entry_p par:    Their parent.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_unwrap(entry_p wrap, entry_p **vec, entry_p par)
+{
+    // Options of a branch stay in theirs, for when the branch runs.
+    entry_p brn = NULL;
+
+    for(size_t j = 0; !brn && j < h_brn_cnt; j++)
+    {
+        brn = h_brn[j].wrap == wrap ? h_brn[j].branch : NULL;
+    }
+
+    if(brn && opt_branch(wrap, brn))
+    {
+        wrap->id = OPT_BRANCH;
+        wrap->parent = append(vec, wrap) ? par : wrap->parent;
+        return;
+    }
+
+    // What isn't appended stays in the wrapper, and goes with it.
+    for(size_t j = 0; wrap->children && exists(wrap->children[j]); j++)
+    {
+        entry_p cur = wrap->children[j];
+        cur->parent = append(vec, cur) ? par : cur->parent;
+    }
+}
+
+//------------------------------------------------------------------------------
 // Name:        hoist
 // Description: Move options nested in the arguments and options of a command to
 //              the command itself, e.g. (dest) in (copyfiles (source "a" (dest
 //              "b"))) and (infos) in (makedir (tackon "a" "b" (infos))). This is
 //              what the CBM Installer does. Commands are created bottom up, so
 //              nested commands have already taken the options nested in them.
+//              The options nested in an option go right after it, those in
+//              the values after the values, before the options: the CBM
+//              installer 44.10 takes them as they are evaluated, so of two of
+//              a kind the one written last counts, (askchoice (choices "a"
+//              ("b" (default 1))) (default 0)) is (default 0) (#203). They used
+//              to go after all the children.
 // Input:       entry_p contxt: The CONTXT that will become the command.
 //              bool sub:       Put the options in a CONTXT of their own among
 //                              the children, like (run) and (execute) use.
@@ -876,7 +942,74 @@ entry_p hoist(entry_p contxt, bool sub)
         return contxt;
     }
 
-    h_nested(contxt, found);
+    h_brn_cnt = 0;
+
+    // The children in their new order, with the options taken out of their
+    // wrappers.
+    entry_p *out = sub ? NULL : DBG_ALLOC(calloc(LG_VECLEN + 1,
+                                                 sizeof(entry_p)));
+
+    if(out)
+    {
+        out[LG_VECLEN] = end();
+
+        // The wrappers found and not yet unwrapped, those of the values.
+        size_t num = 0;
+
+        for(size_t i = 0; exists(contxt->children[i]); i++)
+        {
+            entry_p cur = contxt->children[i];
+
+            if(cur->parent == contxt)
+            {
+                // Nested options may contain nested options.
+                h_nested(cur, found, NULL);
+
+                // A wrapper among the children goes, its options stay.
+                if(cur->type == OPTION && cur->id == OPT_NESTED)
+                {
+                    push(found, cur);
+                    cur = NULL;
+                }
+            }
+
+            // The options of the values before the first option.
+            if(cur && cur->type == OPTION)
+            {
+                for(; exists(found->children[num]); num++)
+                {
+                    h_unwrap(found->children[num], &out, contxt);
+                }
+            }
+
+            if(cur && !append(&out, cur))
+            {
+                break;
+            }
+
+            // The options found in an option, after it.
+            for(; (!cur || cur->type == OPTION) &&
+                  exists(found->children[num]); num++)
+            {
+                h_unwrap(found->children[num], &out, contxt);
+            }
+        }
+
+        // The options of the values when there are no options.
+        for(; exists(found->children[num]); num++)
+        {
+            h_unwrap(found->children[num], &out, contxt);
+        }
+
+        free(contxt->children);
+        contxt->children = out;
+
+        // Free the empty wrappers.
+        del(found);
+        return contxt;
+    }
+
+    h_nested(contxt, found, NULL);
 
     // Options go to the command, or to the CONTXT holding its options.
     entry_p dst = contxt;
@@ -916,12 +1049,7 @@ entry_p hoist(entry_p contxt, bool sub)
     // Move the options out of their wrappers.
     for(size_t i = 0; exists(found->children[i]); i++)
     {
-        entry_p wrap = found->children[i];
-
-        for(size_t j = 0; wrap->children && exists(wrap->children[j]); j++)
-        {
-            push(dst, wrap->children[j]);
-        }
+        h_unwrap(found->children[i], &dst->children, dst);
     }
 
     // Free the empty wrappers.
