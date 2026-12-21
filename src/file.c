@@ -3862,6 +3862,14 @@ entry_p n_foreach(entry_p contxt)
         h_dclose(&dir);
     }
 
+    // Like the CBM installer 44.10, a file rather than a drawer is not an
+    // error, but an empty drawer: there is nothing to go through (#197). A
+    // missing drawer is an error.
+    if(err && !top && h_exists(dname) == LG_FILE)
+    {
+        err = false;
+    }
+
     if(err)
     {
         // We could end up here for a number of reasons. More details perhaps?
