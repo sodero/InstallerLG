@@ -3935,7 +3935,9 @@ entry_p n_foreach(entry_p contxt)
     }
 
     // Success or failure.
-    R_NUM(err ? LG_FALSE : LG_TRUE);
+    // Like the CBM installer 44.10, (foreach) has no value of its own: an
+    // empty string, whether the body ran or not (#208).
+    R_EST;
 }
 
 #if defined(AMIGA)
