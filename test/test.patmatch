@@ -1,4 +1,6 @@
 (patmatch) ; "","Line 1: Too few arguments 'patmatch' 0",""
 (patmatch "pattern") ; "","Line 1: Too few arguments 'patmatch' 0",""
 (patmatch "pattern" "string") ; "","0",""
+(patmatch "" "") ; "","0",""
+(patmatch "#?" "") ; "","0",""
 (patmatch "pattern" "string" err) ; "","Line 1: Too many arguments 'patmatch' 0",""

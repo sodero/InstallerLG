@@ -483,8 +483,13 @@ entry_p n_patmatch(entry_p contxt)
     // Can we parse the pattern?
     if(w >= 0)
     {
-        // Use pattern matching or case insensitive string comparison.
-        bool r = w ? MatchPatternNoCase(buf_raw(), mat) : !strcasecmp(pat, mat);
+        // Use pattern matching or case insensitive string comparison. Like
+        // the CBM installer 44.10, an empty string never matches: its
+        // pattern helper (0x5f4e) gives the length of the string when the
+        // pattern matches it, 0 otherwise, and (patmatch) is 1 when that is
+        // above 0 (0xa20c), so (patmatch "" "") is 0 there (#197).
+        bool r = *mat && (w ? MatchPatternNoCase(buf_raw(), mat) :
+                          !strcasecmp(pat, mat));
         R_NUM(r ? LG_TRUE : LG_FALSE);
     }
 
