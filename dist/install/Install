@@ -101,14 +101,12 @@
     )
 )
 
-; Copy binary with version check.
-(copylib
-    (prompt (#copy_diff_str #app-src (tackon @default-dest #app-bin)))
-    (help #copy_diff_hlp_str)
+; Copy binary, replacing what's there. Every InstallerLG build has $VER 44.10, as
+; Commodore's Installer 44.10 has, so (copylib) would keep either of them (#218).
+(copyfiles
     (source #app-src)
     (dest @default-dest)
     (newname #app-bin)
-    (confirm 0)
 )
 
 ;---------------------------------------------------------------------------------------------------------------------------------------------
