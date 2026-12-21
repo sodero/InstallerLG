@@ -2787,6 +2787,31 @@ static inp_t h_copylib_unknown_known(entry_p contxt, const char *src,
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_copylib_ask_unknown
+// Description: Ask whether to install a file of a known version where the
+//              installed one's version is unknown. Options must be validated
+//              before calling this function.
+//
+// Prompt example:
+//
+// Version to install: 12.3
+// Version currently installed: Unknown version
+//
+// Input:       entry_p contxt:     The execution context.
+//              int32_t ver:        Source file version.
+// Return:      bool:               true if confirmed, false otherwise.
+//------------------------------------------------------------------------------
+static bool h_copylib_ask_unknown(entry_p contxt, int32_t ver)
+{
+    // Source major and minor version.
+    int32_t maj = ver >> 16, min = ver & 0xffff;
+
+    return h_confirm(contxt, "", "%s\n\n%s: %d.%d\n%s: %s\n\n%s: %s",
+           str(opt(contxt, OPT_PROMPT)), tr(S_VINS), maj, min, tr(S_VCUR),
+           tr(S_VUNK), tr(S_DDRW), str(opt(contxt, OPT_DEST)));
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_copylib_known_unknown
 // Description: Prompt and copy with file overwrite. Source version is known but
 //              destination version is unknown. Options must be validated before
@@ -2806,18 +2831,83 @@ static inp_t h_copylib_unknown_known(entry_p contxt, const char *src,
 static inp_t h_copylib_known_unknown(entry_p contxt, const char *src,
     const char *dst, int32_t ver)
 {
-    // Source major and minor version.
-    int32_t maj = ver >> 16, min = ver & 0xffff;
+    // Copy the file if the user confirms.
+    return h_copylib_ask_unknown(contxt, ver) ?
+           h_copyfile(contxt, src, dst, false, true, true) : G_FALSE;
+}
 
-    if(!h_confirm(contxt, "", "%s\n\n%s: %d.%d\n%s: %s\n\n%s: %s",
-       str(opt(contxt, OPT_PROMPT)), tr(S_VINS), maj, min, tr(S_VCUR),
-       tr(S_VUNK), tr(S_DDRW), str(opt(contxt, OPT_DEST))))
+//------------------------------------------------------------------------------
+// Name:        h_copylib_dir
+// Description: n_copylib helper: the destination has a drawer of the file's
+//              name. Like the CBM installer 44.10, the drawer counts as an
+//              installed file without a version, 0. A file with a version is
+//              newer, so it is copied (with (confirm), after asking as for a
+//              file of unknown version): the icon first with (infos), then
+//              the file, which can't be written over the drawer. That stops
+//              the script unless (optional "nofail"), as "Couldn't copy
+//              file" does in 44.10 (the user, 2026-12-21, #191: "Fail like
+//              44.10"). A file without a version isn't newer: nothing is
+//              done.
+// Input:       entry_p contxt:     The execution context.
+//              const char *src:    Source file.
+//              const char *dst:    Destination, a drawer.
+// Return:      inp_t:              G_TRUE / G_FALSE / G_ABORT / G_ERR.
+//------------------------------------------------------------------------------
+static inp_t h_copylib_dir(entry_p contxt, const char *src, const char *dst)
+{
+    // Get source file version.
+    int32_t ver = h_getversion_file(src);
+
+    if(ver == LG_NOVER || !ver)
+    {
+        // Not newer than the drawer's 0.
+        return G_FALSE;
+    }
+
+    if(opt(contxt, OPT_CONFIRM) && !h_copylib_ask_unknown(contxt, ver))
     {
         // No confirmation.
         return G_FALSE;
     }
 
-    // User confirmed. Go ahead and copy file.
+    if(opt(contxt, OPT_INFOS))
+    {
+        // The icon, if there is one, goes first, as in 44.10.
+        size_t isz = strlen(src) + sizeof(".info"),
+               csz = strlen(dst) + sizeof(".info");
+        char *icon = DBG_ALLOC(malloc(isz)), *copy = DBG_ALLOC(malloc(csz));
+
+        if((!icon || !copy) && PANIC(contxt))
+        {
+            free(icon);
+            free(copy);
+            return G_ERR;
+        }
+
+        snprintf(icon, isz, "%s.info", src);
+        snprintf(copy, csz, "%s.info", dst);
+
+        inp_t grc = h_exists(icon) == LG_FILE ?
+                    h_copyfile(contxt, icon, copy, false, true, false) :
+                    G_TRUE;
+
+        // Reset icon position?
+        if(grc == G_TRUE && h_exists(icon) == LG_FILE &&
+           opt(contxt, OPT_NOPOSITION))
+        {
+            grc = h_copyfile_reset(contxt, copy);
+        }
+
+        free(icon);
+        free(copy);
+
+        if(grc != G_TRUE)
+        {
+            return grc;
+        }
+    }
+
+    // The copy, which fails: the destination is a drawer.
     return h_copyfile(contxt, src, dst, false, true, true);
 }
 
@@ -3055,14 +3145,10 @@ entry_p n_copylib(entry_p contxt)
     {
         grc = h_copylib_file(contxt, src, name);
     }
-    // It's a dir.
+    // It's a dir: the copy fails, as in 44.10 (#191).
     else
     {
-        // Dest file exists, but is a directory. Fail in strict mode.
-        if(get_num(contxt, "@strict"))
-        {
-            ERR(ERR_NOT_A_FILE, name);
-        }
+        grc = h_copylib_dir(contxt, src, name);
     }
 
     // Free memory allocated by h_tackon.
