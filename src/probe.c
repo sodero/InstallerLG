@@ -2300,11 +2300,16 @@ entry_p n_iconinfo(entry_p contxt)
     }
 
 #if defined(AMIGA) && !defined(LG_TEST)
+    // Like the CBM installer 44.10, the value is the icon's type (#194):
+    // 1 disk, 2 drawer, 3 tool, 4 project, 5 trashcan (WBDISK ..
+    // WBGARBAGE); 0 without an icon, above.
+    int32_t typ = (int32_t) obj->do_Type;
     FreeDiskObject(obj);
-#endif
-
+    R_NUM(typ);
+#else
     // Success.
     R_NUM(LG_TRUE);
+#endif
 }
 
 //------------------------------------------------------------------------------
