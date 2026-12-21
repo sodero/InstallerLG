@@ -805,9 +805,9 @@ entry_p keep(entry_p dst, entry_p opts, int32_t id)
 //              options and (back) are left as they are, they are resolved when
 //              the command runs, refer to opt(). An OPT_NESTED in a branch of
 //              an (if) or an item of a (select) is noted with that branch in
-//              h_brn: like in the CBM installer 44.10, its options are for the
-//              command only when the branch runs (#203), refer to hoist() and
-//              opt_taken().
+//              h_brn: like in the CBM installer 44.10, its options are not for
+//              the command when another branch runs (#203), refer to hoist()
+//              and opt_ran().
 // Input:       entry_p entry:  The entry to search.
 //              entry_p found:  A CONTXT to hold the OPT_NESTED options found.
 //              entry_p branch: The innermost branch the entry is in, or NULL.

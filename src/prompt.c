@@ -201,7 +201,7 @@ entry_p n_askchoice(entry_p contxt)
 
     // Like the CBM installer 44.10, a (default) in a choice counts only if
     // the choice was resolved, in a branch that runs, so it's read when
-    // they are (#203), refer to opt_taken().
+    // they are (#203), refer to opt_ran().
     deflt = opt(contxt, OPT_DEFAULT);
 
     // Exit if there's nothing to show.

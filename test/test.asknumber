@@ -38,3 +38,4 @@
 (user 0) (asknumber (prompt "p") (help "h") (default 500)) ; "","500",""
 (user 0) (asknumber (prompt "p") (help "h") (default -5)) ; "","-5",""
 (asknumber (prompt "p") (help "h") (range 0 20) (default -5)) ; "","ph-5200 -5",""
+(asknumber (prompt (if 1 ("p" (default 5)) "q")) (help "h")) ; "","ph01000 5",""
