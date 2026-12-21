@@ -974,17 +974,22 @@ static int32_t h_getversion_rsp(const struct Resident *rsp)
 static int32_t h_getversion_res(const char *name)
 {
 #if defined(AMIGA) && !defined(LG_TEST)
-    int32_t ver = h_getversion_rsp(FindResident(name));
+    int32_t ver = LG_NOVER;
 
-    if(ver != LG_NOVER)
-    {
-        return ver;
-    }
-
+    // First where the CBM installer 44.10 looks (0x8e06): the libraries and
+    // devices that are open, the library list, then the device list. A
+    // device that isn't in ROM, loaded from DEVS: and open, was 0 here
+    // (#196).
     Forbid();
 
     const struct Library *lib = (struct Library *)
         FindName(&((struct ExecBase *) SysBase)->LibList, name);
+
+    if(!lib)
+    {
+        lib = (struct Library *)
+            FindName(&((struct ExecBase *) SysBase)->DeviceList, name);
+    }
 
     if(lib)
     {
@@ -992,6 +997,15 @@ static int32_t h_getversion_res(const char *name)
     }
 
     Permit();
+
+    // Then, unlike 44.10, the resident modules: ROM modules and resources
+    // such as ram-handler or battclock.resource, 0 there (the user,
+    // 2026-12-21, #196: "lg is better than cbm in this case").
+    if(ver == LG_NOVER)
+    {
+        ver = h_getversion_rsp(FindResident(name));
+    }
+
     return ver;
 #else
     (void) name;
