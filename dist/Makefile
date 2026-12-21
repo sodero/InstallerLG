@@ -24,6 +24,9 @@ endif
 #-----------------------------------------------------------------------------------#
 BLD:=../build
 BIN:=Installer
+# The binary's name in the archive. Install.info names it as its default tool:
+# a tool named 'Installer' may start the system's Installer instead (MorphOS).
+ARC:=InstallerLG
 CAT:=Catalogs
 PRJ:=InstallerLG
 TMP:=tmp
@@ -34,7 +37,7 @@ NOW:=$(shell date +%Y-%m-%d || echo 1985-07-23)
 #-----------------------------------------------------------------------------------#
 # Create LHa archive
 #-----------------------------------------------------------------------------------#
-$(TMP)/$(PRJ).$(ANM).lha: $(TMP)/$(BIN) $(TMP)/$(CAT) $(TMP)/Install \
+$(TMP)/$(PRJ).$(ANM).lha: $(TMP)/$(ARC) $(TMP)/$(CAT) $(TMP)/Install \
 						  $(TMP)/Install.info $(TMP)/$(PRJ).guide \
 						  $(TMP)/$(PRJ).$(ANM).readme
 	cd $(TMP) && $(LHA) $(LHAFLAGS) $(notdir $@) \
@@ -57,8 +60,9 @@ $(TMP)/$(CAT): | $(TMP)
 #-----------------------------------------------------------------------------------#
 # Build executable
 #-----------------------------------------------------------------------------------#
-$(TMP)/$(BIN): | $(TMP)
+$(TMP)/$(ARC): | $(TMP)
 	$(MAKE) -C $(BLD)
+	$(RM) $(TMP)/$(BIN)
 	mv $(BLD)/$(BIN) $@
 ifneq ($(STRIP),)
 	$(STRIP) --strip-debug $@

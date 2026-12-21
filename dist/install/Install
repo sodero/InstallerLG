@@ -2,6 +2,9 @@
 ; Install script for InstallerLG
 
 (set #app-bin "Installer")
+; The binary in the archive. Install.info names it as its default tool, as a tool
+; named "Installer" may start the system's Installer instead (MorphOS).
+(set #app-src "InstallerLG")
 (set @app-name "InstallerLG")
 (set @default-dest "C:")
 
@@ -17,8 +20,6 @@
         (set #dest_help_str "")
         (set #copy_same_str "Ziel '%s'")
         (set #copy_same_hlp_str "")
-        (set #copy_diff_str "Kopiere von '%s' nach '%s'")
-        (set #copy_diff_hlp_str "")
         (set #cat_str "Welche Kataloge sollen installiert werden?")
         (set #cat_hlp_str "")
     )
@@ -29,8 +30,6 @@
         (set #dest_help_str "")
         (set #copy_same_str "Destinazione '%s'")
         (set #copy_same_hlp_str "")
-        (set #copy_diff_str "Copia di '%s' in '%s'")
-        (set #copy_diff_hlp_str "")
         (set #cat_str "Quale lingua si desidera installare?")
         (set #cat_hlp_str "")
     )
@@ -41,8 +40,6 @@
         (set #dest_help_str "")
         (set #copy_same_str "Целевая директория '%s'")
         (set #copy_same_hlp_str "")
-        (set #copy_diff_str "Копирование '%s' в '%s'")
-        (set #copy_diff_hlp_str "")
         (set #cat_str "Какие языковые каталоги надо установить?")
         (set #cat_hlp_str "")
     )
@@ -53,8 +50,6 @@
         (set #dest_help_str "")
         (set #copy_same_str "Mеl '%s'")
         (set #copy_same_hlp_str "")
-        (set #copy_diff_str "Kopierar '%s' till '%s'")
-        (set #copy_diff_hlp_str "")
         (set #cat_str "Vilka kataloger ska installeras?")
         (set #cat_hlp_str "")
     )
@@ -65,8 +60,6 @@
         (set #dest_help_str "")
         (set #copy_same_str "Destination '%s'")
         (set #copy_same_hlp_str "")
-        (set #copy_diff_str "Copying '%s' to '%s'")
-        (set #copy_diff_hlp_str "")
         (set #cat_str "Which catalogs to install?")
         (set #cat_hlp_str "")
     )))))
@@ -90,21 +83,21 @@
 ;---------------------------------------------------------------------------------------------------------------------------------------------
 ; Copy executable
 ;---------------------------------------------------------------------------------------------------------------------------------------------
-(if (<> (exists #app-bin) 1)
+(if (<> (exists #app-src) 1)
     ; This will fail and exit.
     (copyfiles
-        (source #app-bin)
+        (source #app-src)
         (dest "T:")
     )
 )
 
-; Copy binary with version check.
-(copylib
-    (prompt (#copy_diff_str #app-bin (tackon @default-dest #app-bin)))
-    (help #copy_diff_hlp_str)
-    (source #app-bin)
+; Copy binary, replacing what's there. Every InstallerLG build has $VER 44.10, as
+; Commodore's Installer 44.10 has, so (copylib) would keep either of them (#218).
+(copyfiles
+    (source #app-src)
     (dest @default-dest)
-    (confirm 0)
+    (newname #app-bin)
+    (optional "force")
 )
 
 ;---------------------------------------------------------------------------------------------------------------------------------------------
