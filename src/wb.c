@@ -15,24 +15,58 @@
 #include "wb.h"
 
 #ifdef AMIGA
+#include <proto/exec.h>
 #include <proto/wb.h>
 #endif
 
 #if defined(AMIGA) && !defined(LG_TEST)
+# ifdef __amigaos3__
+// On AmigaOS 3, workbench.library is opened here, by the functions below, and
+// not by the start-up code. The start-up code ends the program before it has
+// started if a library can't be opened, and workbench.library can't be opened
+// when an old icon.library has been installed, where the CBM installer still
+// runs (#213). Defining the base here keeps the start-up code from opening it.
+struct Library *WorkbenchBase;
+# endif /* __amigaos3__ */
+
 //------------------------------------------------------------------------------
 // Name:        h_wb_v44
-// Description: Check that workbench.library has the V44 functions used below.
-//              Older versions, such as V40 of AmigaOS 3.1, don't have them, and
-//              calling one jumps past the end of the library's function table
-//              (a Software Failure). Scripts call them when @installer-version
-//              is 44 or more (facts).
+// Description: Check that workbench.library has the V44 functions used below,
+//              opening it first on AmigaOS 3. Older versions, such as V40 of
+//              AmigaOS 3.1, don't have them, and calling one jumps past the end
+//              of the library's function table (a Software Failure). Scripts
+//              call them when @installer-version is 44 or more (facts).
 // Input:       -
 // Return:      bool:   'true' if workbench.library is V44 or newer.
 //------------------------------------------------------------------------------
 static bool h_wb_v44(void)
 {
+# ifdef __amigaos3__
+    if(!WorkbenchBase)
+    {
+        WorkbenchBase = OpenLibrary("workbench.library", 44);
+    }
+# endif /* __amigaos3__ */
+
     return WorkbenchBase &&
            ((struct Library *) WorkbenchBase)->lib_Version >= 44;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_wb_done
+// Description: Close workbench.library after use, if h_wb_v44 opened it.
+// Input:       -
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_wb_done(void)
+{
+# ifdef __amigaos3__
+    if(WorkbenchBase)
+    {
+        CloseLibrary(WorkbenchBase);
+        WorkbenchBase = NULL;
+    }
+# endif /* __amigaos3__ */
 }
 #endif
 
@@ -62,10 +96,14 @@ entry_p n_openwbobject(entry_p contxt)
         if(!h_wb_v44())
         {
             // Not supported by workbench.library.
+            h_wb_done();
             R_NUM(-1);
         }
 
-        R_NUM(OpenWorkbenchObjectA(str(C_ARG(1)), NULL) ? LG_TRUE : LG_FALSE);
+        int32_t res = OpenWorkbenchObjectA(str(C_ARG(1)), NULL) ? LG_TRUE :
+                      LG_FALSE;
+        h_wb_done();
+        R_NUM(res);
         #else
         // If not supported by workbench.library -1 is to be returned.
         R_NUM(-1);
@@ -94,10 +132,14 @@ entry_p n_showwbobject(entry_p contxt)
     if(!h_wb_v44())
     {
         // Not supported by workbench.library.
+        h_wb_done();
         R_NUM(-1);
     }
 
-    R_NUM(MakeWorkbenchObjectVisibleA(str(C_ARG(1)), NULL)? LG_TRUE : LG_FALSE);
+    int32_t res = MakeWorkbenchObjectVisibleA(str(C_ARG(1)), NULL) ? LG_TRUE :
+                  LG_FALSE;
+    h_wb_done();
+    R_NUM(res);
     #else
     // If not supported by workbench.library -1 is to be returned.
     R_NUM(-1);
@@ -122,10 +164,14 @@ entry_p n_closewbobject(entry_p contxt)
     if(!h_wb_v44())
     {
         // Not supported by workbench.library.
+        h_wb_done();
         R_NUM(-1);
     }
 
-    R_NUM(CloseWorkbenchObjectA(str(C_ARG(1)), NULL) ? LG_TRUE : LG_FALSE);
+    int32_t res = CloseWorkbenchObjectA(str(C_ARG(1)), NULL) ? LG_TRUE :
+                  LG_FALSE;
+    h_wb_done();
+    R_NUM(res);
     #else
     // If not supported by workbench.library -1 is to be returned.
     R_NUM(-1);
