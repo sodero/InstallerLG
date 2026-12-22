@@ -311,3 +311,7 @@ MSG_MENUSETTINGS
 MSG_MENUMUI
 MUI...
 ; MUI...
+;
+MSG_LIBRARYVERSION
+%s, версия %d или новее
+; %s, version %d or newer
