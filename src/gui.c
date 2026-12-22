@@ -4846,6 +4846,39 @@ static void h_main_widen(Object *obj)
         DoMethod((Object *) root, MUIM_Group_ExitChange);
     }
 }
+//------------------------------------------------------------------------------
+// Name:        h_init_fail
+// Description: gui_init helper. Tell why the GUI couldn't start, in a
+//              requester as the CBM installer does ("Can't open needed
+//              libraries.", 44.10 f_19a2e), on stderr when started from a
+//              shell, and on the debug output. Without this the script was
+//              skipped without a word (#219).
+// Input:       const char *why:    What failed.
+//              const char *what:   The library or object, or "".
+// Return:      inp_t:              G_ERR.
+//------------------------------------------------------------------------------
+static inp_t h_init_fail(const char *why, const char *what)
+{
+    struct EasyStruct es =
+    {
+        .es_StructSize = sizeof(struct EasyStruct),
+        .es_Flags = 0,
+        .es_Title = (UBYTE *) "InstallerLG",
+        .es_TextFormat = (UBYTE *) (*what ? "%s:\n%s" : "%s%s"),
+        .es_GadgetFormat = (UBYTE *) tr(S_OKEY)
+    };
+
+    GERR(why);
+
+    if(arg_argc(-1))
+    {
+        fprintf(stderr, *what ? "%s: %s\n" : "%s%s\n", why, what);
+    }
+
+    APTR args[] = { (APTR) why, (APTR) what };
+    EasyRequestArgs(NULL, &es, NULL, args);
+    return G_ERR;
+}
 #endif /* AMIGA && !LG_TEST */
 
 //------------------------------------------------------------------------------
@@ -4866,8 +4899,7 @@ inp_t gui_init(bool scr)
 
     if(!MUIMasterBase)
     {
-        GERR(tr(S_FMCC));
-        return G_ERR;
+        return h_init_fail(tr(S_FINT), "muimaster.library");
     }
 
 # ifdef __amigaos4__
@@ -4876,8 +4908,7 @@ inp_t gui_init(bool scr)
 
     if(!IMUIMaster)
     {
-        GERR(tr(S_FMCC));
-        return G_ERR;
+        return h_init_fail(tr(S_FINT), "muimaster.library");
     }
 # endif /* __amigaos4__ */
 
@@ -4894,8 +4925,7 @@ inp_t gui_init(bool scr)
 
     if(!IGKeepClass)
     {
-        GERR(tr(S_FMCC));
-        return G_ERR;
+        return h_init_fail(tr(S_FMCC), "");
     }
 
     // The class of the media windows' scrollers' model (IGScroll), BOOPSI.
@@ -4904,8 +4934,7 @@ inp_t gui_init(bool scr)
 
     if(!IGScrollClass)
     {
-        GERR(tr(S_FMCC));
-        return G_ERR;
+        return h_init_fail(tr(S_FMCC), "");
     }
 
     IGScrollClass->cl_Dispatcher.h_Entry = (HOOKFUNC) DISPATCH_GATE(IGScroll);
@@ -4921,8 +4950,7 @@ inp_t gui_init(bool scr)
     // Bail out on error.
     if(!IGClass)
     {
-        GERR(tr(S_FMCC));
-        return G_ERR;
+        return h_init_fail(tr(S_FMCC), "");
     }
 
     // Create application using our newly created class. The base name names
@@ -4945,18 +4973,15 @@ inp_t gui_init(bool scr)
     // Bail out on error.
     if(!App)
     {
-        GERR(tr(S_MAPP));
-        return G_ERR;
+        return h_init_fail(tr(S_MAPP), "");
     }
 
     // Internal initialization.
     if(!DoMethod(Win, MUIM_IG_Init))
     {
         // Bail out on error.
-        GERR(tr(S_FINT));
         gui_exit();
-
-        return G_ERR;
+        return h_init_fail(tr(S_FINT), "");
     }
 
     // Open the window to finish setup, as wide as 44.10's.

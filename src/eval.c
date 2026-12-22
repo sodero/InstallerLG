@@ -520,6 +520,12 @@ entry_p invoke(entry_p entry)
 }
 
 //------------------------------------------------------------------------------
+// Did the GUI fail to start, so the script was never run? Refer to run() and
+// run_failed(), main() asks (#219).
+//------------------------------------------------------------------------------
+static bool gui_failed;
+
+//------------------------------------------------------------------------------
 // Name:        run
 // Description: Run script. Setup and teardown of everything, GUI included.
 //              With the SYNTAX switch set, the script is not executed. We
@@ -576,8 +582,25 @@ void run(entry_p entry)
         // GUI teardown.
         gui_exit();
     }
+    else
+    {
+        // gui_init() has told the user why. Nothing was installed.
+        gui_failed = true;
+    }
 
     // i18n and AST teardown.
     locale_exit();
     del(entry);
+}
+
+//------------------------------------------------------------------------------
+// Name:        run_failed
+// Description: Did run() give up because the GUI couldn't start? Then main()
+//              returns a failure code, not 0 (#219).
+// Input:       -
+// Return:      bool:   true if the GUI failed to start.
+//------------------------------------------------------------------------------
+bool run_failed(void)
+{
+    return gui_failed;
 }
