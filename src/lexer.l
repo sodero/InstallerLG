@@ -10,7 +10,6 @@
 
 #include "args.h"
 #include "error.h"
-#include "eval.h"
 #include "parser.h"
 #include "types.h"
 #include "util.h"
@@ -477,13 +476,7 @@ int main(int argc, char **argv)
 #ifdef AMIGA
     // Translate value of ret to the appropriate Amiga DOS return value. Syntax
     // error is an ERROR, file not found / readable a FAIL and warnings (syntax
-    // check only) a WARN. A GUI that couldn't start is a FAIL too: nothing was
-    // installed (#219).
-    if(run_failed())
-    {
-        return RETURN_FAIL;
-    }
-
+    // check only) a WARN.
     return (!ret ? (warnings ? RETURN_WARN : ret) :
             (ret == 1 ? RETURN_ERROR : RETURN_FAIL));
 #else
