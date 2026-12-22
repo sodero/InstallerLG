@@ -703,8 +703,9 @@ static bool Asleep;
 static Object *Buttons;
 
 // Where (effect) put the installer window (G_POSITION), kept there by
-// h_window_keep as pages make it larger.
+// h_window_keep as pages make it larger, and the size it was placed with.
 static IPTR Place;
+static LONG PlaceW, PlaceH;
 static void h_window_keep(void);
 
 //------------------------------------------------------------------------------
@@ -2088,8 +2089,15 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
     if(my->Scr && my->Win)
     {
         // The installer window where the effect puts it, as in 44.10.
+        struct Window *iwn = NULL;
         Place = msg->Effect & G_POSITION;
         h_window_place(obj, Place);
+
+        if(get(obj, MUIA_Window_Window, &iwn) && iwn)
+        {
+            PlaceW = iwn->Width;
+            PlaceH = iwn->Height;
+        }
 
         // Allocate pen for the gradient.
         LONG pn = ObtainPen(my->Scr->ViewPort.ColorMap, -1, 0, 0, 0,
@@ -2310,14 +2318,26 @@ static void h_window_place(Object *win, IPTR act)
 //              screen (#227's screens). Only once the window has its new size
 //              (IGLaidOut): Intuition resizes it later, and placing it before
 //              then would use the old size and, as ChangeWindowBox() sets the
-//              size too, could undo the resize.
+//              size too, could undo the resize. Only when the size has
+//              changed: a window the user has moved stays there.
 // Input:       -
 // Return:      -
 //------------------------------------------------------------------------------
 static void h_window_keep(void)
 {
-    if(Place && Win && IGLaidOut())
+    struct Window *iwn = NULL;
+
+    if(!Place || !Win || !get(Win, MUIA_Window_Window, &iwn) || !iwn)
     {
+        return;
+    }
+
+    // Only when the size has changed since the last placing, so that a
+    // window the user has moved stays where it was put.
+    if((iwn->Width != PlaceW || iwn->Height != PlaceH) && IGLaidOut())
+    {
+        PlaceW = iwn->Width;
+        PlaceH = iwn->Height;
         h_window_place(Win, Place);
     }
 }
