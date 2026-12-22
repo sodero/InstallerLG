@@ -34,12 +34,27 @@ STRIP?=
 VER?=$(shell grep 'define _VER_' ../src/version.h | cut -d ' ' -f3)
 NOW:=$(shell date +%Y-%m-%d || echo 1985-07-23)
 
+# Aminet takes file names of at most 30 characters, the suffix included, and a
+# readme named as its archive (wiki.aminet.net/Uploading_instructions). The
+# m68k-amigaos readme would be 31: its files are named m68k-amiga, the name the
+# Aminet maintainer gave 1.0.7's. ANM stays the readme's Architecture.
+ifeq ($(ANM),m68k-amigaos)
+FNM:=m68k-amiga
+else
+FNM:=$(ANM)
+endif
+ifneq ($(filter AmigaOS AROS MorphOS,$(UNM)),)
+ifneq ($(shell test `printf %s $(PRJ).$(FNM).readme | wc -c` -le 30 || echo long),)
+$(error $(PRJ).$(FNM).readme is longer than Aminet's 30 characters)
+endif
+endif
+
 #-----------------------------------------------------------------------------------#
 # Create LHa archive
 #-----------------------------------------------------------------------------------#
-$(TMP)/$(PRJ).$(ANM).lha: $(TMP)/$(ARC) $(TMP)/$(CAT) $(TMP)/Install \
+$(TMP)/$(PRJ).$(FNM).lha: $(TMP)/$(ARC) $(TMP)/$(CAT) $(TMP)/Install \
 						  $(TMP)/Install.info $(TMP)/$(PRJ).guide \
-						  $(TMP)/$(PRJ).$(ANM).readme
+						  $(TMP)/$(PRJ).$(FNM).readme
 	cd $(TMP) && $(LHA) $(LHAFLAGS) $(notdir $@) \
 	$(filter-out %.lha,$(filter-out %.readme,$(notdir $(wildcard $(TMP)/*))))
 
@@ -82,7 +97,7 @@ endef
 #-----------------------------------------------------------------------------------#
 # Generate README and AmigaGuide from templates
 #-----------------------------------------------------------------------------------#
-$(TMP)/$(PRJ).$(ANM).readme: aminet/$(PRJ).readme | $(TMP)
+$(TMP)/$(PRJ).$(FNM).readme: aminet/$(PRJ).readme | $(TMP)
 	$(call translate,$^,$@)
 
 $(TMP)/$(PRJ).guide: docs/$(PRJ).guide | $(TMP)
