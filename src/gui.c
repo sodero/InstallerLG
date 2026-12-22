@@ -13,6 +13,7 @@
 #include "gui.h"
 #include "resource.h"
 #include "types.h"
+#include "util.h"
 #include "version.h"
 
 #if defined(AMIGA) && !defined(LG_TEST)
@@ -146,8 +147,10 @@ Object *DoSuperNew(struct IClass *cl, Object *obj, ...)
 #ifdef __amigaos4__
 # define KPrintF DebugPrintF
 #endif
-#define GPUT(E,S) KPrintF((CONST_STRPTR)"%s:\t%s\t(%s:%d)\n",E,S,__func__,\
-    __LINE__)
+// %ld and long: KPrintF reads %d as 16 bits on m68k, which printed line 0;
+// long, not LONG, matches %ld on 64-bit AROS too.
+#define GPUT(E,S) KPrintF((CONST_STRPTR)"%s:\t%s\t(%s:%ld)\n",E,S,__func__,\
+    (long) __LINE__)
 #define GERR(S) GPUT("ERR",S)
 
 //------------------------------------------------------------------------------
@@ -4846,6 +4849,32 @@ static void h_main_widen(Object *obj)
         DoMethod((Object *) root, MUIM_Group_ExitChange);
     }
 }
+
+// The oldest muimaster.library InstallerLG runs on (MUI 3.8).
+#define LG_MUI_VMIN 19
+
+//------------------------------------------------------------------------------
+// Name:        h_init_fail
+// Description: gui_init helper. Tell why the GUI couldn't start, in the
+//              error requester (gui_error(), no script line), as the CBM
+//              installer does ("Can't open needed libraries.", 44.10
+//              f_19a2e), and on the debug output. Without this the script
+//              was skipped without a word (#219).
+// Input:       const char *why:    What failed.
+//              const char *what:   The library or object, or "".
+//              long line:          The line in gui_init() that failed, for
+//                                  the debug output (the three classes
+//                                  share one message).
+// Return:      inp_t:              G_ERR.
+//------------------------------------------------------------------------------
+static inp_t h_init_fail(const char *why, const char *what, long line)
+{
+    KPrintF((CONST_STRPTR) "ERR:\t%s%s%s\t(gui_init:%ld)\n", why,
+            *what ? ": " : "", what, line);
+
+    gui_error(0, why, what);
+    return G_ERR;
+}
 #endif /* AMIGA && !LG_TEST */
 
 //------------------------------------------------------------------------------
@@ -4861,13 +4890,15 @@ inp_t gui_init(bool scr)
     struct Library *
 # endif /* __amigaos4__ */
 # if defined(__amigaos3__) || defined(__amigaos4__)
-    MUIMasterBase = OpenLibrary("muimaster.library", 19);
+    MUIMasterBase = OpenLibrary("muimaster.library", LG_MUI_VMIN);
 # endif /* __amigaos3__ || __amigaos4__ */
 
     if(!MUIMasterBase)
     {
-        GERR(tr(S_FMCC));
-        return G_ERR;
+        // "muimaster.library, version 19 or newer", translated.
+        snprintf(buf_get(B_KEY), buf_len(), tr(S_MUIV), "muimaster.library",
+                 LG_MUI_VMIN);
+        return h_init_fail(tr(S_FINT), buf_put(B_KEY), __LINE__);
     }
 
 # ifdef __amigaos4__
@@ -4876,8 +4907,10 @@ inp_t gui_init(bool scr)
 
     if(!IMUIMaster)
     {
-        GERR(tr(S_FMCC));
-        return G_ERR;
+        // "muimaster.library, version 19 or newer", translated.
+        snprintf(buf_get(B_KEY), buf_len(), tr(S_MUIV), "muimaster.library",
+                 LG_MUI_VMIN);
+        return h_init_fail(tr(S_FINT), buf_put(B_KEY), __LINE__);
     }
 # endif /* __amigaos4__ */
 
@@ -4894,8 +4927,7 @@ inp_t gui_init(bool scr)
 
     if(!IGKeepClass)
     {
-        GERR(tr(S_FMCC));
-        return G_ERR;
+        return h_init_fail(tr(S_FMCC), "", __LINE__);
     }
 
     // The class of the media windows' scrollers' model (IGScroll), BOOPSI.
@@ -4904,8 +4936,7 @@ inp_t gui_init(bool scr)
 
     if(!IGScrollClass)
     {
-        GERR(tr(S_FMCC));
-        return G_ERR;
+        return h_init_fail(tr(S_FMCC), "", __LINE__);
     }
 
     IGScrollClass->cl_Dispatcher.h_Entry = (HOOKFUNC) DISPATCH_GATE(IGScroll);
@@ -4921,8 +4952,7 @@ inp_t gui_init(bool scr)
     // Bail out on error.
     if(!IGClass)
     {
-        GERR(tr(S_FMCC));
-        return G_ERR;
+        return h_init_fail(tr(S_FMCC), "", __LINE__);
     }
 
     // Create application using our newly created class. The base name names
@@ -4945,18 +4975,15 @@ inp_t gui_init(bool scr)
     // Bail out on error.
     if(!App)
     {
-        GERR(tr(S_MAPP));
-        return G_ERR;
+        return h_init_fail(tr(S_MAPP), "", __LINE__);
     }
 
     // Internal initialization.
     if(!DoMethod(Win, MUIM_IG_Init))
     {
         // Bail out on error.
-        GERR(tr(S_FINT));
         gui_exit();
-
-        return G_ERR;
+        return h_init_fail(tr(S_FINT), "", __LINE__);
     }
 
     // Open the window to finish setup, as wide as 44.10's.
@@ -5411,7 +5438,8 @@ inp_t gui_confirm(const char *msg, const char *hlp, bool bck)
 //------------------------------------------------------------------------------
 // Name:        gui_error
 // Description: Show error message.
-// Input:       int32_t line: Line number.
+// Input:       int32_t line: Line number, 0 when the error is not in the
+//                            script (the GUI failing to start, #219).
 //              const char *type: Error description.
 //              const char *info: Extra info, e.g. filename.
 // Return:      -
@@ -5425,7 +5453,17 @@ void gui_error(int32_t line, const char *type, const char *info)
 
     es.es_Title = (UBYTE *) tr(S_ERRS);
     es.es_GadgetFormat = (UBYTE *) tr(S_OKEY);
-    snprintf(err, sizeof(err), tr(S_LERR), line, type, info);
+
+    if(line > 0)
+    {
+        snprintf(err, sizeof(err), tr(S_LERR), line, type, info);
+    }
+    else
+    {
+        // No script line to name.
+        snprintf(err, sizeof(err), "%s%s%s", type,
+                 info && *info ? ":\n" : "", info ? info : "");
+    }
 
     // We don't have any way of knowing whether this really works.
     EasyRequest(NULL, &es, NULL);

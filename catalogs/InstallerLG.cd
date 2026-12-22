@@ -229,3 +229,6 @@ Settings
 ;
 MSG_MENUMUI (//)
 MUI...
+;
+MSG_LIBRARYVERSION (//)
+%s, version %d or newer
