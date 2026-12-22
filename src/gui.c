@@ -2078,6 +2078,12 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
     return G_TRUE;
 }
 
+// (effect): colors in a gradient, the block size its band edges snap to, and
+// the size of the radial effect's table.
+#define FX_COLORS 32
+#define FX_BLOCK  8
+#define FX_LUT    1024
+
 //------------------------------------------------------------------------------
 // IGEffect -  Show gradient backdrop.
 // Input:      Effect - Type and position
@@ -2155,18 +2161,15 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 
                 // Center of the radial effect, where CBM Installer 44.10 has
                 // it: 3/4 of the width, 1/4 of the height.
-                cx = w - (w >> 2), cy = h >> 2,
-
-                // Minimum chunk = 1 << ct pixels, to save time when drawing.
-                // Radial: one ring per chunk out to the farthest edge.
-                ct = 2, s = (msg->Effect & G_RADIAL) ?
-                    ((cx > h - 1 - cy ? cx : h - 1 - cy) >> ct) + 1 : h >> ct;
+                cx = w - (w >> 2), cy = h >> 2, s = FX_COLORS;
 
             // Backdrop big enough?
-            if(s)
+            if(w > 0 && h > 0)
             {
-                // Allocate color vector.
-                ULONG *cv = calloc(s * 3, sizeof(ULONG));
+                // Colors of the bands, and the radial effect's table from
+                // distance to band.
+                ULONG *cv = calloc(s * 3 + FX_LUT / sizeof(ULONG) + 1,
+                                   sizeof(ULONG));
 
                 // Release pen and bail on OOM.
                 if(!cv)
@@ -2176,16 +2179,18 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     return G_ERR;
                 }
 
+                UBYTE *lut = (UBYTE *) (cv + s * 3);
+
                 // Compute gradient, first to last color, in integers: on m68k
                 // floats are computed by mathieeesingbas.library, and the
                 // effect shouldn't depend on it.
-                int m = s > 1 ? s - 1 : 1;
-
                 for(int n = 0; n < s; n++)
                 {
-                    cv[n * 3] = ((ULONG) (r1 + (r2 - r1) * n / m)) << 24;
-                    cv[n * 3 + 1] = ((ULONG) (g1 + (g2 - g1) * n / m)) << 24;
-                    cv[n * 3 + 2] = ((ULONG) (b1 + (b2 - b1) * n / m)) << 24;
+                    cv[n * 3] = ((ULONG) (r1 + (r2 - r1) * n / (s - 1))) << 24;
+                    cv[n * 3 + 1] = ((ULONG) (g1 + (g2 - g1) * n / (s - 1)))
+                                    << 24;
+                    cv[n * 3 + 2] = ((ULONG) (b1 + (b2 - b1) * n / (s - 1)))
+                                    << 24;
                 }
 
                 // Set backdrop pen.
@@ -2212,59 +2217,93 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 
                 if(msg->Effect & G_RADIAL)
                 {
-                    // Square rings around the center, the first color (the
-                    // script's second) in the middle, the last at the edges.
-                    // Not round, but cheap: up to four rectangles a ring,
-                    // every pixel drawn once.
-                    for(int n = 0; n < s; n++)
+                    // The first color (the script's second) in the middle,
+                    // the last at the farthest corner. Blocks of FX_BLOCK
+                    // pixels: the squared distance of a block's center is
+                    // the last one's plus a step, and a table turns it,
+                    // shifted to fit, into a band. No square roots, and a run
+                    // of blocks with one pen is one rectangle.
+                    int fx = cx > w - 1 - cx ? cx : w - 1 - cx,
+                        fy = cy > h - 1 - cy ? cy : h - 1 - cy,
+                        rr = fx * fx + fy * fy, sh = 0, last;
+
+                    while((rr >> sh) >= FX_LUT)
                     {
-                        // Inner and outer reach of the ring; the last one
-                        // covers what's left of the window.
-                        int i = (n << ct) - 1,
-                            o = n < s - 1 ? ((n + 1) << ct) - 1 : w + h,
-                            r[4][4] = {
-                                { cx - o, cy - o, cx + o, cy - i - 1 },
-                                { cx - o, n ? cy + i + 1 : cy + 1, cx + o,
-                                  cy + o },
-                                { cx - o, cy - i, cx - i - 1, cy + i },
-                                { cx + i + 1, cy - i, cx + o, cy + i } };
+                        sh++;
+                    }
 
-                        // The ring's pen, or the one pen in its color.
-                        if(pal)
-                        {
-                            SetAPen(my->Win->RPort, pv[n * np / s]);
-                        }
-                        else
-                        {
-                            SetRGB32(&my->Scr->ViewPort, pn, cv[n * 3],
-                                     cv[n * 3 + 1], cv[n * 3 + 2]);
-                        }
+                    last = rr >> sh;
 
-                        // Draw what's inside the window.
-                        for(int k = 0; k < 4; k++)
-                        {
-                            int x0 = r[k][0] < 0 ? 0 : r[k][0],
-                                y0 = r[k][1] < 0 ? 0 : r[k][1],
-                                x1 = r[k][2] < w ? r[k][2] : w - 1,
-                                y1 = r[k][3] < h ? r[k][3] : h - 1;
+                    for(int i = 0; i < last; i++)
+                    {
+                        lut[i] = i * s / last;
+                    }
 
-                            if(x0 <= x1 && y0 <= y1)
+                    lut[last] = s - 1;
+
+                    for(int y = 0; y < h; y += FX_BLOCK)
+                    {
+                        int dx = FX_BLOCK / 2 - cx, dy = y + FX_BLOCK / 2 - cy,
+                            d = dx * dx + dy * dy,
+                            st = 2 * FX_BLOCK * dx + FX_BLOCK * FX_BLOCK,
+                            y1 = y + FX_BLOCK < h ? y + FX_BLOCK - 1 : h - 1,
+                            x0 = 0, cur = -1;
+
+                        // One more step than there are blocks, to draw the
+                        // last run.
+                        for(int x = 0; x < w + FX_BLOCK; x += FX_BLOCK)
+                        {
+                            int i = d >> sh, n = x < w ?
+                                lut[i < last ? i : last] : -1,
+                                k = pal && n >= 0 ? n * np / s : n;
+
+                            d += st;
+                            st += 2 * FX_BLOCK * FX_BLOCK;
+
+                            // Same pen as the run so far?
+                            if(k == cur)
                             {
-                                RectFill(my->Win->RPort, x0, y0, x1, y1);
+                                continue;
                             }
+
+                            // Draw the run, in its pen, or the one pen in
+                            // its color.
+                            if(cur >= 0)
+                            {
+                                if(pal)
+                                {
+                                    SetAPen(my->Win->RPort, pv[cur]);
+                                }
+                                else
+                                {
+                                    SetRGB32(&my->Scr->ViewPort, pn,
+                                             cv[cur * 3], cv[cur * 3 + 1],
+                                             cv[cur * 3 + 2]);
+                                }
+
+                                RectFill(my->Win->RPort, x0, y,
+                                         x < w ? x - 1 : w - 1, y1);
+                            }
+
+                            cur = k;
+                            x0 = x;
                         }
                     }
                 }
                 else
                 {
-                    // Start from the bottom, one delta at a time.
-                    int d = 1 << ct, v = h;
-
-                    // For all colors in gradient, last to first, draw a
-                    // rectangle with delta height. The first one reaches to
-                    // the top, covering what's left of the window.
-                    for(int n = s - 1; n >= 0; n--)
+                    // Bands from the top down, first color to last, their
+                    // edges on whole blocks; the last reaches the bottom.
+                    for(int n = 0, y = 0; n < s; n++)
                     {
+                        int e = n == s - 1 ? h :
+                                (n + 1) * h / s / FX_BLOCK * FX_BLOCK;
+
+                        if(y >= e)
+                        {
+                            continue;
+                        }
+
                         // The band's pen, or the one pen in its color.
                         if(pal)
                         {
@@ -2276,12 +2315,11 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                      cv[n * 3 + 1], cv[n * 3 + 2]);
                         }
 
-                        // Draw rectangle, from bottom to top.
-                        RectFill(my->Win->RPort, 0, n ? v - d : 0, w - 1,
-                                 v - 1);
-                        v -= d;
+                        RectFill(my->Win->RPort, 0, y, w - 1, e - 1);
+                        y = e;
                     }
                 }
+
                 // Free color vector.
                 free(cv);
             }
