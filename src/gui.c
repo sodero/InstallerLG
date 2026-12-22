@@ -702,6 +702,12 @@ static bool Asleep;
 // The button pager (IGData's Bottom), for IGWait: an answer hides the buttons.
 static Object *Buttons;
 
+// Where (effect) put the installer window (G_POSITION), kept there by
+// h_window_keep as pages make it larger, and the size it was placed with.
+static IPTR Place;
+static LONG PlaceW, PlaceH;
+static void h_window_keep(void);
+
 //------------------------------------------------------------------------------
 // IGWait - [PRIVATE] Wait for notification(s)
 // Input:   IPTR notif:  Start notification value
@@ -850,6 +856,9 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
 
         // Get new input.
         ret = DoMethod(_app(obj), MUIM_Application_NewInput, &sig);
+
+        // A resize that has come in may need a move (effect).
+        h_window_keep();
     }
 
     // Quit application.
@@ -1240,6 +1249,8 @@ static void IGSettle(Object *obj)
     off = n >= 150;
 }
 
+static void h_window_place(Object *win, IPTR act);
+
 //------------------------------------------------------------------------------
 // IGPageSet - [PRIVATE] Set page / buttons and display text
 // Input:                Message - Top message
@@ -1317,6 +1328,10 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
     set(my->Text, MUIA_ShortHelp, msg->Help ? IGWrapString((const char *)
         msg->Help, INT_MAX, true) : msg->Help);
 #endif /* __AROS__ */
+
+    // A window that (effect) placed stays there with its margins when a page
+    // makes it larger (h_window_keep), here and in IGWait.
+    h_window_keep();
 
     // Always.
     return TRUE;
@@ -2084,6 +2099,17 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
     // Don't trust Init().
     if(my->Scr && my->Win)
     {
+        // The installer window where the effect puts it, as in 44.10.
+        struct Window *iwn = NULL;
+        Place = msg->Effect & G_POSITION;
+        h_window_place(obj, Place);
+
+        if(get(obj, MUIA_Window_Window, &iwn) && iwn)
+        {
+            PlaceW = iwn->Width;
+            PlaceH = iwn->Height;
+        }
+
         // Allocate pen for the gradient.
         LONG pn = ObtainPen(my->Scr->ViewPort.ColorMap, -1, 0, 0, 0,
                             PEN_EXCLUSIVE | PEN_NO_SETCOLOR);
@@ -2206,7 +2232,11 @@ static struct IGMedia *h_media_find(struct IGData *my, IPTR mid)
 static void h_media_geometry(struct Screen *scr, IPTR act, LONG *xp, LONG *yp,
                              LONG *xs, LONG *ys)
 {
-    LONG sw = scr->Width, sh = scr->Height, bar = scr->BarHeight;
+    // Below the screen's title bar, if it shows one. 44.10's screen shows
+    // it, InstallerLG's (effect) screen doesn't (the user, 2026-12-22: "i
+    // dont want a titlebar"): there the windows go to the top.
+    LONG sw = scr->Width, sh = scr->Height,
+         bar = (scr->Flags & SHOWTITLE) ? scr->BarHeight : 0;
 
     // Width: 0 none, 1 small, 2 medium, 3 large. The height is the same
     // unless the size has a second word, G_LESS or G_MORE (h_size() in
@@ -2250,6 +2280,77 @@ static void h_media_geometry(struct Screen *scr, IPTR act, LONG *xp, LONG *yp,
 
     *yp = (act & G_UPPER) ? bar + sh / 128 :
           (act & G_LOWER) ? sh - sh / 128 - *ys : (sh - *ys) / 2;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_window_place
+// Description: Move an open window to a (showmedia) or (effect) position as
+//              44.10 places it, keeping its size (h_media_geometry): at an
+//              edge with 44.10's margins, or in the middle. 44.10 places the
+//              installer window of an (effect) the same way (0x198c2). MUI's
+//              own values for the right and bottom edges don't work on MUI
+//              3.8 nor on AROS, and the size of a picture's window is known
+//              only once it is open.
+// Input:       Object *win:    The MUI window.
+//              IPTR act:       G_* flags; only the position counts.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_window_place(Object *win, IPTR act)
+{
+    struct Window *iwn = NULL;
+    get(win, MUIA_Window_Window, &iwn);
+
+    if(!iwn || !iwn->WScreen || !(act & G_POSITION))
+    {
+        // Not open, or nothing to move.
+        return;
+    }
+
+    LONG lft, top, wid = iwn->Width, hgt = iwn->Height;
+    h_media_geometry(iwn->WScreen, act & G_POSITION, &lft, &top, &wid, &hgt);
+
+    // A window as wide or high as the screen at the right or bottom edge gets
+    // a negative margin there: keep it on the screen.
+    lft = lft < 0 ? 0 : lft;
+    top = top < 0 ? 0 : top;
+
+    // Only if it moves: pages ask for this again and again.
+    if(lft != iwn->LeftEdge || top != iwn->TopEdge)
+    {
+        ChangeWindowBox(iwn, lft, top, iwn->Width, iwn->Height);
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_window_keep
+// Description: Keep the installer window where (effect) put it, with its
+//              margins, when a page makes it larger: MUI grows it from its top
+//              left edge, which took the lower edge to the bottom of the
+//              screen (#227's screens). Only once the window has its new size
+//              (IGLaidOut): Intuition resizes it later, and placing it before
+//              then would use the old size and, as ChangeWindowBox() sets the
+//              size too, could undo the resize. Only when the size has
+//              changed: a window the user has moved stays there.
+// Input:       -
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_window_keep(void)
+{
+    struct Window *iwn = NULL;
+
+    if(!Place || !Win || !get(Win, MUIA_Window_Window, &iwn) || !iwn)
+    {
+        return;
+    }
+
+    // Only when the size has changed since the last placing, so that a
+    // window the user has moved stays where it was put.
+    if((iwn->Width != PlaceW || iwn->Height != PlaceH) && IGLaidOut())
+    {
+        PlaceW = iwn->Width;
+        PlaceH = iwn->Height;
+        h_window_place(Win, Place);
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -3085,6 +3186,7 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
 {
     struct IGData *my = INST_DATA(cls, obj);
     Object *win = NULL;
+    BOOL place = FALSE;
 
     // We need something to show.
     if(msg->Picture)
@@ -3095,7 +3197,7 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
               xp = MUIV_Window_LeftEdge_Centered;
 
         // A picture with a size and a border: 44.10's size and position.
-        // Without them: its own size, placed with MUI's values.
+        // Without them: its own size, moved to the position once open.
         struct Screen *scr = NULL;
         get(obj, MUIA_Window_Screen, &scr);
 
@@ -3110,29 +3212,9 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
         }
         else
         {
-            // Explicit horizontal placement?
-            if(msg->Action & G_HORIZ)
-            {
-                xp = (msg->Action & G_LEFT) ? 0 :
-#if !defined(__AROS__) && !defined(__VBCC__)
-                    // This doesn't work on AROS.
-                    MUIV_Window_LeftEdge_Right(0);
-#else
-                    MUIV_Window_LeftEdge_Centered;
-#endif /* !defined(__AROS__) && !defined(__VBCC__) */
-            }
-
-            // Explicit vertical placement?
-            if(msg->Action & G_VERT)
-            {
-                yp = (msg->Action & G_UPPER) ? 0 :
-#if !defined(__AROS__) && !defined(__VBCC__)
-                    // This doesn't work on AROS.
-                    MUIV_Window_TopEdge_Bottom(0);
-#else
-                    MUIV_Window_TopEdge_Centered;
-#endif /* !defined(__AROS__) && !defined(__VBCC__) */
-            }
+            // Without them: opened in the middle, then moved to the
+            // position once open, when its size is known (h_window_place).
+            place = TRUE;
         }
 
         // Proper window unless borderless is set.
@@ -3194,6 +3276,12 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
     {
         DoMethod(_app(obj), OM_ADDMEMBER, win);
         set(win, MUIA_Window_Open, TRUE);
+
+        if(place)
+        {
+            h_window_place(win, msg->Action);
+        }
+
         DoMethod(win, MUIM_Show);
     }
 
@@ -3254,6 +3342,14 @@ MUIDSP IGShowMedia(Class *cls, Object *obj, struct MUIP_IG_ShowMedia *msg)
     {
         med->Pic = (Object *) DoMethod(obj, MUIM_IG_ShowPicture, mid,
                                        msg->Media, msg->Action);
+
+        // With a border, the window's title is the file's name as the script
+        // gives it, as in 44.10 ("Installer/welcome.iff" in AW2.20-Demo).
+        if(med->Pic && (msg->Action & G_BORDER))
+        {
+            strncpy(med->Title, (char *) msg->Media, sizeof(med->Title) - 1);
+            set(med->Pic, MUIA_Window_Title, med->Title);
+        }
     }
 
     if(!med->Pic && (gid == GID_PICTURE ||
