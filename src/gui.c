@@ -2078,14 +2078,11 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
     return G_TRUE;
 }
 
-// (effect): colors in a gradient, the block size its band edges snap to, the
-// size of the radial effect's table, the passes from coarse to fine and the
-// frames to wait after each but the last.
+// (effect): colors in a gradient, the block size its band edges snap to, and
+// the size of the radial effect's table.
 #define FX_COLORS 32
 #define FX_BLOCK  8
 #define FX_LUT    512
-#define FX_PASSES 5
-#define FX_PAUSE  4
 
 //------------------------------------------------------------------------------
 // IGEffect -  Show gradient backdrop.
@@ -2169,10 +2166,12 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
             // Backdrop big enough?
             if(w > 0 && h > 0)
             {
-                // Colors of the bands, and the radial effect's table from
-                // distance to band.
-                ULONG *cv = calloc(s * 3 + FX_LUT / sizeof(ULONG) + 1,
-                                   sizeof(ULONG));
+                // Colors of the bands, the radial effect's table from
+                // distance to band, and what's on the screen: a pen for each
+                // square of FX_BLOCK pixels, 0xff before it's drawn.
+                int gw = w / FX_BLOCK + 1, gh = h / FX_BLOCK + 1;
+                ULONG *cv = malloc(s * 3 * sizeof(ULONG) + FX_LUT + 4 +
+                                   gw * gh);
 
                 // Release pen and bail on OOM.
                 if(!cv)
@@ -2182,7 +2181,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     return G_ERR;
                 }
 
-                UBYTE *lut = (UBYTE *) (cv + s * 3);
+                UBYTE *lut = (UBYTE *) (cv + s * 3), *on = lut + FX_LUT + 4;
+                memset(on, 0xff, gw * gh);
 
                 // Compute gradient, first to last color, in integers: on m68k
                 // floats are computed by mathieeesingbas.library, and the
@@ -2242,13 +2242,28 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     lut[last] = s - 1;
                 }
 
-                // Coarse to fine: the first pass in two colors and big
-                // blocks, each next one in twice the colors and half the
-                // block, the last in all colors and blocks of FX_BLOCK. A
-                // pass's band has the color of the middle of its bands.
-                for(int p = FX_PASSES - 1; p >= 0; p--)
+                // Coarse to fine, as fast as it goes: blocks from the largest
+                // power of two up to half the window's longer side down to
+                // FX_BLOCK, halving each pass, and twice the colors each pass
+                // up to all of them in the last. A pass's band has the color
+                // of its first band, so many blocks have their pen on the
+                // screen already: a pass draws only what changes.
+                int top = FX_BLOCK;
+
+                while(top * 4 <= (w > h ? w : h))
                 {
-                    int bk = FX_BLOCK << p, sb = s >> p;
+                    top <<= 1;
+                }
+
+                for(int bk = top; bk >= FX_BLOCK; bk >>= 1)
+                {
+                    // Colors in this pass: halved for each pass still to come.
+                    int sb = s;
+
+                    for(int b = bk; b > FX_BLOCK && sb > 2; b >>= 1)
+                    {
+                        sb >>= 1;
+                    }
 
                     if(msg->Effect & G_RADIAL)
                     {
@@ -2267,13 +2282,24 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                             // last run.
                             for(int x = 0; x < w + bk; x += bk)
                             {
-                                int i = d >> sh, n = x < w ?
-                                    lut[i < last ? i : last] : -1,
-                                    k = n >= 0 ? (2 * (n * sb / s) + 1) * s /
-                                        (2 * sb) * np / s : n;
+                                int i = d >> sh, k = -1;
 
                                 d += st;
                                 st += 2 * bk * bk;
+
+                                // The pen of the block's band, or a gap if
+                                // that's on the screen already.
+                                if(x < w)
+                                {
+                                    k = lut[i < last ? i : last] * sb / s * s /
+                                        sb * np / s;
+
+                                    if(on[y / FX_BLOCK * gw + x / FX_BLOCK] ==
+                                       k)
+                                    {
+                                        k = -2;
+                                    }
+                                }
 
                                 // Same pen as the run so far?
                                 if(k == cur)
@@ -2284,9 +2310,18 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                 // Draw the run in its pen.
                                 if(cur >= 0)
                                 {
+                                    int x1 = x < w ? x - 1 : w - 1;
+
                                     SetAPen(my->Win->RPort, pv[cur]);
-                                    RectFill(my->Win->RPort, x0, y,
-                                             x < w ? x - 1 : w - 1, y1);
+                                    RectFill(my->Win->RPort, x0, y, x1, y1);
+
+                                    for(int v = y / FX_BLOCK;
+                                        v <= y1 / FX_BLOCK; v++)
+                                    {
+                                        memset(on + v * gw + x0 / FX_BLOCK,
+                                               cur, x1 / FX_BLOCK -
+                                               x0 / FX_BLOCK + 1);
+                                    }
                                 }
 
                                 cur = k;
@@ -2298,27 +2333,49 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     {
                         // Bands from the top down, first color to last, their
                         // edges on whole blocks; the last reaches the bottom.
+                        // Rows in the band's pen already are left alone.
                         for(int j = 0, y = 0; j < sb; j++)
                         {
                             int e = j == sb - 1 ? h :
-                                    (j + 1) * h / sb / bk * bk;
+                                    (j + 1) * h / sb / bk * bk,
+                                k = j * s / sb * np / s, y0 = -1;
 
-                            if(y >= e)
+                            for(;; y += FX_BLOCK)
                             {
-                                continue;
+                                // Rows to draw: start a run or go on with it.
+                                if(y < e && on[y / FX_BLOCK * gw] != k)
+                                {
+                                    y0 = y0 < 0 ? y : y0;
+                                    continue;
+                                }
+
+                                // Draw the run so far.
+                                if(y0 >= 0)
+                                {
+                                    int y1 = (y < e ? y : e) - 1;
+
+                                    SetAPen(my->Win->RPort, pv[k]);
+                                    RectFill(my->Win->RPort, 0, y0, w - 1, y1);
+
+                                    for(int v = y0 / FX_BLOCK;
+                                        v <= y1 / FX_BLOCK; v++)
+                                    {
+                                        on[v * gw] = k;
+                                    }
+
+                                    y0 = -1;
+                                }
+
+                                // End of the band?
+                                if(y >= e)
+                                {
+                                    break;
+                                }
                             }
 
-                            SetAPen(my->Win->RPort,
-                                    pv[(2 * j + 1) * s / (2 * sb) * np / s]);
-                            RectFill(my->Win->RPort, 0, y, w - 1, e - 1);
+                            // The next band starts at this one's end.
                             y = e;
                         }
-                    }
-
-                    // Let the pass be seen.
-                    for(int f = p ? FX_PAUSE : 0; f > 0; f--)
-                    {
-                        WaitTOF();
                     }
                 }
 
