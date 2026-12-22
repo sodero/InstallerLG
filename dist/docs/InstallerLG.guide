@@ -148,9 +148,12 @@ Russian translation.
 
 @{B}__VER__ (__NOW__)@{UB}
 - Improved V44.10 compatibility.
+- The math library is no longer needed.
+
+@{B}1.0.7 (2026-12-15)@{UB}
+- Improved V44.10 compatibility.
 - SYNTAX switch for checking the syntax of a script without executing it.
 - C-style comments, /* ... */, an extension of InstallerNG, are accepted.
-- (database "fpu") as the CBM installer, (database "fpu-model") for the FPU.
 
 @{B}1.0.6 (2026-12-01)@{UB}
 - AmigaOS 3 support.
