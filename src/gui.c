@@ -13,6 +13,7 @@
 #include "gui.h"
 #include "resource.h"
 #include "types.h"
+#include "util.h"
 #include "version.h"
 
 #if defined(AMIGA) && !defined(LG_TEST)
@@ -4874,22 +4875,6 @@ static inp_t h_init_fail(const char *why, const char *what, long line)
     gui_error(0, why, what);
     return G_ERR;
 }
-
-//------------------------------------------------------------------------------
-// Name:        h_mui_need
-// Description: gui_init helper. The muimaster.library version needed, as
-//              h_init_fail() shows it: "muimaster.library, version 19 or
-//              newer", translated.
-// Input:       -
-// Return:      const char *:   The text, in a static buffer.
-//------------------------------------------------------------------------------
-static const char *h_mui_need(void)
-{
-    static char need[96];
-    snprintf(need, sizeof(need), tr(S_MUIV), "muimaster.library",
-             LG_MUI_VMIN);
-    return need;
-}
 #endif /* AMIGA && !LG_TEST */
 
 //------------------------------------------------------------------------------
@@ -4910,7 +4895,10 @@ inp_t gui_init(bool scr)
 
     if(!MUIMasterBase)
     {
-        return h_init_fail(tr(S_FINT), h_mui_need(), __LINE__);
+        // "muimaster.library, version 19 or newer", translated.
+        snprintf(buf_get(B_KEY), buf_len(), tr(S_MUIV), "muimaster.library",
+                 LG_MUI_VMIN);
+        return h_init_fail(tr(S_FINT), buf_put(B_KEY), __LINE__);
     }
 
 # ifdef __amigaos4__
@@ -4919,7 +4907,10 @@ inp_t gui_init(bool scr)
 
     if(!IMUIMaster)
     {
-        return h_init_fail(tr(S_FINT), h_mui_need(), __LINE__);
+        // "muimaster.library, version 19 or newer", translated.
+        snprintf(buf_get(B_KEY), buf_len(), tr(S_MUIV), "muimaster.library",
+                 LG_MUI_VMIN);
+        return h_init_fail(tr(S_FINT), buf_put(B_KEY), __LINE__);
     }
 # endif /* __amigaos4__ */
 
