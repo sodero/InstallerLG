@@ -4854,11 +4854,11 @@ static void h_main_widen(Object *obj)
 
 //------------------------------------------------------------------------------
 // Name:        h_init_fail
-// Description: gui_init helper. Tell why the GUI couldn't start, in a
-//              requester as the CBM installer does ("Can't open needed
-//              libraries.", 44.10 f_19a2e), on stderr when started from a
-//              shell, and on the debug output. Without this the script was
-//              skipped without a word (#219).
+// Description: gui_init helper. Tell why the GUI couldn't start, in the
+//              error requester (gui_error(), no script line), as the CBM
+//              installer does ("Can't open needed libraries.", 44.10
+//              f_19a2e), and on the debug output. Without this the script
+//              was skipped without a word (#219).
 // Input:       const char *why:    What failed.
 //              const char *what:   The library or object, or "".
 //              long line:          The line in gui_init() that failed, for
@@ -4868,24 +4868,10 @@ static void h_main_widen(Object *obj)
 //------------------------------------------------------------------------------
 static inp_t h_init_fail(const char *why, const char *what, long line)
 {
-    struct EasyStruct es =
-    {
-        .es_StructSize = sizeof(struct EasyStruct),
-        .es_Flags = 0,
-        .es_Title = (UBYTE *) "InstallerLG",
-        .es_TextFormat = (UBYTE *) (*what ? "%s:\n%s" : "%s%s"),
-        .es_GadgetFormat = (UBYTE *) tr(S_OKEY)
-    };
-
     KPrintF((CONST_STRPTR) "ERR:\t%s%s%s\t(gui_init:%ld)\n", why,
             *what ? ": " : "", what, line);
 
-    if(arg_argc(-1))
-    {
-        fprintf(stderr, *what ? "%s: %s\n" : "%s%s\n", why, what);
-    }
-
-    EasyRequest(NULL, &es, NULL, why, what);
+    gui_error(0, why, what);
     return G_ERR;
 }
 
@@ -5461,7 +5447,8 @@ inp_t gui_confirm(const char *msg, const char *hlp, bool bck)
 //------------------------------------------------------------------------------
 // Name:        gui_error
 // Description: Show error message.
-// Input:       int32_t line: Line number.
+// Input:       int32_t line: Line number, 0 when the error is not in the
+//                            script (the GUI failing to start, #219).
 //              const char *type: Error description.
 //              const char *info: Extra info, e.g. filename.
 // Return:      -
@@ -5475,7 +5462,17 @@ void gui_error(int32_t line, const char *type, const char *info)
 
     es.es_Title = (UBYTE *) tr(S_ERRS);
     es.es_GadgetFormat = (UBYTE *) tr(S_OKEY);
-    snprintf(err, sizeof(err), tr(S_LERR), line, type, info);
+
+    if(line > 0)
+    {
+        snprintf(err, sizeof(err), tr(S_LERR), line, type, info);
+    }
+    else
+    {
+        // No script line to name.
+        snprintf(err, sizeof(err), "%s%s%s", type,
+                 info && *info ? ":\n" : "", info ? info : "");
+    }
 
     // We don't have any way of knowing whether this really works.
     EasyRequest(NULL, &es, NULL);
