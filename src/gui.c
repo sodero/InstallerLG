@@ -2052,6 +2052,8 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
     return G_TRUE;
 }
 
+static void h_window_place(Object *win, IPTR act);
+
 //------------------------------------------------------------------------------
 // IGEffect -  Show gradient backdrop.
 // Input:      Effect - Type and position
@@ -2073,6 +2075,9 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
     // Don't trust Init().
     if(my->Scr && my->Win)
     {
+        // The installer window where the effect puts it, as in 44.10.
+        h_window_place(obj, msg->Effect);
+
         // Allocate pen for the gradient.
         LONG pn = ObtainPen(my->Scr->ViewPort.ColorMap, -1, 0, 0, 0,
                             PEN_EXCLUSIVE | PEN_NO_SETCOLOR);
@@ -2239,6 +2244,35 @@ static void h_media_geometry(struct Screen *scr, IPTR act, LONG *xp, LONG *yp,
 
     *yp = (act & G_UPPER) ? bar + sh / 128 :
           (act & G_LOWER) ? sh - sh / 128 - *ys : (sh - *ys) / 2;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_window_place
+// Description: Move an open window to a (showmedia) or (effect) position as
+//              44.10 places it, keeping its size (h_media_geometry): at an
+//              edge with 44.10's margins, or in the middle. 44.10 places the
+//              installer window of an (effect) the same way (0x198c2). MUI's
+//              own values for the right and bottom edges don't work on MUI
+//              3.8 nor on AROS, and the size of a picture's window is known
+//              only once it is open.
+// Input:       Object *win:    The MUI window.
+//              IPTR act:       G_* flags; only the position counts.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_window_place(Object *win, IPTR act)
+{
+    struct Window *iwn = NULL;
+    get(win, MUIA_Window_Window, &iwn);
+
+    if(!iwn || !iwn->WScreen || !(act & G_POSITION))
+    {
+        // Not open, or nothing to move.
+        return;
+    }
+
+    LONG lft, top, wid = iwn->Width, hgt = iwn->Height;
+    h_media_geometry(iwn->WScreen, act & G_POSITION, &lft, &top, &wid, &hgt);
+    ChangeWindowBox(iwn, lft, top, iwn->Width, iwn->Height);
 }
 
 //------------------------------------------------------------------------------
@@ -3074,6 +3108,7 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
 {
     struct IGData *my = INST_DATA(cls, obj);
     Object *win = NULL;
+    BOOL place = FALSE;
 
     // We need something to show.
     if(msg->Picture)
@@ -3084,7 +3119,7 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
               xp = MUIV_Window_LeftEdge_Centered;
 
         // A picture with a size and a border: 44.10's size and position.
-        // Without them: its own size, placed with MUI's values.
+        // Without them: its own size, moved to the position once open.
         struct Screen *scr = NULL;
         get(obj, MUIA_Window_Screen, &scr);
 
@@ -3099,29 +3134,9 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
         }
         else
         {
-            // Explicit horizontal placement?
-            if(msg->Action & G_HORIZ)
-            {
-                xp = (msg->Action & G_LEFT) ? 0 :
-#if !defined(__AROS__) && !defined(__VBCC__)
-                    // This doesn't work on AROS.
-                    MUIV_Window_LeftEdge_Right(0);
-#else
-                    MUIV_Window_LeftEdge_Centered;
-#endif /* !defined(__AROS__) && !defined(__VBCC__) */
-            }
-
-            // Explicit vertical placement?
-            if(msg->Action & G_VERT)
-            {
-                yp = (msg->Action & G_UPPER) ? 0 :
-#if !defined(__AROS__) && !defined(__VBCC__)
-                    // This doesn't work on AROS.
-                    MUIV_Window_TopEdge_Bottom(0);
-#else
-                    MUIV_Window_TopEdge_Centered;
-#endif /* !defined(__AROS__) && !defined(__VBCC__) */
-            }
+            // Without them: opened in the middle, then moved to the
+            // position once open, when its size is known (h_window_place).
+            place = TRUE;
         }
 
         // Proper window unless borderless is set.
@@ -3183,6 +3198,12 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
     {
         DoMethod(_app(obj), OM_ADDMEMBER, win);
         set(win, MUIA_Window_Open, TRUE);
+
+        if(place)
+        {
+            h_window_place(win, msg->Action);
+        }
+
         DoMethod(win, MUIM_Show);
     }
 
