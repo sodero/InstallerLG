@@ -2272,7 +2272,11 @@ static void h_window_place(Object *win, IPTR act)
 
     LONG lft, top, wid = iwn->Width, hgt = iwn->Height;
     h_media_geometry(iwn->WScreen, act & G_POSITION, &lft, &top, &wid, &hgt);
-    ChangeWindowBox(iwn, lft, top, iwn->Width, iwn->Height);
+
+    // A window as wide or high as the screen at the right or bottom edge gets
+    // a negative margin there: keep it on the screen.
+    ChangeWindowBox(iwn, lft < 0 ? 0 : lft, top < 0 ? 0 : top, iwn->Width,
+                    iwn->Height);
 }
 
 //------------------------------------------------------------------------------
