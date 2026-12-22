@@ -2089,11 +2089,27 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 {
     struct IGData *my = INST_DATA(cls, obj);
 
+    // Pens of the last effect, kept on a palette screen (see below).
+    static struct ColorMap *pcm;
+    static LONG pv[32];
+    static int np;
+
     // Do we have anything to do?
     if(!(msg->Effect & G_EFFECT))
     {
         // No effect.
         return G_FALSE;
+    }
+
+    // Release the last effect's pens before getting new ones.
+    while(np > 0)
+    {
+        np--;
+
+        if(my->Scr && pcm == my->Scr->ViewPort.ColorMap)
+        {
+            ReleasePen(pcm, pv[np]);
+        }
     }
 
     // Don't trust Init().
@@ -2117,14 +2133,34 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
         // Valid pen?
         if(pn != -1)
         {
+            // On a palette screen (8 bits or less) a pen's color is that of
+            // every pixel drawn with it: there the bands share up to a
+            // quarter of the palette in pens, each set once and kept until
+            // the next effect or the screen closes, leaving pens for
+            // pictures. Elsewhere one pen is set again for each band.
+            struct ColorMap *cm = my->Scr->ViewPort.ColorMap;
+            LONG dep = GetBitMapAttr(my->Win->RPort->BitMap, BMA_DEPTH);
+            int pal = dep <= 8, cap = pal ? (1 << dep) >> 2 : 1;
+
+            pcm = cm;
+            pv[np++] = pn;
+
             // Get 8-bit RGB start and stop values.
             int r1 = (msg->ColorStart >> 16) & 0xff,
                 g1 = (msg->ColorStart >> 8) & 0xff,
                 b1 = msg->ColorStart & 0xff, r2 = (msg->ColorEnd >> 16) & 0xff,
                 g2 = (msg->ColorEnd >> 8) & 0xff, b2 = msg->ColorEnd & 0xff,
 
+                w = my->Win->Width, h = my->Win->Height,
+
+                // Center of the radial effect, where CBM Installer 44.10 has
+                // it: 3/4 of the width, 1/4 of the height.
+                cx = w - (w >> 2), cy = h >> 2,
+
                 // Minimum chunk = 1 << ct pixels, to save time when drawing.
-                ct = 2, s = my->Win->Height >> ct;
+                // Radial: one ring per chunk out to the farthest edge.
+                ct = 2, s = (msg->Effect & G_RADIAL) ?
+                    ((cx > h - 1 - cy ? cx : h - 1 - cy) >> ct) + 1 : h >> ct;
 
             // Backdrop big enough?
             if(s)
@@ -2135,7 +2171,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 // Release pen and bail on OOM.
                 if(!cv)
                 {
-                    ReleasePen(my->Scr->ViewPort.ColorMap, pn);
+                    np = 0;
+                    ReleasePen(cm, pn);
                     return G_ERR;
                 }
 
@@ -2155,24 +2192,93 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 SetRPAttrs(my->Win->RPort, RPTAG_APen, pn, RPTAG_BPen, pn,
                            TAG_END);
 
-                // Draw effect if it's enabled.
-                if(msg->Effect & G_EFFECT)
+                if(pal)
+                {
+                    while(np < cap && np < 32 && np < s && (pv[np] =
+                          ObtainPen(cm, -1, 0, 0, 0, PEN_EXCLUSIVE |
+                          PEN_NO_SETCOLOR)) != -1)
+                    {
+                        np++;
+                    }
+
+                    // Each pen the color of the middle of its bands.
+                    for(int k = 0; k < np; k++)
+                    {
+                        int c = (2 * k + 1) * s / (2 * np) * 3;
+                        SetRGB32(&my->Scr->ViewPort, pv[k], cv[c], cv[c + 1],
+                                 cv[c + 2]);
+                    }
+                }
+
+                if(msg->Effect & G_RADIAL)
+                {
+                    // Square rings around the center, the first color (the
+                    // script's second) in the middle, the last at the edges.
+                    // Not round, but cheap: up to four rectangles a ring,
+                    // every pixel drawn once.
+                    for(int n = 0; n < s; n++)
+                    {
+                        // Inner and outer reach of the ring; the last one
+                        // covers what's left of the window.
+                        int i = (n << ct) - 1,
+                            o = n < s - 1 ? ((n + 1) << ct) - 1 : w + h,
+                            r[4][4] = {
+                                { cx - o, cy - o, cx + o, cy - i - 1 },
+                                { cx - o, n ? cy + i + 1 : cy + 1, cx + o,
+                                  cy + o },
+                                { cx - o, cy - i, cx - i - 1, cy + i },
+                                { cx + i + 1, cy - i, cx + o, cy + i } };
+
+                        // The ring's pen, or the one pen in its color.
+                        if(pal)
+                        {
+                            SetAPen(my->Win->RPort, pv[n * np / s]);
+                        }
+                        else
+                        {
+                            SetRGB32(&my->Scr->ViewPort, pn, cv[n * 3],
+                                     cv[n * 3 + 1], cv[n * 3 + 2]);
+                        }
+
+                        // Draw what's inside the window.
+                        for(int k = 0; k < 4; k++)
+                        {
+                            int x0 = r[k][0] < 0 ? 0 : r[k][0],
+                                y0 = r[k][1] < 0 ? 0 : r[k][1],
+                                x1 = r[k][2] < w ? r[k][2] : w - 1,
+                                y1 = r[k][3] < h ? r[k][3] : h - 1;
+
+                            if(x0 <= x1 && y0 <= y1)
+                            {
+                                RectFill(my->Win->RPort, x0, y0, x1, y1);
+                            }
+                        }
+                    }
+                }
+                else
                 {
                     // Start from the bottom, one delta at a time.
-                    int d = 1 << ct, v = my->Win->Height;
+                    int d = 1 << ct, v = h;
 
                     // For all colors in gradient, last to first, draw a
                     // rectangle with delta height. The first one reaches to
                     // the top, covering what's left of the window.
                     for(int n = s - 1; n >= 0; n--)
                     {
-                        // Use the same pen again and again.
-                        SetRGB32(&my->Scr->ViewPort, pn, cv[n * 3],
-                                 cv[n * 3 + 1], cv[n * 3 + 2]);
+                        // The band's pen, or the one pen in its color.
+                        if(pal)
+                        {
+                            SetAPen(my->Win->RPort, pv[n * np / s]);
+                        }
+                        else
+                        {
+                            SetRGB32(&my->Scr->ViewPort, pn, cv[n * 3],
+                                     cv[n * 3 + 1], cv[n * 3 + 2]);
+                        }
 
                         // Draw rectangle, from bottom to top.
-                        RectFill(my->Win->RPort, 0, n ? v - d : 0,
-                                 my->Win->Width - 1, v - 1);
+                        RectFill(my->Win->RPort, 0, n ? v - d : 0, w - 1,
+                                 v - 1);
                         v -= d;
                     }
                 }
@@ -2180,8 +2286,12 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 free(cv);
             }
 
-            // We're done with the pen.
-            ReleasePen(my->Scr->ViewPort.ColorMap, pn);
+            // We're done with the pen, unless the screen has a palette.
+            if(!pal)
+            {
+                np = 0;
+                ReleasePen(cm, pn);
+            }
 
             // True even if Window is too small.
             return G_TRUE;
