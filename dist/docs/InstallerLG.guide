@@ -148,15 +148,7 @@ Russian translation.
 
 @{B}__VER__ (__NOW__)@{UB}
 - Improved V44.10 compatibility.
-- (database "fpu") as the CBM installer, (database "fpu-model") for the FPU.
-- The binary in the archive is named InstallerLG, the Install icon's tool
-  too, and Install replaces any C:Installer, Commodore's included.
-- A requester tells why when the GUI can't start, e.g. when
-  muimaster.library is older than version 19.
-- workbench.library is needed on AmigaOS 3 only by (openwbobject),
-  (showwbobject) and (closewbobject).
 - The math library is no longer needed.
-- The Russian translation is complete again.
 
 @{B}1.0.7 (2026-12-15)@{UB}
 - Improved V44.10 compatibility.
