@@ -2078,11 +2078,14 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
     return G_TRUE;
 }
 
-// (effect): colors in a gradient, the block size its band edges snap to, and
-// the size of the radial effect's table.
+// (effect): colors in a gradient, the block size its band edges snap to, the
+// size of the radial effect's table, the passes from coarse to fine and the
+// frames to wait after each but the last.
 #define FX_COLORS 32
 #define FX_BLOCK  8
 #define FX_LUT    512
+#define FX_PASSES 5
+#define FX_PAUSE  4
 
 //------------------------------------------------------------------------------
 // IGEffect -  Show gradient backdrop.
@@ -2212,17 +2215,16 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                              cv[c + 2]);
                 }
 
+                // The radial effect's table. The first color (the script's
+                // second) in the middle, the last at the power of two above
+                // the squared distance of the lower left corner, as in 44.10.
+                // The table turns a squared distance, shifted to fit, into a
+                // band. No square roots.
+                int sh = 0, last = 0;
+
                 if(msg->Effect & G_RADIAL)
                 {
-                    // The first color (the script's second) in the middle,
-                    // the last at the power of two above the squared distance
-                    // of the lower left corner, as in 44.10. Blocks of
-                    // FX_BLOCK pixels: the squared distance of a block's
-                    // center is the last one's plus a step, and a table turns
-                    // it, shifted to fit, into a band. No square roots, and a
-                    // run of blocks with one pen is one rectangle.
-                    int rr = cx * cx + (h - cy) * (h - cy), bits = 0, sh,
-                        last;
+                    int rr = cx * cx + (h - cy) * (h - cy), bits = 0;
 
                     while(rr >> bits)
                     {
@@ -2238,62 +2240,85 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     }
 
                     lut[last] = s - 1;
+                }
 
-                    for(int y = 0; y < h; y += FX_BLOCK)
+                // Coarse to fine: the first pass in two colors and big
+                // blocks, each next one in twice the colors and half the
+                // block, the last in all colors and blocks of FX_BLOCK. A
+                // pass's band has the color of the middle of its bands.
+                for(int p = FX_PASSES - 1; p >= 0; p--)
+                {
+                    int bk = FX_BLOCK << p, sb = s >> p;
+
+                    if(msg->Effect & G_RADIAL)
                     {
-                        int dx = FX_BLOCK / 2 - cx, dy = y + FX_BLOCK / 2 - cy,
-                            d = dx * dx + dy * dy,
-                            st = 2 * FX_BLOCK * dx + FX_BLOCK * FX_BLOCK,
-                            y1 = y + FX_BLOCK < h ? y + FX_BLOCK - 1 : h - 1,
-                            x0 = 0, cur = -1;
-
-                        // One more step than there are blocks, to draw the
-                        // last run.
-                        for(int x = 0; x < w + FX_BLOCK; x += FX_BLOCK)
+                        // Blocks of bk pixels: the squared distance of a
+                        // block's center is the last one's plus a step. A run
+                        // of blocks with one pen is one rectangle.
+                        for(int y = 0; y < h; y += bk)
                         {
-                            int i = d >> sh, n = x < w ?
-                                lut[i < last ? i : last] : -1,
-                                k = n >= 0 ? n * np / s : n;
+                            int dx = bk / 2 - cx, dy = y + bk / 2 - cy,
+                                d = dx * dx + dy * dy,
+                                st = 2 * bk * dx + bk * bk,
+                                y1 = y + bk < h ? y + bk - 1 : h - 1,
+                                x0 = 0, cur = -1;
 
-                            d += st;
-                            st += 2 * FX_BLOCK * FX_BLOCK;
+                            // One more step than there are blocks, to draw the
+                            // last run.
+                            for(int x = 0; x < w + bk; x += bk)
+                            {
+                                int i = d >> sh, n = x < w ?
+                                    lut[i < last ? i : last] : -1,
+                                    k = n >= 0 ? (2 * (n * sb / s) + 1) * s /
+                                        (2 * sb) * np / s : n;
 
-                            // Same pen as the run so far?
-                            if(k == cur)
+                                d += st;
+                                st += 2 * bk * bk;
+
+                                // Same pen as the run so far?
+                                if(k == cur)
+                                {
+                                    continue;
+                                }
+
+                                // Draw the run in its pen.
+                                if(cur >= 0)
+                                {
+                                    SetAPen(my->Win->RPort, pv[cur]);
+                                    RectFill(my->Win->RPort, x0, y,
+                                             x < w ? x - 1 : w - 1, y1);
+                                }
+
+                                cur = k;
+                                x0 = x;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        // Bands from the top down, first color to last, their
+                        // edges on whole blocks; the last reaches the bottom.
+                        for(int j = 0, y = 0; j < sb; j++)
+                        {
+                            int e = j == sb - 1 ? h :
+                                    (j + 1) * h / sb / bk * bk;
+
+                            if(y >= e)
                             {
                                 continue;
                             }
 
-                            // Draw the run in its pen.
-                            if(cur >= 0)
-                            {
-                                SetAPen(my->Win->RPort, pv[cur]);
-                                RectFill(my->Win->RPort, x0, y,
-                                         x < w ? x - 1 : w - 1, y1);
-                            }
-
-                            cur = k;
-                            x0 = x;
+                            SetAPen(my->Win->RPort,
+                                    pv[(2 * j + 1) * s / (2 * sb) * np / s]);
+                            RectFill(my->Win->RPort, 0, y, w - 1, e - 1);
+                            y = e;
                         }
                     }
-                }
-                else
-                {
-                    // Bands from the top down, first color to last, their
-                    // edges on whole blocks; the last reaches the bottom.
-                    for(int n = 0, y = 0; n < s; n++)
+
+                    // Let the pass be seen.
+                    for(int f = p ? FX_PAUSE : 0; f > 0; f--)
                     {
-                        int e = n == s - 1 ? h :
-                                (n + 1) * h / s / FX_BLOCK * FX_BLOCK;
-
-                        if(y >= e)
-                        {
-                            continue;
-                        }
-
-                        SetAPen(my->Win->RPort, pv[n * np / s]);
-                        RectFill(my->Win->RPort, 0, y, w - 1, e - 1);
-                        y = e;
+                        WaitTOF();
                     }
                 }
 
