@@ -4863,9 +4863,12 @@ static void h_main_widen(Object *obj)
 //              skipped without a word (#219).
 // Input:       const char *why:    What failed.
 //              const char *what:   The library or object, or "".
+//              long line:          The line in gui_init() that failed, for
+//                                  the debug output (the three classes
+//                                  share one message).
 // Return:      inp_t:              G_ERR.
 //------------------------------------------------------------------------------
-static inp_t h_init_fail(const char *why, const char *what)
+static inp_t h_init_fail(const char *why, const char *what, long line)
 {
     struct EasyStruct es =
     {
@@ -4876,7 +4879,8 @@ static inp_t h_init_fail(const char *why, const char *what)
         .es_GadgetFormat = (UBYTE *) tr(S_OKEY)
     };
 
-    GERR(why);
+    KPrintF((CONST_STRPTR) "ERR:\t%s%s%s\t(gui_init:%ld)\n", why,
+            *what ? ": " : "", what, line);
 
     if(arg_argc(-1))
     {
@@ -4906,7 +4910,8 @@ inp_t gui_init(bool scr)
 
     if(!MUIMasterBase)
     {
-        return h_init_fail(tr(S_FINT), "muimaster.library " LG_MUI_NEED);
+        return h_init_fail(tr(S_FINT), "muimaster.library " LG_MUI_NEED,
+                           __LINE__);
     }
 
 # ifdef __amigaos4__
@@ -4915,7 +4920,8 @@ inp_t gui_init(bool scr)
 
     if(!IMUIMaster)
     {
-        return h_init_fail(tr(S_FINT), "muimaster.library " LG_MUI_NEED);
+        return h_init_fail(tr(S_FINT), "muimaster.library " LG_MUI_NEED,
+                           __LINE__);
     }
 # endif /* __amigaos4__ */
 
@@ -4932,7 +4938,7 @@ inp_t gui_init(bool scr)
 
     if(!IGKeepClass)
     {
-        return h_init_fail(tr(S_FMCC), "");
+        return h_init_fail(tr(S_FMCC), "", __LINE__);
     }
 
     // The class of the media windows' scrollers' model (IGScroll), BOOPSI.
@@ -4941,7 +4947,7 @@ inp_t gui_init(bool scr)
 
     if(!IGScrollClass)
     {
-        return h_init_fail(tr(S_FMCC), "");
+        return h_init_fail(tr(S_FMCC), "", __LINE__);
     }
 
     IGScrollClass->cl_Dispatcher.h_Entry = (HOOKFUNC) DISPATCH_GATE(IGScroll);
@@ -4957,7 +4963,7 @@ inp_t gui_init(bool scr)
     // Bail out on error.
     if(!IGClass)
     {
-        return h_init_fail(tr(S_FMCC), "");
+        return h_init_fail(tr(S_FMCC), "", __LINE__);
     }
 
     // Create application using our newly created class. The base name names
@@ -4980,7 +4986,7 @@ inp_t gui_init(bool scr)
     // Bail out on error.
     if(!App)
     {
-        return h_init_fail(tr(S_MAPP), "");
+        return h_init_fail(tr(S_MAPP), "", __LINE__);
     }
 
     // Internal initialization.
@@ -4988,7 +4994,7 @@ inp_t gui_init(bool scr)
     {
         // Bail out on error.
         gui_exit();
-        return h_init_fail(tr(S_FINT), "");
+        return h_init_fail(tr(S_FINT), "", __LINE__);
     }
 
     // Open the window to finish setup, as wide as 44.10's.
