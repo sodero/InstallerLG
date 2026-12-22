@@ -198,9 +198,6 @@ CLASS_DEF(IG)
     struct Screen *Scr;
     struct Window *Win;
 
-    // Where (effect) put the installer window (G_POSITION), kept there.
-    IPTR Place;
-
     // Widgets.
     Object *ExpertLevel, *UserLevel, *Progress, *Pretend, *Bottom, *String,
         *Number, *Empty, *Text, *List, *Log, *Top, *Ask, *Yes, *No, *AbortYes,
@@ -705,6 +702,11 @@ static bool Asleep;
 // The button pager (IGData's Bottom), for IGWait: an answer hides the buttons.
 static Object *Buttons;
 
+// Where (effect) put the installer window (G_POSITION), kept there by
+// h_window_keep as pages make it larger.
+static IPTR Place;
+static void h_window_keep(void);
+
 //------------------------------------------------------------------------------
 // IGWait - [PRIVATE] Wait for notification(s)
 // Input:   IPTR notif:  Start notification value
@@ -852,6 +854,9 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
 
         // Get new input.
         ret = DoMethod(_app(obj), MUIM_Application_NewInput, &sig);
+
+        // A resize that has come in may need a move (effect).
+        h_window_keep();
     }
 
     // Quit application.
@@ -1313,12 +1318,8 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
 #endif /* __AROS__ */
 
     // A window that (effect) placed stays there with its margins when a page
-    // makes it larger: MUI grows it from its top left edge, which took the
-    // lower edge to the bottom of the screen (#227's screens).
-    if(my->Place)
-    {
-        h_window_place(obj, my->Place);
-    }
+    // makes it larger (h_window_keep), here and in IGWait.
+    h_window_keep();
 
     // Always.
     return TRUE;
@@ -2087,8 +2088,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
     if(my->Scr && my->Win)
     {
         // The installer window where the effect puts it, as in 44.10.
-        my->Place = msg->Effect & G_POSITION;
-        h_window_place(obj, my->Place);
+        Place = msg->Effect & G_POSITION;
+        h_window_place(obj, Place);
 
         // Allocate pen for the gradient.
         LONG pn = ObtainPen(my->Scr->ViewPort.ColorMap, -1, 0, 0, 0,
@@ -2298,6 +2299,26 @@ static void h_window_place(Object *win, IPTR act)
     if(lft != iwn->LeftEdge || top != iwn->TopEdge)
     {
         ChangeWindowBox(iwn, lft, top, iwn->Width, iwn->Height);
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_window_keep
+// Description: Keep the installer window where (effect) put it, with its
+//              margins, when a page makes it larger: MUI grows it from its top
+//              left edge, which took the lower edge to the bottom of the
+//              screen (#227's screens). Only once the window has its new size
+//              (IGLaidOut): Intuition resizes it later, and placing it before
+//              then would use the old size and, as ChangeWindowBox() sets the
+//              size too, could undo the resize.
+// Input:       -
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_window_keep(void)
+{
+    if(Place && Win && IGLaidOut())
+    {
+        h_window_place(Win, Place);
     }
 }
 
