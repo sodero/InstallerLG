@@ -2081,11 +2081,11 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
 // (effect): colors in a gradient, all of them in the last pass; the block size
 // of the passes that always run, and of the grid of the pens on the screen; the
 // block size of the last pass, which runs only if it is likely to end within
-// FX_TIME microseconds of the first; and the size of the radial effect's table.
+// FX_TIME milliseconds of the first; and the size of the radial effect's table.
 #define FX_COLORS 64
 #define FX_BLOCK  8
 #define FX_LAST   4
-#define FX_TIME   1000000
+#define FX_TIME   1000
 #define FX_LUT    512
 
 //------------------------------------------------------------------------------
@@ -2253,7 +2253,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 // of its first band, so many blocks have their pen on the
                 // screen already: a pass draws only what changes.
                 int top = FX_BLOCK;
-                ULONG ts = 0, tm = 0;
+                struct DateStamp ts;
                 LONG t = 0, pt = 0;
 
                 while(top * 4 <= (w > h ? w : h))
@@ -2261,7 +2261,9 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     top <<= 1;
                 }
 
-                CurrentTime(&ts, &tm);
+                // The passes' time from the system clock, in ticks: Intuition's
+                // CurrentTime() may be updated only ten times a second.
+                DateStamp(&ts);
 
                 for(int bk = top; bk >= FX_LAST; bk >>= 1)
                 {
@@ -2398,11 +2400,13 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                         }
                     }
 
-                    // Time so far and of this pass, in microseconds.
-                    ULONG s1 = 0, m1 = 0;
-                    CurrentTime(&s1, &m1);
-                    LONG now = (LONG) (s1 - ts) * 1000000 + (LONG) m1 -
-                               (LONG) tm;
+                    // Time so far and of this pass, in milliseconds.
+                    struct DateStamp ds;
+                    DateStamp(&ds);
+                    LONG now = ((ds.ds_Days - ts.ds_Days) * 1440 +
+                               ds.ds_Minute - ts.ds_Minute) * 60000 +
+                               (ds.ds_Tick - ts.ds_Tick) * (1000 /
+                               TICKS_PER_SECOND);
                     pt = now - t;
                     t = now;
                 }
