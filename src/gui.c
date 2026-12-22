@@ -2200,7 +2200,11 @@ static struct IGMedia *h_media_find(struct IGData *my, IPTR mid)
 static void h_media_geometry(struct Screen *scr, IPTR act, LONG *xp, LONG *yp,
                              LONG *xs, LONG *ys)
 {
-    LONG sw = scr->Width, sh = scr->Height, bar = scr->BarHeight;
+    // Below the screen's title bar, if it shows one. 44.10's screen shows
+    // it, InstallerLG's (effect) screen doesn't (the user, 2026-12-22: "i
+    // dont want a titlebar"): there the windows go to the top.
+    LONG sw = scr->Width, sh = scr->Height,
+         bar = (scr->Flags & SHOWTITLE) ? scr->BarHeight : 0;
 
     // Width: 0 none, 1 small, 2 medium, 3 large. The height is the same
     // unless the size has a second word, G_LESS or G_MORE (h_size() in
