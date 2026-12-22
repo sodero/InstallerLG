@@ -279,3 +279,35 @@ MSG_THEREISNOCURRENTLYINSTALLEDVERSION
 MSG_TTWELC
 Начинаем установку приложения %s. В процессе установки от вас потребуется принимать решения и делать выбор (исходя их ваших знаний платформы Амига).
 ; Welcome to the %s installation utility. Please indicate how the the installation should proceed (based upon your knowledge of the Amiga computer).
+;
+MSG_MENUPROJECT
+Проект
+; Project
+;
+MSG_MENUABOUT
+О программе...
+; About...
+;
+MSG_MENUABOUTMUI
+О MUI...
+; About MUI...
+;
+MSG_MENUQUIT
+Выход
+; Quit
+;
+MSG_ABOUT
+О программе InstallerLG
+; About InstallerLG
+;
+MSG_RELEASE
+Выпуск
+; Release
+;
+MSG_MENUSETTINGS
+Настройки
+; Settings
+;
+MSG_MENUMUI
+MUI...
+; MUI...
