@@ -4849,10 +4849,8 @@ static void h_main_widen(Object *obj)
     }
 }
 
-// The oldest muimaster.library InstallerLG runs on (MUI 3.8), and how
-// h_init_fail() names it.
+// The oldest muimaster.library InstallerLG runs on (MUI 3.8).
 #define LG_MUI_VMIN 19
-#define LG_MUI_NEED "(version 19 or newer)"
 
 //------------------------------------------------------------------------------
 // Name:        h_init_fail
@@ -4890,6 +4888,22 @@ static inp_t h_init_fail(const char *why, const char *what, long line)
     EasyRequest(NULL, &es, NULL, why, what);
     return G_ERR;
 }
+
+//------------------------------------------------------------------------------
+// Name:        h_mui_need
+// Description: gui_init helper. The muimaster.library version needed, as
+//              h_init_fail() shows it: "muimaster.library, version 19 or
+//              newer", translated.
+// Input:       -
+// Return:      const char *:   The text, in a static buffer.
+//------------------------------------------------------------------------------
+static const char *h_mui_need(void)
+{
+    static char need[96];
+    snprintf(need, sizeof(need), tr(S_MUIV), "muimaster.library",
+             LG_MUI_VMIN);
+    return need;
+}
 #endif /* AMIGA && !LG_TEST */
 
 //------------------------------------------------------------------------------
@@ -4910,8 +4924,7 @@ inp_t gui_init(bool scr)
 
     if(!MUIMasterBase)
     {
-        return h_init_fail(tr(S_FINT), "muimaster.library " LG_MUI_NEED,
-                           __LINE__);
+        return h_init_fail(tr(S_FINT), h_mui_need(), __LINE__);
     }
 
 # ifdef __amigaos4__
@@ -4920,8 +4933,7 @@ inp_t gui_init(bool scr)
 
     if(!IMUIMaster)
     {
-        return h_init_fail(tr(S_FINT), "muimaster.library " LG_MUI_NEED,
-                           __LINE__);
+        return h_init_fail(tr(S_FINT), h_mui_need(), __LINE__);
     }
 # endif /* __amigaos4__ */
 

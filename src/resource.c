@@ -71,6 +71,7 @@ const char *tr(res_t res)
         /*..*/ "of the Amiga computer).",
         /*70*/ "Project", /*71*/ "About...", /*72*/ "About MUI...", /*73*/ "Quit",
         /*74*/ "About InstallerLG", /*75*/ "Release", /*76*/ "Settings", /*77*/ "MUI...",
+        /*78*/ "%s, version %d or newer",
         /*S_GONE*/ "OUT OF RANGE"
     };
 

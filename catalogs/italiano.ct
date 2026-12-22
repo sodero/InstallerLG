@@ -319,3 +319,7 @@ Impostazioni
 MSG_MENUMUI
 MUI...
 ; MUI...
+;
+MSG_LIBRARYVERSION
+%s, versione %d o successiva
+; %s, version %d or newer

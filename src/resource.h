@@ -95,6 +95,7 @@ typedef enum
     S_RELS, /* "Release" */
     S_MSET, /* "Settings" */
     S_MMUI, /* "MUI..." */
+    S_MUIV, /* "%s, version %d or newer" */
 
     // Out of range.
     S_GONE,
