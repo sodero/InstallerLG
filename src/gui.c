@@ -2063,11 +2063,27 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 {
     struct IGData *my = INST_DATA(cls, obj);
 
+    // Pens of the last effect, kept on a palette screen (see below).
+    static struct ColorMap *pcm;
+    static LONG pv[32];
+    static int np;
+
     // Do we have anything to do?
     if(!(msg->Effect & G_EFFECT))
     {
         // No effect.
         return G_FALSE;
+    }
+
+    // Release the last effect's pens before getting new ones.
+    while(np > 0)
+    {
+        np--;
+
+        if(my->Scr && pcm == my->Scr->ViewPort.ColorMap)
+        {
+            ReleasePen(pcm, pv[np]);
+        }
     }
 
     // Don't trust Init().
@@ -2081,25 +2097,13 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
         if(pn != -1)
         {
             // On a palette screen (8 bits or less) a pen's color is that of
-            // every pixel drawn with it: there each band gets one of as many
-            // pens as can be had, set once and kept until the next effect or
-            // the screen closes. Elsewhere one pen is set again for each band.
-            static struct ColorMap *pcm;
-            static LONG pv[32];
-            static int np;
+            // every pixel drawn with it: there the bands share up to a
+            // quarter of the palette in pens, each set once and kept until
+            // the next effect or the screen closes, leaving pens for
+            // pictures. Elsewhere one pen is set again for each band.
             struct ColorMap *cm = my->Scr->ViewPort.ColorMap;
-            int pal = GetBitMapAttr(my->Win->RPort->BitMap, BMA_DEPTH) <= 8;
-
-            // The last effect's pens, if any.
-            while(np > 0)
-            {
-                np--;
-
-                if(pcm == cm)
-                {
-                    ReleasePen(cm, pv[np]);
-                }
-            }
+            LONG dep = GetBitMapAttr(my->Win->RPort->BitMap, BMA_DEPTH);
+            int pal = dep <= 8, cap = pal ? (1 << dep) >> 2 : 1;
 
             pcm = cm;
             pv[np++] = pn;
@@ -2153,8 +2157,9 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 
                 if(pal)
                 {
-                    while(np < 32 && np < s && (pv[np] = ObtainPen(cm, -1, 0,
-                          0, 0, PEN_EXCLUSIVE | PEN_NO_SETCOLOR)) != -1)
+                    while(np < cap && np < 32 && np < s && (pv[np] =
+                          ObtainPen(cm, -1, 0, 0, 0, PEN_EXCLUSIVE |
+                          PEN_NO_SETCOLOR)) != -1)
                     {
                         np++;
                     }
