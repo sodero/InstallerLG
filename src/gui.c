@@ -2128,9 +2128,10 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 
                 if(msg->Effect & G_RADIAL)
                 {
-                    // Square rings around the center, the last color in the
-                    // middle, the first at the edges. Not round, but cheap:
-                    // up to four rectangles a ring, every pixel drawn once.
+                    // Square rings around the center, the first color (the
+                    // script's second) in the middle, the last at the edges.
+                    // Not round, but cheap: up to four rectangles a ring,
+                    // every pixel drawn once.
                     for(int n = 0; n < s; n++)
                     {
                         // Inner and outer reach of the ring; the last one
@@ -2144,9 +2145,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                 { cx + i + 1, cy - i, cx + o, cy + i } };
 
                         // Use the same pen again and again.
-                        SetRGB32(&my->Scr->ViewPort, pn, cv[(s - 1 - n) * 3],
-                                 cv[(s - 1 - n) * 3 + 1],
-                                 cv[(s - 1 - n) * 3 + 2]);
+                        SetRGB32(&my->Scr->ViewPort, pn, cv[n * 3],
+                                 cv[n * 3 + 1], cv[n * 3 + 2]);
 
                         // Draw what's inside the window.
                         for(int k = 0; k < 4; k++)
