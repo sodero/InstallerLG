@@ -2082,7 +2082,7 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
 // the size of the radial effect's table.
 #define FX_COLORS 32
 #define FX_BLOCK  8
-#define FX_LUT    1024
+#define FX_LUT    512
 
 //------------------------------------------------------------------------------
 // IGEffect -  Show gradient backdrop.
@@ -2160,8 +2160,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 w = my->Win->Width, h = my->Win->Height,
 
                 // Center of the radial effect, where CBM Installer 44.10 has
-                // it: 3/4 of the width, 1/4 of the height.
-                cx = w - (w >> 2), cy = h >> 2, s = FX_COLORS;
+                // it: 3/4 of the width, 1/5 of the height.
+                cx = w * 3 / 4, cy = h / 5, s = FX_COLORS;
 
             // Backdrop big enough?
             if(w > 0 && h > 0)
@@ -2215,21 +2215,22 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 if(msg->Effect & G_RADIAL)
                 {
                     // The first color (the script's second) in the middle,
-                    // the last at the farthest corner. Blocks of FX_BLOCK
-                    // pixels: the squared distance of a block's center is
-                    // the last one's plus a step, and a table turns it,
-                    // shifted to fit, into a band. No square roots, and a run
-                    // of blocks with one pen is one rectangle.
-                    int fx = cx > w - 1 - cx ? cx : w - 1 - cx,
-                        fy = cy > h - 1 - cy ? cy : h - 1 - cy,
-                        rr = fx * fx + fy * fy, sh = 0, last;
+                    // the last at the power of two above the squared distance
+                    // of the lower left corner, as in 44.10. Blocks of
+                    // FX_BLOCK pixels: the squared distance of a block's
+                    // center is the last one's plus a step, and a table turns
+                    // it, shifted to fit, into a band. No square roots, and a
+                    // run of blocks with one pen is one rectangle.
+                    int rr = cx * cx + (h - cy) * (h - cy), bits = 0, sh,
+                        last;
 
-                    while((rr >> sh) >= FX_LUT)
+                    while(rr >> bits)
                     {
-                        sh++;
+                        bits++;
                     }
 
-                    last = rr >> sh;
+                    sh = bits > 9 ? bits - 9 : 0;
+                    last = (1 << bits) >> sh;
 
                     for(int i = 0; i < last; i++)
                     {
