@@ -2086,8 +2086,16 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 b1 = msg->ColorStart & 0xff, r2 = (msg->ColorEnd >> 16) & 0xff,
                 g2 = (msg->ColorEnd >> 8) & 0xff, b2 = msg->ColorEnd & 0xff,
 
+                w = my->Win->Width, h = my->Win->Height,
+
+                // Center of the radial effect, where CBM Installer 44.10 has
+                // it: 3/4 of the width, 1/4 of the height.
+                cx = w - (w >> 2), cy = h >> 2,
+
                 // Minimum chunk = 1 << ct pixels, to save time when drawing.
-                ct = 2, s = my->Win->Height >> ct;
+                // Radial: one ring per chunk out to the farthest edge.
+                ct = 2, s = (msg->Effect & G_RADIAL) ?
+                    ((cx > h - 1 - cy ? cx : h - 1 - cy) >> ct) + 1 : h >> ct;
 
             // Backdrop big enough?
             if(s)
@@ -2118,11 +2126,47 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 SetRPAttrs(my->Win->RPort, RPTAG_APen, pn, RPTAG_BPen, pn,
                            TAG_END);
 
-                // Draw effect if it's enabled.
-                if(msg->Effect & G_EFFECT)
+                if(msg->Effect & G_RADIAL)
+                {
+                    // Square rings around the center, the last color in the
+                    // middle, the first at the edges. Not round, but cheap:
+                    // up to four rectangles a ring, every pixel drawn once.
+                    for(int n = 0; n < s; n++)
+                    {
+                        // Inner and outer reach of the ring; the last one
+                        // covers what's left of the window.
+                        int i = (n << ct) - 1,
+                            o = n < s - 1 ? ((n + 1) << ct) - 1 : w + h,
+                            r[4][4] = {
+                                { cx - o, cy - o, cx + o, cy - i - 1 },
+                                { cx - o, cy + i + 1, cx + o, cy + o },
+                                { cx - o, cy - i, cx - i - 1, cy + i },
+                                { cx + i + 1, cy - i, cx + o, cy + i } };
+
+                        // Use the same pen again and again.
+                        SetRGB32(&my->Scr->ViewPort, pn, cv[(s - 1 - n) * 3],
+                                 cv[(s - 1 - n) * 3 + 1],
+                                 cv[(s - 1 - n) * 3 + 2]);
+
+                        // Draw what's inside the window.
+                        for(int k = 0; k < 4; k++)
+                        {
+                            int x0 = r[k][0] < 0 ? 0 : r[k][0],
+                                y0 = r[k][1] < 0 ? 0 : r[k][1],
+                                x1 = r[k][2] < w ? r[k][2] : w - 1,
+                                y1 = r[k][3] < h ? r[k][3] : h - 1;
+
+                            if(x0 <= x1 && y0 <= y1)
+                            {
+                                RectFill(my->Win->RPort, x0, y0, x1, y1);
+                            }
+                        }
+                    }
+                }
+                else
                 {
                     // Start from the bottom, one delta at a time.
-                    int d = 1 << ct, v = my->Win->Height;
+                    int d = 1 << ct, v = h;
 
                     // For all colors in gradient, last to first, draw a
                     // rectangle with delta height. The first one reaches to
@@ -2134,8 +2178,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                  cv[n * 3 + 1], cv[n * 3 + 2]);
 
                         // Draw rectangle, from bottom to top.
-                        RectFill(my->Win->RPort, 0, n ? v - d : 0,
-                                 my->Win->Width - 1, v - 1);
+                        RectFill(my->Win->RPort, 0, n ? v - d : 0, w - 1,
+                                 v - 1);
                         v -= d;
                     }
                 }
