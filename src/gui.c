@@ -146,9 +146,10 @@ Object *DoSuperNew(struct IClass *cl, Object *obj, ...)
 #ifdef __amigaos4__
 # define KPrintF DebugPrintF
 #endif
-// %ld and LONG: KPrintF reads %d as 16 bits on m68k, which printed line 0.
+// %ld and long: KPrintF reads %d as 16 bits on m68k, which printed line 0;
+// long, not LONG, matches %ld on 64-bit AROS too.
 #define GPUT(E,S) KPrintF((CONST_STRPTR)"%s:\t%s\t(%s:%ld)\n",E,S,__func__,\
-    (LONG) __LINE__)
+    (long) __LINE__)
 #define GERR(S) GPUT("ERR",S)
 
 //------------------------------------------------------------------------------
