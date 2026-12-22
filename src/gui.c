@@ -3268,6 +3268,14 @@ MUIDSP IGShowMedia(Class *cls, Object *obj, struct MUIP_IG_ShowMedia *msg)
     {
         med->Pic = (Object *) DoMethod(obj, MUIM_IG_ShowPicture, mid,
                                        msg->Media, msg->Action);
+
+        // With a border, the window's title is the file's name as the script
+        // gives it, as in 44.10 ("Installer/welcome.iff" in AW2.20-Demo).
+        if(med->Pic && (msg->Action & G_BORDER))
+        {
+            strncpy(med->Title, (char *) msg->Media, sizeof(med->Title) - 1);
+            set(med->Pic, MUIA_Window_Title, med->Title);
+        }
     }
 
     if(!med->Pic && (gid == GID_PICTURE ||
