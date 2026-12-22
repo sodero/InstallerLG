@@ -147,6 +147,9 @@ Russian translation.
 @{B}-----------------------------------------------------------------------@{UB}
 
 @{B}__VER__ (__NOW__)@{UB}
+- TBD
+
+@{B}1.0.8 (2026-12-22)@{UB}
 - Improved V44.10 compatibility.
 - The math library is no longer needed.
 
