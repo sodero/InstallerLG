@@ -36,10 +36,12 @@ NOW:=$(shell date +%Y-%m-%d || echo 1985-07-23)
 
 # Aminet takes file names of at most 30 characters, the suffix included, and a
 # readme named as its archive (wiki.aminet.net/Uploading_instructions). The
-# m68k-amigaos readme would be 31: its files are named m68k-amiga, the name the
-# Aminet maintainer gave 1.0.7's. ANM stays the readme's Architecture.
+# m68k-amigaos readme would be 31: its files are named 68k-amigaos. ANM stays
+# the readme's Architecture. RPL, the readme's Replaces: 1.0.7's m68k-amigaos
+# archive, which the Aminet maintainer renamed m68k-amiga.
 ifeq ($(ANM),m68k-amigaos)
-FNM:=m68k-amiga
+FNM:=68k-amigaos
+RPL:=util/sys/InstallerLG.m68k-amiga.lha
 else
 FNM:=$(ANM)
 endif
@@ -91,6 +93,8 @@ define translate
 	| $(SED) -e 's/__CPU__/$(ANM)/' \
 	| $(SED) -e 's/__VER__/$(VER)/' \
 	| $(SED) -e 's/__NOW__/$(NOW)/' \
+	| $(SED) -e 's|__RPL__|$(RPL)|' \
+	| $(SED) -e '/^Replaces: *$$/d' \
 	> $(2)
 endef
 
