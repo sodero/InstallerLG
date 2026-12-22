@@ -34,12 +34,15 @@ STRIP?=
 VER?=$(shell grep 'define _VER_' ../src/version.h | cut -d ' ' -f3)
 NOW:=$(shell date +%Y-%m-%d || echo 1985-07-23)
 
+# File names on Aminet are at most 30 characters, .readme included.
+FNM:=$(ANM:m68k%=68k%)
+
 #-----------------------------------------------------------------------------------#
 # Create LHa archive
 #-----------------------------------------------------------------------------------#
-$(TMP)/$(PRJ).$(ANM).lha: $(TMP)/$(ARC) $(TMP)/$(CAT) $(TMP)/Install \
+$(TMP)/$(PRJ).$(FNM).lha: $(TMP)/$(ARC) $(TMP)/$(CAT) $(TMP)/Install \
 						  $(TMP)/Install.info $(TMP)/$(PRJ).guide \
-						  $(TMP)/$(PRJ).$(ANM).readme
+						  $(TMP)/$(PRJ).$(FNM).readme
 	cd $(TMP) && $(LHA) $(LHAFLAGS) $(notdir $@) \
 	$(filter-out %.lha,$(filter-out %.readme,$(notdir $(wildcard $(TMP)/*))))
 
@@ -82,7 +85,7 @@ endef
 #-----------------------------------------------------------------------------------#
 # Generate README and AmigaGuide from templates
 #-----------------------------------------------------------------------------------#
-$(TMP)/$(PRJ).$(ANM).readme: aminet/$(PRJ).readme | $(TMP)
+$(TMP)/$(PRJ).$(FNM).readme: aminet/$(PRJ).readme | $(TMP)
 	$(call translate,$^,$@)
 
 $(TMP)/$(PRJ).guide: docs/$(PRJ).guide | $(TMP)
