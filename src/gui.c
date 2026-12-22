@@ -4850,8 +4850,8 @@ static void h_main_widen(Object *obj)
 
 // The oldest muimaster.library InstallerLG runs on (MUI 3.8), and how
 // h_init_fail() names it.
-#define MUIMASTER_VMIN 19
-#define MUIMASTER_NEED "(version 19 or newer)"
+#define LG_MUI_VMIN 19
+#define LG_MUI_NEED "(version 19 or newer)"
 
 //------------------------------------------------------------------------------
 // Name:        h_init_fail
@@ -4900,12 +4900,12 @@ inp_t gui_init(bool scr)
     struct Library *
 # endif /* __amigaos4__ */
 # if defined(__amigaos3__) || defined(__amigaos4__)
-    MUIMasterBase = OpenLibrary("muimaster.library", MUIMASTER_VMIN);
+    MUIMasterBase = OpenLibrary("muimaster.library", LG_MUI_VMIN);
 # endif /* __amigaos3__ || __amigaos4__ */
 
     if(!MUIMasterBase)
     {
-        return h_init_fail(tr(S_FINT), "muimaster.library " MUIMASTER_NEED);
+        return h_init_fail(tr(S_FINT), "muimaster.library " LG_MUI_NEED);
     }
 
 # ifdef __amigaos4__
@@ -4914,7 +4914,7 @@ inp_t gui_init(bool scr)
 
     if(!IMUIMaster)
     {
-        return h_init_fail(tr(S_FINT), "muimaster.library " MUIMASTER_NEED);
+        return h_init_fail(tr(S_FINT), "muimaster.library " LG_MUI_NEED);
     }
 # endif /* __amigaos4__ */
 
