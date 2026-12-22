@@ -198,6 +198,9 @@ CLASS_DEF(IG)
     struct Screen *Scr;
     struct Window *Win;
 
+    // Where (effect) put the installer window (G_POSITION), kept there.
+    IPTR Place;
+
     // Widgets.
     Object *ExpertLevel, *UserLevel, *Progress, *Pretend, *Bottom, *String,
         *Number, *Empty, *Text, *List, *Log, *Top, *Ask, *Yes, *No, *AbortYes,
@@ -1239,6 +1242,8 @@ static void IGSettle(Object *obj)
     off = n >= 150;
 }
 
+static void h_window_place(Object *win, IPTR act);
+
 //------------------------------------------------------------------------------
 // IGPageSet - [PRIVATE] Set page / buttons and display text
 // Input:                Message - Top message
@@ -1306,6 +1311,14 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
     set(my->Text, MUIA_ShortHelp, msg->Help ? IGWrapString((const char *)
         msg->Help, INT_MAX, true) : msg->Help);
 #endif /* __AROS__ */
+
+    // A window that (effect) placed stays there with its margins when a page
+    // makes it larger: MUI grows it from its top left edge, which took the
+    // lower edge to the bottom of the screen (#227's screens).
+    if(my->Place)
+    {
+        h_window_place(obj, my->Place);
+    }
 
     // Always.
     return TRUE;
@@ -2052,8 +2065,6 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
     return G_TRUE;
 }
 
-static void h_window_place(Object *win, IPTR act);
-
 //------------------------------------------------------------------------------
 // IGEffect -  Show gradient backdrop.
 // Input:      Effect - Type and position
@@ -2076,7 +2087,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
     if(my->Scr && my->Win)
     {
         // The installer window where the effect puts it, as in 44.10.
-        h_window_place(obj, msg->Effect);
+        my->Place = msg->Effect & G_POSITION;
+        h_window_place(obj, my->Place);
 
         // Allocate pen for the gradient.
         LONG pn = ObtainPen(my->Scr->ViewPort.ColorMap, -1, 0, 0, 0,
@@ -2279,8 +2291,14 @@ static void h_window_place(Object *win, IPTR act)
 
     // A window as wide or high as the screen at the right or bottom edge gets
     // a negative margin there: keep it on the screen.
-    ChangeWindowBox(iwn, lft < 0 ? 0 : lft, top < 0 ? 0 : top, iwn->Width,
-                    iwn->Height);
+    lft = lft < 0 ? 0 : lft;
+    top = top < 0 ? 0 : top;
+
+    // Only if it moves: pages ask for this again and again.
+    if(lft != iwn->LeftEdge || top != iwn->TopEdge)
+    {
+        ChangeWindowBox(iwn, lft, top, iwn->Width, iwn->Height);
+    }
 }
 
 //------------------------------------------------------------------------------
