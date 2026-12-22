@@ -4875,8 +4875,7 @@ static inp_t h_init_fail(const char *why, const char *what)
         fprintf(stderr, *what ? "%s: %s\n" : "%s%s\n", why, what);
     }
 
-    APTR args[] = { (APTR) why, (APTR) what };
-    EasyRequestArgs(NULL, &es, NULL, args);
+    EasyRequest(NULL, &es, NULL, why, what);
     return G_ERR;
 }
 #endif /* AMIGA && !LG_TEST */
