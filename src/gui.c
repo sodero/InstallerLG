@@ -146,8 +146,9 @@ Object *DoSuperNew(struct IClass *cl, Object *obj, ...)
 #ifdef __amigaos4__
 # define KPrintF DebugPrintF
 #endif
-#define GPUT(E,S) KPrintF((CONST_STRPTR)"%s:\t%s\t(%s:%d)\n",E,S,__func__,\
-    __LINE__)
+// %ld and LONG: KPrintF reads %d as 16 bits on m68k, which printed line 0.
+#define GPUT(E,S) KPrintF((CONST_STRPTR)"%s:\t%s\t(%s:%ld)\n",E,S,__func__,\
+    (LONG) __LINE__)
 #define GERR(S) GPUT("ERR",S)
 
 //------------------------------------------------------------------------------
@@ -4846,6 +4847,12 @@ static void h_main_widen(Object *obj)
         DoMethod((Object *) root, MUIM_Group_ExitChange);
     }
 }
+
+// The oldest muimaster.library InstallerLG runs on (MUI 3.8), and how
+// h_init_fail() names it.
+#define MUIMASTER_VMIN 19
+#define MUIMASTER_NEED "(version 19 or newer)"
+
 //------------------------------------------------------------------------------
 // Name:        h_init_fail
 // Description: gui_init helper. Tell why the GUI couldn't start, in a
@@ -4893,12 +4900,12 @@ inp_t gui_init(bool scr)
     struct Library *
 # endif /* __amigaos4__ */
 # if defined(__amigaos3__) || defined(__amigaos4__)
-    MUIMasterBase = OpenLibrary("muimaster.library", 19);
+    MUIMasterBase = OpenLibrary("muimaster.library", MUIMASTER_VMIN);
 # endif /* __amigaos3__ || __amigaos4__ */
 
     if(!MUIMasterBase)
     {
-        return h_init_fail(tr(S_FINT), "muimaster.library");
+        return h_init_fail(tr(S_FINT), "muimaster.library " MUIMASTER_NEED);
     }
 
 # ifdef __amigaos4__
@@ -4907,7 +4914,7 @@ inp_t gui_init(bool scr)
 
     if(!IMUIMaster)
     {
-        return h_init_fail(tr(S_FINT), "muimaster.library");
+        return h_init_fail(tr(S_FINT), "muimaster.library " MUIMASTER_NEED);
     }
 # endif /* __amigaos4__ */
 
