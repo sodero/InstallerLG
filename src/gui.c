@@ -2078,10 +2078,14 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
     return G_TRUE;
 }
 
-// (effect): colors in a gradient, the block size its band edges snap to, and
-// the size of the radial effect's table.
-#define FX_COLORS 32
+// (effect): colors in a gradient, all of them in the last pass; the block size
+// of the passes that always run, and of the grid of the pens on the screen; the
+// block size of the last pass, which runs only if it is likely to end within
+// FX_TIME microseconds of the first; and the size of the radial effect's table.
+#define FX_COLORS 64
 #define FX_BLOCK  8
+#define FX_LAST   4
+#define FX_TIME   1000000
 #define FX_LUT    512
 
 //------------------------------------------------------------------------------
@@ -2097,7 +2101,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 
     // Pens of the last effect, kept on a palette screen (see below).
     static struct ColorMap *pcm;
-    static LONG pv[32];
+    static LONG pv[FX_COLORS];
     static int np;
 
     // Do we have anything to do?
@@ -2146,7 +2150,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
             // pictures. Elsewhere a pen a band, released when drawn.
             struct ColorMap *cm = my->Scr->ViewPort.ColorMap;
             LONG dep = GetBitMapAttr(my->Win->RPort->BitMap, BMA_DEPTH);
-            int pal = dep <= 8, cap = pal ? (1 << dep) >> 2 : 32;
+            int pal = dep <= 8, cap = pal ? (1 << dep) >> 2 : FX_COLORS;
 
             pcm = cm;
             pv[np++] = pn;
@@ -2200,7 +2204,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 SetRPAttrs(my->Win->RPort, RPTAG_APen, pn, RPTAG_BPen, pn,
                            TAG_END);
 
-                while(np < cap && np < 32 && np < s && (pv[np] =
+                while(np < cap && np < s && (pv[np] =
                       ObtainPen(cm, -1, 0, 0, 0, PEN_EXCLUSIVE |
                       PEN_NO_SETCOLOR)) != -1)
                 {
@@ -2244,25 +2248,37 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 
                 // Coarse to fine, as fast as it goes: blocks from the largest
                 // power of two up to half the window's longer side down to
-                // FX_BLOCK, halving each pass, and twice the colors each pass
+                // FX_LAST, halving each pass, and twice the colors each pass
                 // up to all of them in the last. A pass's band has the color
                 // of its first band, so many blocks have their pen on the
                 // screen already: a pass draws only what changes.
                 int top = FX_BLOCK;
+                ULONG ts = 0, tm = 0;
+                LONG t = 0, pt = 0;
 
                 while(top * 4 <= (w > h ? w : h))
                 {
                     top <<= 1;
                 }
 
-                for(int bk = top; bk >= FX_BLOCK; bk >>= 1)
+                CurrentTime(&ts, &tm);
+
+                for(int bk = top; bk >= FX_LAST; bk >>= 1)
                 {
                     // Colors in this pass: halved for each pass still to come.
-                    int sb = s;
+                    int sb = s, gs = bk < FX_BLOCK ? bk : FX_BLOCK;
 
-                    for(int b = bk; b > FX_BLOCK && sb > 2; b >>= 1)
+                    for(int b = bk; b > FX_LAST && sb > 2; b >>= 1)
                     {
                         sb >>= 1;
+                    }
+
+                    // Passes below FX_BLOCK only if there's time: such a pass
+                    // has about four times the fills of the one before (twice
+                    // the rows, twice the band edges in each).
+                    if(bk < FX_BLOCK && t + 4 * pt > FX_TIME)
+                    {
+                        break;
                     }
 
                     if(msg->Effect & G_RADIAL)
@@ -2315,8 +2331,12 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                     SetAPen(my->Win->RPort, pv[cur]);
                                     RectFill(my->Win->RPort, x0, y, x1, y1);
 
-                                    for(int v = y / FX_BLOCK;
-                                        v <= y1 / FX_BLOCK; v++)
+                                    // A grid square has one pen only down
+                                    // to FX_BLOCK. Below it, as the last
+                                    // pass, it's left as the pass before
+                                    // drew it.
+                                    for(int v = y / FX_BLOCK; bk >= FX_BLOCK
+                                        && v <= y1 / FX_BLOCK; v++)
                                     {
                                         memset(on + v * gw + x0 / FX_BLOCK,
                                                cur, x1 / FX_BLOCK -
@@ -2340,7 +2360,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                     (j + 1) * h / sb / bk * bk,
                                 k = j * s / sb * np / s, y0 = -1;
 
-                            for(;; y += FX_BLOCK)
+                            for(;; y += gs)
                             {
                                 // Rows to draw: start a run or go on with it.
                                 if(y < e && on[y / FX_BLOCK * gw] != k)
@@ -2357,8 +2377,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                     SetAPen(my->Win->RPort, pv[k]);
                                     RectFill(my->Win->RPort, 0, y0, w - 1, y1);
 
-                                    for(int v = y0 / FX_BLOCK;
-                                        v <= y1 / FX_BLOCK; v++)
+                                    for(int v = y0 / FX_BLOCK; bk >= FX_BLOCK
+                                        && v <= y1 / FX_BLOCK; v++)
                                     {
                                         on[v * gw] = k;
                                     }
@@ -2377,6 +2397,14 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                             y = e;
                         }
                     }
+
+                    // Time so far and of this pass, in microseconds.
+                    ULONG s1 = 0, m1 = 0;
+                    CurrentTime(&s1, &m1);
+                    LONG now = (LONG) (s1 - ts) * 1000000 + (LONG) m1 -
+                               (LONG) tm;
+                    pt = now - t;
+                    t = now;
                 }
 
                 // Free color vector.
