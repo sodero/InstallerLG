@@ -816,16 +816,17 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
             set(Win, MUIA_Window_ActiveObject,
                 MUIV_Window_ActiveObject_None);
 
-            // Answered: hide the buttons until the next page is shown, as the
-            // CBM installer does. Its page stays up while the script goes on,
-            // and a second click on its 'Proceed' (an impatient user, or the
-            // test machine's driver on a slow host) could reach the next page
-            // and tick what lies under it there: AmigaGPT at expert, its
-            // (askchoice) and then 24 (askoptions) checkboxes, 2026-12-19.
-            // The next page sets its own buttons (IGPageSet).
+            // Answered: ghost the buttons until the next page is shown, as the
+            // CBM installer does (AW2.20-Demo, #226's screens). The page stays
+            // up while the script goes on, and a second click on its
+            // 'Proceed' (an impatient user, or the test machine's driver on a
+            // slow host) could reach the next page and tick what lies under
+            // it there: AmigaGPT at expert, its (askchoice) and then 24
+            // (askoptions) checkboxes, 2026-12-19. The next page sets its own
+            // buttons and wakes them (IGPageSet).
             if(Buttons)
             {
-                set(Buttons, MUIA_Group_ActivePage, B_NONE);
+                set(Buttons, MUIA_Disabled, TRUE);
             }
 
             // Answered: put the window to sleep until the next page (above).
@@ -1256,12 +1257,16 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
     // for the same pages again and again.
     IPTR top = (IPTR) -1, bottom = (IPTR) -1;
 
-    // New buttons are shown only with the text of their page, below: hide the
-    // old ones until then.
+    // New buttons are shown only with the text of their page, below: the old
+    // ones stay, ghosted, until then, as in the CBM installer.
+    IPTR off = FALSE;
+
     if(!get(my->Bottom, MUIA_Group_ActivePage, &bottom) ||
-       (bottom != (IPTR) msg->Bottom && bottom != B_NONE))
+       !get(my->Bottom, MUIA_Disabled, &off) ||
+       (bottom != (IPTR) msg->Bottom && !off))
     {
-        set(my->Bottom, MUIA_Group_ActivePage, B_NONE);
+        set(my->Bottom, MUIA_Disabled, TRUE);
+        off = TRUE;
     }
 
     // Finish a layout asked for before the page: IGBool's labels, the check
@@ -1293,6 +1298,12 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
        bottom != (IPTR) msg->Bottom)
     {
         set(my->Bottom, MUIA_Group_ActivePage, msg->Bottom);
+    }
+
+    // And can be clicked.
+    if(off)
+    {
+        set(my->Bottom, MUIA_Disabled, FALSE);
     }
 
     // On AROS/Zune no line wrapping is done in help bubbles. We need to take
@@ -3881,6 +3892,7 @@ MUIDSP IGConfirm(Class *cls, Object *obj, struct MUIP_IG_Confirm *msg)
         // before the confirmation dialog was shown.
         set(my->Top, MUIA_Group_ActivePage, top);
         set(my->Bottom, MUIA_Group_ActivePage, btm);
+        set(my->Bottom, MUIA_Disabled, FALSE);
         set(my->Text, MUIA_Text_Contents, ost);
 
         // We no longer need the old message.
