@@ -2078,15 +2078,13 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
     return G_TRUE;
 }
 
-// (effect): colors in a gradient, all of them in blocks of FX_FINE pixels and
-// half as many for each doubling of the block; the size of the squares of the
-// grid of the pens on the screen; the block size of the last pass on an RTG
-// screen and on a native (planar) one; and the size of the radial effect's
-// table.
-#define FX_COLORS 64
-#define FX_FINE   4
+// (effect): colors in a gradient on an RTG screen, all of them in its last
+// pass's blocks of FX_BLOCK pixels, the size of the squares of the grid of the
+// pens on the screen too; the last pass's blocks on a native (planar) screen,
+// with half the colors for each doubling of the block; and the size of the
+// radial effect's table.
+#define FX_COLORS 32
 #define FX_BLOCK  8
-#define FX_RTG    4
 #define FX_NATIVE 16
 #define FX_LUT    512
 
@@ -2169,7 +2167,10 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 b1 = msg->ColorStart & 0xff, r2 = (msg->ColorEnd >> 16) & 0xff,
                 g2 = (msg->ColorEnd >> 8) & 0xff, b2 = msg->ColorEnd & 0xff,
 
-                w = my->Win->Width, h = my->Win->Height, s = FX_COLORS;
+                w = my->Win->Width, h = my->Win->Height,
+
+                // Colors in the gradient, all of them in the last pass.
+                s = rtg ? FX_COLORS : FX_COLORS * FX_BLOCK / FX_NATIVE;
 
             // Backdrop big enough?
             if(w > 0 && h > 0)
@@ -2256,12 +2257,12 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 
                 // Two passes: a coarse one that fills the screen at once, in
                 // blocks of the largest power of two up to half the window's
-                // longer side, then the last one, in blocks of FX_RTG pixels
-                // on an RTG screen and FX_NATIVE on a native one. A pass's
-                // band has the color of its first band, so many blocks have
-                // their pen on the screen already: the last pass draws only
-                // what changes.
-                int fin = rtg ? FX_RTG : FX_NATIVE, top = fin;
+                // longer side, then the last one, in blocks of FX_BLOCK pixels
+                // on an RTG screen and FX_NATIVE on a native one. A pass's band
+                // has the color of its first band, so many blocks have their
+                // pen on the screen already: the last pass draws only what
+                // changes.
+                int fin = rtg ? FX_BLOCK : FX_NATIVE, top = fin;
 
                 while(top * 4 <= (w > h ? w : h))
                 {
@@ -2271,10 +2272,10 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 for(int bk = top; bk >= fin; bk = bk > fin ? fin : 0)
                 {
                     // Colors: halved for each doubling of the block above
-                    // FX_FINE, at least four.
-                    int sb = s, gs = bk < FX_BLOCK ? bk : FX_BLOCK;
+                    // the last pass's, at least four.
+                    int sb = s;
 
-                    for(int b = bk; b > FX_FINE && sb > 4; b >>= 1)
+                    for(int b = bk; b > fin && sb > 4; b >>= 1)
                     {
                         sb >>= 1;
                     }
@@ -2329,12 +2330,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                     SetAPen(my->Win->RPort, pv[cur]);
                                     RectFill(my->Win->RPort, x0, y, x1, y1);
 
-                                    // A grid square has one pen only in
-                                    // blocks of FX_BLOCK or more. Smaller
-                                    // ones come in the last pass, and leave
-                                    // it as the pass before drew it.
-                                    for(int v = y / FX_BLOCK; bk >= FX_BLOCK
-                                        && v <= y1 / FX_BLOCK; v++)
+                                    for(int v = y / FX_BLOCK;
+                                        v <= y1 / FX_BLOCK; v++)
                                     {
                                         memset(on + v * gw + x0 / FX_BLOCK,
                                                cur, x1 / FX_BLOCK -
@@ -2358,7 +2355,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                     (j + 1) * h / sb / bk * bk,
                                 k = j * s / sb * np / s, y0 = -1;
 
-                            for(;; y += gs)
+                            for(;; y += FX_BLOCK)
                             {
                                 // Rows to draw: start a run or go on with it.
                                 if(y < e && on[y / FX_BLOCK * gw] != k)
@@ -2375,8 +2372,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                     SetAPen(my->Win->RPort, pv[k]);
                                     RectFill(my->Win->RPort, 0, y0, w - 1, y1);
 
-                                    for(int v = y0 / FX_BLOCK; bk >= FX_BLOCK
-                                        && v <= y1 / FX_BLOCK; v++)
+                                    for(int v = y0 / FX_BLOCK;
+                                        v <= y1 / FX_BLOCK; v++)
                                     {
                                         on[v * gw] = k;
                                     }
