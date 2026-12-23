@@ -22,16 +22,14 @@ run()
     which valgrind > /dev/null 2>&1
     if [ $? -eq 0 ] && [ -z "${LG_SMOKE}" ] && [ -z "${LG_MASSIF}" ]; then
         l=`mktemp leak.tmp.XXXXXX`
-        o=`valgrind --track-fds=yes --errors-for-leak-kinds=all --leak-check=full --show-leak-kinds=all --track-origins=yes --error-exitcode=1 $prg $instfile $nogui 2>$l < $ansfile`
+        # Valgrind writes to its own file, so that standard error, where
+        # errors go, is in the output where it was written, as without it.
+        o=`valgrind --log-file=$l --track-fds=yes --errors-for-leak-kinds=all --leak-check=full --show-leak-kinds=all --track-origins=yes --error-exitcode=1 $prg $instfile $nogui 2>&1 < $ansfile`
         if [ $? -ne 0 ]; then
             s=`mktemp leak.tmp.XXXXXX`
             cat $l | sed -r 's/==[0-9]+/;==/g' >> $s
             cat $instfile >> $s
             return 2
-        fi
-        e=`cat $l | grep -v "^==[0-9]\+=="`
-        if [ -n "$e" ]; then
-            o="$e $o"
         fi
         rm $l
     else

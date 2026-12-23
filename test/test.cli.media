@@ -1,1 +1,1 @@
-(effect "upper" "radial" 1 2) (showmedia "m" "x.png" "upper" "small" 0) (setmedia "m" "pause") (closemedia "m") ; "","Initialising Image effect 17 with colors 2 and 1 Show media with mid 0, act 65 and mda x.png Set media with mid 0, act 1 and par NONE Close media with mid 0 Exiting",""
+(effect "upper" "radial" 1 2) (showmedia "m" "x.png" "upper" "small" 0) (setmedia "m" "pause") (closemedia "m") ; "","",""

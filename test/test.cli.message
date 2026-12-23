@@ -1,1 +1,2 @@
-(message "m") (working "w") (complete 50) ; "","Initialising m Working: Working on installation... w Progress: 50% complete. 50 Exiting",""
+(message "m") (working "w") (complete 50) ; "","m Working on installation... w Progress: 50% 50",""
+(complete 10) (complete 10) (complete 100) ; "","Progress: 10% Progress: 100% 100",""

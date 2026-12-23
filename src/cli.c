@@ -12,6 +12,7 @@
 //------------------------------------------------------------------------------
 
 #include "cli.h"
+#include "resource.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -258,7 +259,7 @@ static inp_t h_ask_text(const char *msg, const char *hlp, const char *def,
 
 //------------------------------------------------------------------------------
 // Name:        cli_init
-// Description: Initialize the user interface.
+// Description: Initialize the user interface. There is nothing to open.
 // Input:       bool scr:   Use custom screen, not used.
 // Return:      inp_t:      G_TRUE.
 //------------------------------------------------------------------------------
@@ -266,19 +267,19 @@ inp_t cli_init(bool scr)
 {
     (void) scr;
 
-    printf("Initialising\n");
     return G_TRUE;
 }
 
 //------------------------------------------------------------------------------
 // Name:        cli_exit
-// Description: Close the user interface.
+// Description: Close the user interface. There is nothing to close.
 // Input:       -
 // Return:      -
 //------------------------------------------------------------------------------
 void cli_exit(void)
 {
-    printf("Exiting\n");
+    // Whatever is left in the buffer.
+    fflush(stdout);
 }
 
 //------------------------------------------------------------------------------
@@ -304,7 +305,7 @@ inp_t cli_message(const char *msg, bool bck)
 //------------------------------------------------------------------------------
 inp_t cli_finish(const char *msg)
 {
-    printf("Finish: %s\n", msg);
+    printf("%s\n", msg);
     return G_TRUE;
 }
 
@@ -316,7 +317,7 @@ inp_t cli_finish(const char *msg)
 //------------------------------------------------------------------------------
 inp_t cli_working(const char *msg)
 {
-    printf("Working: %s\n", msg);
+    printf("%s\n", msg);
     return G_TRUE;
 }
 
@@ -328,7 +329,7 @@ inp_t cli_working(const char *msg)
 //------------------------------------------------------------------------------
 void cli_abort(const char *msg)
 {
-    printf("Aborting %s\n", msg);
+    printf("%s\n", msg);
 }
 
 //------------------------------------------------------------------------------
@@ -592,9 +593,10 @@ inp_t cli_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
     (void) cnf;
     (void) bck;
 
-    if(msg)
+    // The message of the copy page, if any.
+    if(msg && *msg)
     {
-        printf("Starting file copy %s.\n", msg);
+        printf("%s\n", msg);
     }
 
     return G_TRUE;
@@ -602,7 +604,7 @@ inp_t cli_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
 
 //------------------------------------------------------------------------------
 // Name:        cli_copyfiles_setcur
-// Description: Show the file being copied.
+// Description: Show the file being copied, one line each.
 // Input:       const char *cur:    Filename, NULL while copying.
 //              bool nga:           Hide gauge, not used.
 //              bool bck:           Enable back mode, not used.
@@ -613,9 +615,10 @@ inp_t cli_copyfiles_setcur(const char *cur, bool nga, bool bck)
     (void) nga;
     (void) bck;
 
+    // A new file. While it's being copied, cur is NULL.
     if(cur)
     {
-        printf("Copying files Cur:%s.\n", cur);
+        printf("  %s\n", cur);
     }
 
     return G_TRUE;
@@ -624,23 +627,31 @@ inp_t cli_copyfiles_setcur(const char *cur, bool nga, bool bck)
 //------------------------------------------------------------------------------
 // Name:        cli_copyfiles_end
 // Description: End file copy. Must be invoked after cli_copyfiles_start().
+//              Nothing to show, the last file was the last line.
 // Input:       -
 // Return:      -
 //------------------------------------------------------------------------------
 void cli_copyfiles_end(void)
 {
-    printf("Finished copying files.\n");
 }
 
 //------------------------------------------------------------------------------
 // Name:        cli_complete
-// Description: Show progress.
+// Description: Show progress, when it changes.
 // Input:       int32_t com:    Progress in percent.
 // Return:      -
 //------------------------------------------------------------------------------
 void cli_complete(int32_t com)
 {
-    printf("Progress: %d%% complete.\n", (int) com);
+    // Nothing shown yet.
+    static int32_t cur = -1;
+
+    // Like MUI, which shows it in the window title, only a change is shown.
+    if(com != cur)
+    {
+        cur = com;
+        printf("%s: %d%%\n", tr(S_PGRS), (int) com);
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -690,25 +701,34 @@ inp_t cli_confirm(const char *msg, const char *hlp, bool bck)
 
 //------------------------------------------------------------------------------
 // Name:        cli_error
-// Description: Show error message.
-// Input:       int32_t line:       Line number.
+// Description: Show error message, on standard error.
+// Input:       int32_t line:       Line number, 0 when the error is not in
+//                                  the script.
 //              const char *type:   Error description.
 //              const char *info:   Extra info, e.g. filename, or NULL.
 // Return:      -
 //------------------------------------------------------------------------------
 void cli_error(int32_t line, const char *type, const char *info)
 {
-    printf("Error of type %s on line %d.\n", type, (int) line);
+    // Keep the order of what has been shown.
+    fflush(stdout);
 
-    if(info)
+    if(line > 0)
     {
-        printf("Error info: %s\n", info);
+        // As in MUI's error requester, "Line 1: Undefined function 'x'".
+        fprintf(stderr, tr(S_LERR), (int) line, type, info ? info : "");
+    }
+    else
+    {
+        // No script line to name, e.g. a failed start.
+        fprintf(stderr, "%s%s%s\n", type, info && *info ? ": " : "",
+                info ? info : "");
     }
 }
 
 //------------------------------------------------------------------------------
 // Name:        cli_effect
-// Description: Show custom screen gradient. Not shown, only told.
+// Description: Show custom screen gradient. There is no screen.
 // Input:       int32_t eff:    Type and position.
 //              int32_t cl1:    Color 1.
 //              int32_t cl2:    Color 2.
@@ -716,25 +736,27 @@ void cli_error(int32_t line, const char *type, const char *info)
 //------------------------------------------------------------------------------
 void cli_effect(int32_t eff, int32_t cl1, int32_t cl2)
 {
-    printf("Image effect %d with colors %d and %d\n", (int) eff, (int) cl1,
-           (int) cl2);
+    (void) eff;
+    (void) cl1;
+    (void) cl2;
 }
 
 //------------------------------------------------------------------------------
 // Name:        cli_closemedia
-// Description: Close a (showmedia). Not shown, only told.
+// Description: Close a (showmedia). Nothing was shown.
 // Input:       int32_t mid:    Media ID.
 // Return:      inp_t:          G_TRUE.
 //------------------------------------------------------------------------------
 inp_t cli_closemedia(int32_t mid)
 {
-    printf("Close media with mid %d\n", (int) mid);
+    (void) mid;
+
     return G_TRUE;
 }
 
 //------------------------------------------------------------------------------
 // Name:        cli_setmedia
-// Description: Perform a (setmedia) action. Not shown, only told.
+// Description: Perform a (setmedia) action. Nothing was shown.
 // Input:       int32_t mid:        Media ID.
 //              int32_t act:        Action, STM_*.
 //              const char *par:    The string parameter (command), or NULL.
@@ -744,23 +766,18 @@ inp_t cli_closemedia(int32_t mid)
 inp_t cli_setmedia(int32_t mid, int32_t act, const char *par,
                    const int32_t *val)
 {
-    if(val)
-    {
-        printf("Set media with mid %d, act %d and par %d\n", (int) mid,
-               (int) act, (int) *val);
-    }
-    else
-    {
-        printf("Set media with mid %d, act %d and par %s\n", (int) mid,
-               (int) act, par ? par : "NONE");
-    }
+    (void) mid;
+    (void) act;
+    (void) par;
+    (void) val;
 
     return G_TRUE;
 }
 
 //------------------------------------------------------------------------------
 // Name:        cli_showmedia
-// Description: Show a media file. Not shown, only told.
+// Description: Show a media file. Media can't be shown in text: nothing
+//              is shown.
 // Input:       int32_t *mid:       Out: the media ID.
 //              const char *mda:    The file.
 //              int32_t act:        G_* flags.
@@ -768,11 +785,13 @@ inp_t cli_setmedia(int32_t mid, int32_t act, const char *par,
 //------------------------------------------------------------------------------
 inp_t cli_showmedia(int32_t *mid, const char *mda, int32_t act)
 {
+    (void) mda;
+    (void) act;
+
+    // Media IDs as MUI hands them out, for (setmedia) and (closemedia).
     static int32_t num;
 
     *mid = num++;
-    printf("Show media with mid %d, act %d and mda %s\n", (int) *mid,
-           (int) act, mda);
     return G_TRUE;
 }
 

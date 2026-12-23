@@ -1,2 +1,2 @@
-(set @user-level 2) (delete "nosuchfile.x" (prompt "p") (help "h") (confirm)) ; "H|N|","Initialising Confirm p Y(confirm)/N(cancel)/H(help) > h Y(confirm)/N(cancel)/H(help) > 0 Exiting",""
-(set @user-level 2) (delete "nosuchfile.x" (prompt "p") (help "h") (confirm)) ; "Y|","Initialising Confirm p Y(confirm)/N(cancel)/H(help) > 0 Exiting",""
+(set @user-level 2) (delete "nosuchfile.x" (prompt "p") (help "h") (confirm)) ; "H|N|","Confirm p Y(confirm)/N(cancel)/H(help) > h Y(confirm)/N(cancel)/H(help) > 0",""
+(set @user-level 2) (delete "nosuchfile.x" (prompt "p") (help "h") (confirm)) ; "Y|","Confirm p Y(confirm)/N(cancel)/H(help) > 0",""
