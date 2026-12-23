@@ -23,7 +23,9 @@
 #include <string.h>
 
 #if defined(AMIGA) && !defined(LG_TEST)
+# include <dos/dos.h>
 # include <proto/dos.h>
+# include <proto/exec.h>
 #else
 # include <unistd.h>
 #endif
@@ -48,16 +50,45 @@
 static char inp[1 << 10];
 
 //------------------------------------------------------------------------------
+// Name:        h_break
+// Description: Tell whether Ctrl-C has been pressed, and if so say so, as
+//              AmigaDOS commands do ('***Break').
+// Input:       -
+// Return:      bool:   'true' on Ctrl-C.
+//------------------------------------------------------------------------------
+static bool h_break(void)
+{
+#if defined(AMIGA) && !defined(LG_TEST)
+    // Get and clear the signal.
+    if(SetSignal(0L, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C)
+    {
+        fflush(stdout);
+        PrintFault(ERROR_BREAK, NULL);
+        return true;
+    }
+#endif
+
+    return false;
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_line
 // Description: Read a line from standard input. What doesn't fit in the
 //              buffer is dropped. Lines that aren't typed, from a file, are
 //              shown as if they were.
 // Input:       -
 // Return:      char *:         The line, without its newline, or NULL at the
-//                              end of the input.
+//                              end of the input or on Ctrl-C.
 //------------------------------------------------------------------------------
 static char *h_line(void)
 {
+    // Ctrl-C ends the input, as closing the window would. In a console,
+    // Ctrl-C shows when a line is entered.
+    if(h_break())
+    {
+        return NULL;
+    }
+
     // Prompts end without a newline.
     fflush(stdout);
 
@@ -96,6 +127,12 @@ static char *h_line(void)
 
     // Remove the newline.
     inp[len] = '\0';
+
+    // Ctrl-C while the line was typed.
+    if(h_break())
+    {
+        return NULL;
+    }
 
     // Show answers from a file as if they were typed, so that what comes next
     // starts on a line of its own.
@@ -999,11 +1036,13 @@ inp_t cli_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
 
 //------------------------------------------------------------------------------
 // Name:        cli_copyfiles_setcur
-// Description: Show the file being copied, one line each.
+// Description: Show the file being copied, one line each. Called for each
+//              file, and while copying, so Ctrl-C stops the copy there, as
+//              the 'Abort' button of MUI's copy page does.
 // Input:       const char *cur:    Filename, NULL while copying.
 //              bool nga:           Hide gauge, not used.
 //              bool bck:           Enable back mode, not used.
-// Return:      inp_t:              G_TRUE.
+// Return:      inp_t:              G_TRUE / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t cli_copyfiles_setcur(const char *cur, bool nga, bool bck)
 {
@@ -1016,7 +1055,8 @@ inp_t cli_copyfiles_setcur(const char *cur, bool nga, bool bck)
         printf("  %s\n", cur);
     }
 
-    return G_TRUE;
+    // Ctrl-C quits, as closing the window would.
+    return h_break() ? G_EXIT : G_TRUE;
 }
 
 //------------------------------------------------------------------------------
