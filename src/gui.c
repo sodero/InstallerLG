@@ -2272,6 +2272,13 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 for(int b = r; !rtg && r > 1 && np == 1 && b + r <= 1 << dep;
                     b += r)
                 {
+                    // Not pens 17 to 19, the mouse pointer's colors on a
+                    // native screen of 32 colors or more.
+                    if(dep >= 5 && b < 20 && b + r > 17)
+                    {
+                        continue;
+                    }
+
                     int i = 0;
 
                     while(i < r && (b + i == pn || (LONG) ObtainPen(cm, b + i,
