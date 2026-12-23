@@ -266,19 +266,24 @@ static int32_t h_answer(const char *hlp, const char **btn, int32_t flg,
 
         int32_t hit = -1, cnt = 0;
 
-        // Find the button: by its whole name on text pages, else by any
-        // start of it.
+        // Find the button: by its whole name, else, but not on text pages, by
+        // any start of it.
         for(int32_t ndx = 0; btn[ndx]; ndx++)
         {
-            if((flg & LG_ANS_TEXT) ? !strcasecmp(rsp, btn[ndx]) :
-               !strncasecmp(rsp, btn[ndx], len))
+            // A whole name wins, even if it starts another one.
+            if(!strcasecmp(rsp, btn[ndx]))
+            {
+                return ndx;
+            }
+
+            if(!(flg & LG_ANS_TEXT) && !strncasecmp(rsp, btn[ndx], len))
             {
                 hit = cnt++ ? hit : ndx;
             }
         }
 
-        // A button, the first one with the name on text pages.
-        if(cnt == 1 || (cnt && (flg & LG_ANS_TEXT)))
+        // A button, if no other one starts the same way.
+        if(cnt == 1)
         {
             return hit;
         }

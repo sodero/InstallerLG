@@ -10,3 +10,5 @@
 (askbool (prompt "p") (help "h")) ; "","p [Yes] / No / Abort / ? > 0",""
 (askbool (prompt "p") (help "h")) (+ 7) ; "n|","p [Yes] / No / Abort / ? > 7",""
 (askbool (prompt "p") (help "h")) (+ 7) ; "a|","p [Yes] / No / Abort / ? > 0",""
+(askbool (prompt "p") (help "h") (choices "Install AGA" "Install")) ; "install|","p [Install AGA] / Install / Abort / ? > 0",""
+(askbool (prompt "p") (help "h") (choices "Install AGA" "Install")) ; "install a|","p [Install AGA] / Install / Abort / ? > 1",""
