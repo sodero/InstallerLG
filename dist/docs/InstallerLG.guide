@@ -90,10 +90,30 @@ valid but there are warnings, 10 (ERROR) on syntax errors and 20
 (FAIL) if the script can't be read.
 
 With the NOGUI switch, e.g. 'Installer MyScript NOGUI', the installation
-runs in the Shell instead of in a window: each page is shown as text
-and answered by typing. Pictures, effects and other media are not
-shown. NOGUI is a Shell switch only; started from Workbench, there is
-no Shell to talk to.
+runs in the Shell instead of in a window, and MUI isn't needed. Each
+page is shown as text and ends with its buttons, e.g.
+
+    [Proceed] / Abort / ? >
+
+Return picks the button in brackets. Any button can be picked by its
+name, or by as much of its start as no other button has ('a' for
+Abort), and '?' shows the help text of pages that have one. Lists are
+numbered: on a choice page a number picks one and proceeds, on option
+pages and in the list of files to copy numbers, apart by spaces or
+commas, tick and untick. On a page that asks for a number, a number in
+the range shown is the answer. On the pages that ask for a string, a
+drawer or a file, what is typed is the answer, and buttons are picked
+by their whole name only; to answer with the name of a button, put it
+in quotes ("Abort"). Ctrl-C quits, as closing the window does: at a
+page once Return is pressed, and at once while files are copied.
+
+The answers can come from a file too, one line per page, e.g.
+'Installer MyScript NOGUI <Answers'. They are shown as if typed, and an
+empty line picks the button in brackets. If the file ends first, the
+installation stops there, as with Ctrl-C.
+
+Pictures, effects and other media are not shown. NOGUI is a Shell
+switch only; started from Workbench, there is no Shell to talk to.
 
 Unlike the original AmigaOS implementation, the (effect) statement is
 treated like any other statement by InstallerLG. This means that it's
