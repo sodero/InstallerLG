@@ -194,9 +194,11 @@ CLASS_DEF(IG)
     struct MsgPort *MediaPort;
     struct MUI_InputHandlerNode MediaInput;
 
-    // Backdrop screen / window.
+    // Backdrop screen / window, and what (effect) left on the window: a pen
+    // for each square of FX_BLOCK pixels, FX_NONE where it isn't known.
     struct Screen *Scr;
     struct Window *Win;
+    UWORD *FxOn;
 
     // Widgets.
     Object *ExpertLevel, *UserLevel, *Progress, *Pretend, *Bottom, *String,
@@ -2081,30 +2083,31 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
 // (effect): colors in a gradient on an RTG screen, all of them in its last
 // pass's blocks of FX_BLOCK pixels, the size of the squares of the grid of the
 // pens on the screen too; the last pass's blocks on a native (planar) screen,
-// with half the colors for each doubling of the block; and the size of the
-// radial effect's table.
+// with half the colors for each doubling of the block; the size of the radial
+// effect's table; and a square of the grid whose pen isn't known.
 #define FX_COLORS 32
 #define FX_BLOCK  8
 #define FX_NATIVE 16
 #define FX_LUT    512
+#define FX_NONE   0xffff
 
 //------------------------------------------------------------------------------
 // Name:        h_fx_mask
 // Description: Set the write mask for an (effect) fill: on a native (planar)
 //              screen only the bitplanes where the pens on the screen differ
 //              from the new one, as the grid of the pens on the screen has
-//              them; all of them where a square is still empty (0xff), and on
-//              an RTG screen, which has no planes.
+//              them; all of them where that isn't known, and on an RTG screen,
+//              which has no planes.
 // Input:       struct RastPort *rp:    The backdrop's RastPort.
 //              int rtg:                RTG screen?
-//              const UBYTE *on:        The grid, a pen index a square.
+//              const UWORD *on:        The grid, a pen a square.
 //              int gw:                 Squares in a row of the grid.
 //              int x0, y0, x1, y1:     The fill.
 //              const LONG *pv:         The pens.
 //              int k:                  The fill's pen index.
 // Return:      -
 //------------------------------------------------------------------------------
-static void h_fx_mask(struct RastPort *rp, int rtg, const UBYTE *on, int gw,
+static void h_fx_mask(struct RastPort *rp, int rtg, const UWORD *on, int gw,
                       int x0, int y0, int x1, int y1, const LONG *pv, int k)
 {
     ULONG wm = rtg ? 0xff : 0;
@@ -2113,8 +2116,8 @@ static void h_fx_mask(struct RastPort *rp, int rtg, const UBYTE *on, int gw,
     {
         for(int u = x0 / FX_BLOCK; u <= x1 / FX_BLOCK; u++)
         {
-            int o = on[v * gw + u];
-            wm |= o == 0xff ? 0xff : (ULONG) (pv[o] ^ pv[k]) & 0xff;
+            ULONG o = on[v * gw + u];
+            wm |= o == FX_NONE ? 0xff : (o ^ (ULONG) pv[k]) & 0xff;
         }
     }
 
@@ -2212,12 +2215,29 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 // it: 3/4 of the width, 1/5 of the height.
                 int cx = w * 3 / 4, cy = h / 5;
 
-                // Colors of the bands, the radial effect's table from
-                // distance to band, and what's on the screen: a pen for each
-                // square of FX_BLOCK pixels, 0xff before it's drawn.
+                // What's on the backdrop: the background pen when it opens,
+                // as a new screen is cleared, and then what the last effect
+                // left, as a pixel there is its pen whatever color the pen has
+                // now. Where a pixel is a color, not a pen, unknown at the
+                // start of each effect.
                 int gw = w / FX_BLOCK + 1, gh = h / FX_BLOCK + 1;
-                ULONG *cv = malloc(s * 3 * sizeof(ULONG) + FX_LUT + 4 +
-                                   gw * gh);
+
+                if(!my->FxOn)
+                {
+                    my->FxOn = calloc(gw * gh, sizeof(UWORD));
+                }
+
+                UWORD *on = my->FxOn;
+
+                for(int i = 0; on && !pal && i < gw * gh; i++)
+                {
+                    on[i] = FX_NONE;
+                }
+
+                // Colors of the bands and the radial effect's table from
+                // distance to band.
+                ULONG *cv = on ? malloc(s * 3 * sizeof(ULONG) + FX_LUT + 4) :
+                            NULL;
 
                 // Release pen and bail on OOM.
                 if(!cv)
@@ -2227,8 +2247,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     return G_ERR;
                 }
 
-                UBYTE *lut = (UBYTE *) (cv + s * 3), *on = lut + FX_LUT + 4;
-                memset(on, 0xff, gw * gh);
+                UBYTE *lut = (UBYTE *) (cv + s * 3);
 
                 // Compute gradient, first to last color, in integers: on m68k
                 // floats are computed by mathieeesingbas.library, and the
@@ -2243,14 +2262,15 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 }
 
                 // On a native screen, the pens as a run at a multiple of its
-                // length if there's one free, the bands in Gray code order:
-                // neighbouring bands then differ in one bitplane, and a fill
-                // writes only the planes that change (see the write mask
-                // below). The first pen goes back unless it's in the run.
+                // length, the lowest that's free, the bands in Gray code
+                // order: neighbouring bands then differ in one bitplane, and
+                // a fill writes only the planes that change (see the write
+                // mask below), few from the background pen too. The first
+                // pen goes back unless it's in the run.
                 int r = cap < s ? cap : s;
 
-                for(int b = (1 << dep) - r; !rtg && r > 1 && np == 1 && b > 0;
-                    b -= r)
+                for(int b = r; !rtg && r > 1 && np == 1 && b + r <= 1 << dep;
+                    b += r)
                 {
                     int i = 0;
 
@@ -2260,7 +2280,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                         i++;
                     }
 
-                    // Not all free: give back what we got and try lower.
+                    // Not all free: give back what we got, try the next.
                     if(i < r)
                     {
                         while(i-- > 0)
@@ -2380,14 +2400,16 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                 st += 2 * bk * bk;
 
                                 // The pen of the block's band, or a gap if
-                                // that's on the screen already.
+                                // that's on the screen already. Not in the
+                                // first pass: an earlier effect may have left
+                                // a block's squares in different pens.
                                 if(x < w)
                                 {
                                     k = lut[i < last ? i : last] * sb / s * s /
                                         sb * np / s;
 
-                                    if(on[y / FX_BLOCK * gw + x / FX_BLOCK] ==
-                                       k)
+                                    if(bk < top && on[y / FX_BLOCK * gw +
+                                       x / FX_BLOCK] == pv[k])
                                     {
                                         k = -2;
                                     }
@@ -2415,9 +2437,11 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                     for(int v = y / FX_BLOCK;
                                         v <= y1 / FX_BLOCK; v++)
                                     {
-                                        memset(on + v * gw + x0 / FX_BLOCK,
-                                               cur, x1 / FX_BLOCK -
-                                               x0 / FX_BLOCK + 1);
+                                        for(int u = x0 / FX_BLOCK;
+                                            u <= x1 / FX_BLOCK; u++)
+                                        {
+                                            on[v * gw + u] = (UWORD) pv[cur];
+                                        }
                                     }
                                 }
 
@@ -2440,7 +2464,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                             for(;; y += FX_BLOCK)
                             {
                                 // Rows to draw: start a run or go on with it.
-                                if(y < e && on[y / FX_BLOCK * gw] != k)
+                                if(y < e && (bk == top ||
+                                   on[y / FX_BLOCK * gw] != pv[k]))
                                 {
                                     y0 = y0 < 0 ? y : y0;
                                     continue;
@@ -2452,14 +2477,17 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                     int y1 = (y < e ? y : e) - 1;
 
                                     h_fx_mask(my->Win->RPort, rtg, on, gw, 0,
-                                              y0, 0, y1, pv, k);
+                                              y0, w - 1, y1, pv, k);
                                     SetAPen(my->Win->RPort, pv[k]);
                                     RectFill(my->Win->RPort, 0, y0, w - 1, y1);
 
                                     for(int v = y0 / FX_BLOCK;
                                         v <= y1 / FX_BLOCK; v++)
                                     {
-                                        on[v * gw] = k;
+                                        for(int u = 0; u < gw; u++)
+                                        {
+                                            on[v * gw + u] = (UWORD) pv[k];
+                                        }
                                     }
 
                                     y0 = -1;
@@ -4817,7 +4845,9 @@ MUIDSP IGDispose (Class *cls, Object *obj, Msg msg)
 {
     struct IGData *my = INST_DATA(cls, obj);
 
-    // Close backdrop window.
+    // Close backdrop window, and forget what (effect) left on it.
+    free(my->FxOn);
+
     if(my->Win)
     {
         CloseWindow(my->Win);
