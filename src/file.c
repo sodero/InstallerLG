@@ -3555,7 +3555,7 @@ entry_p n_delete(entry_p contxt)
 
         // Return on abort or if the user doesn't confirm when (confirm) is set.
         if(opt(contxt, OPT_CONFIRM) && !h_confirm(contxt,
-           str(opt(contxt, OPT_HELP)), str(opt(contxt, OPT_PROMPT))))
+           str(opt(contxt, OPT_HELP)), "%s", str(opt(contxt, OPT_PROMPT))))
         {
             R_NUM(LG_FALSE);
         }
@@ -4078,7 +4078,7 @@ entry_p n_makedir(entry_p contxt)
 
     // Return on abort or if the user doesn't confirm when (confirm) is set.
     if(opt(contxt, OPT_CONFIRM) && !h_confirm(contxt,
-       str(opt(contxt, OPT_HELP)), str(opt(contxt, OPT_PROMPT))))
+       str(opt(contxt, OPT_HELP)), "%s", str(opt(contxt, OPT_PROMPT))))
     {
         R_NUM(LG_FALSE);
     }
@@ -4498,7 +4498,7 @@ entry_p n_startup(entry_p contxt)
     // when the user level is expert.
     if((opt(contxt, OPT_CONFIRM) ||
         get_level(contxt) == LG_EXPERT) &&
-        !h_confirm(contxt, str(help), str(prompt)))
+        !h_confirm(contxt, str(help), "%s", str(prompt)))
     {
         R_NUM(LG_FALSE);
     }
@@ -4976,7 +4976,7 @@ entry_p n_textfile(entry_p contxt)
 
     // Return on abort or if not confirmed when (confirm) is set.
     if(opt(contxt, OPT_CONFIRM) && !h_confirm(contxt,
-       str(opt(contxt, OPT_HELP)), str(opt(contxt, OPT_PROMPT))))
+       str(opt(contxt, OPT_HELP)), "%s", str(opt(contxt, OPT_PROMPT))))
     {
         R_NUM(LG_FALSE);
     }
@@ -5532,7 +5532,7 @@ entry_p n_tooltype(entry_p contxt)
 
     // Get confirmation if necessary.
     if(opt(contxt, OPT_CONFIRM) && !h_confirm(contxt,
-       str(opt(contxt, OPT_HELP)), str(opt(contxt, OPT_PROMPT))))
+       str(opt(contxt, OPT_HELP)), "%s", str(opt(contxt, OPT_PROMPT))))
     {
         R_NUM(LG_FALSE);
     }
@@ -5632,7 +5632,7 @@ entry_p n_rename(entry_p contxt)
 
     // Return on abort or if the user doesn't confirm when (confirm) is set.
     if(opt(contxt, OPT_CONFIRM) && !h_confirm(contxt,
-       str(opt(contxt, OPT_HELP)), str(opt(contxt, OPT_PROMPT))))
+       str(opt(contxt, OPT_HELP)), "%s", str(opt(contxt, OPT_PROMPT))))
     {
         R_NUM(LG_FALSE);
     }
