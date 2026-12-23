@@ -14,4 +14,5 @@
 (set @pretend 1) (sendrexx "ECHO" "X" (safe)) ; "","X",""
 (user 2) (sendrexx "ECHO" "X" (confirm) (prompt "p") (help "h")) ; "","ph0 X",""
 (user 0) (sendrexx "ECHO" "X" (confirm) (prompt "p") (help "h")) ; "","X",""
+(user 2) (sendrexx "ECHO" "X" (confirm) (prompt "p %s %d %s") (help "h")) ; "","p %s %d %sh0 X",""
 (cat @rexx-rc) ; "","0",""
