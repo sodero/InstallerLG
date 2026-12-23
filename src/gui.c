@@ -51,6 +51,27 @@
    struct Library *MUIMasterBase;
    struct MUIMasterIFace *IMUIMaster;
 # endif
+// (effect) pixel by pixel on an RTG screen of more than 256 colors, with
+// cybergraphics.library, or on AmigaOS 3 Picasso96API.library. Opened for the
+// effect only, here on AmigaOS 3 and 4, and not by the start-up code: without
+// them the effect is drawn with pens.
+# if (defined(__amigaos3__) || defined(__amigaos4__) || \
+      defined(__MORPHOS__) || (defined(__AROS__) && !defined(__AXRT__))) && \
+     !defined(__VBCC__)
+#  define LG_FX_RGB
+#  include <cybergraphx/cybergraphics.h>
+#  include <proto/cybergraphics.h>
+#  if defined(__amigaos3__) || defined(__amigaos4__)
+   struct Library *CyberGfxBase;
+#  endif
+#  ifdef __amigaos4__
+   struct CyberGfxIFace *ICyberGfx;
+#  endif
+#  ifdef __amigaos3__
+#   include <proto/Picasso96.h>
+   struct Library *P96Base;
+#  endif
+# endif
 #endif
 #include <stdio.h>
 #include <stdlib.h>
@@ -2091,6 +2112,9 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
 #define FX_LUT    512
 #define FX_NONE   0xffff
 
+// (effect) pixel by pixel: rows computed and written at a time.
+#define FX_ROWS   16
+
 //------------------------------------------------------------------------------
 // Name:        h_fx_mask
 // Description: Set the write mask for an (effect) fill: on a native (planar)
@@ -2123,6 +2147,290 @@ static void h_fx_mask(struct RastPort *rp, int rtg, const UWORD *on, int gw,
 
     SetWriteMask(rp, wm);
 }
+
+#ifdef LG_FX_RGB
+//------------------------------------------------------------------------------
+// Name:        h_fx_mix
+// Description: A color between two, for (effect).
+// Input:       ULONG a, b:     The colors, 0xRRGGBB.
+//              int n, d:       How far from a to b: n / d.
+// Return:      ULONG:          The color, 0xRRGGBB.
+//------------------------------------------------------------------------------
+static ULONG h_fx_mix(ULONG a, ULONG b, int n, int d)
+{
+    ULONG c = 0;
+
+    for(int sft = 16; sft >= 0; sft -= 8)
+    {
+        int x = (int) ((a >> sft) & 0xff), y = (int) ((b >> sft) & 0xff);
+        c |= (ULONG) (x + (y - x) * n / d) << sft;
+    }
+
+    return c;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_fx_argb
+// Description: A color as a pixel of an ARGB array: its bytes A, R, G and B in
+//              that order in memory, whatever the CPU's byte order.
+// Input:       ULONG c:        The color, 0xRRGGBB.
+// Return:      ULONG:          The pixel.
+//------------------------------------------------------------------------------
+static ULONG h_fx_argb(ULONG c)
+{
+    UBYTE b[4] = { 0, (UBYTE) (c >> 16), (UBYTE) (c >> 8), (UBYTE) c };
+    ULONG px;
+
+    memcpy(&px, b, sizeof(px));
+    return px;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_fx_fill
+// Description: Fill a rectangle with a color, not a pen, for (effect).
+// Input:       struct RastPort *rp:    The backdrop's RastPort.
+//              bool cgx:               cybergraphics.library, or Picasso96.
+//              int x0, y0, x1, y1:     The rectangle.
+//              ULONG c:                The color, 0xRRGGBB.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_fx_fill(struct RastPort *rp, bool cgx, int x0, int y0, int x1,
+                      int y1, ULONG c)
+{
+    if(cgx)
+    {
+        FillPixelArray(rp, (UWORD) x0, (UWORD) y0, (UWORD) (x1 - x0 + 1),
+                       (UWORD) (y1 - y0 + 1), c);
+    }
+# ifdef __amigaos3__
+    else
+    {
+        p96RectFill(rp, (UWORD) x0, (UWORD) y0, (UWORD) x1, (UWORD) y1, c);
+    }
+# endif
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_fx_rows
+// Description: Write rows of ARGB pixels, for (effect).
+// Input:       struct RastPort *rp:    The backdrop's RastPort.
+//              bool cgx:               cybergraphics.library, or Picasso96.
+//              ULONG *px:              The pixels, w a row.
+//              int w:                  Pixels in a row.
+//              int y, n:               The first row and how many.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_fx_rows(struct RastPort *rp, bool cgx, ULONG *px, int w, int y,
+                      int n)
+{
+    if(cgx)
+    {
+        WritePixelArray(px, 0, 0, (UWORD) (w * 4), rp, 0, (UWORD) y,
+                        (UWORD) w, (UWORD) n, RECTFMT_ARGB);
+    }
+# ifdef __amigaos3__
+    else
+    {
+        struct RenderInfo ri = { px, (UWORD) (w * 4), 0, RGBFB_A8R8G8B8 };
+        p96WritePixelArray(&ri, 0, 0, rp, 0, (UWORD) y, (UWORD) w,
+                           (UWORD) n);
+    }
+# endif
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_fx_rgb
+// Description: Draw (effect) pixel by pixel on an RTG screen of more than 256
+//              colors, as 44.10 does on a screen of 24 bits or more: no pens, a
+//              color for each of up to FX_LUT steps of the squared distance
+//              (radial) or for each row (horizontal). A coarse pass first, four
+//              colors in big blocks, to fill the screen at once; then rows of
+//              computed pixels, FX_ROWS at a time, or for the horizontal
+//              effect, a fill a color. With cybergraphics.library, or on
+//              AmigaOS 3 Picasso96API.library, opened for the effect only.
+// Input:       struct Window *win:     The backdrop window.
+//              const struct MUIP_IG_Effect *msg:   The effect and its colors.
+// Return:      bool:   'true' if drawn, 'false' if the screen or the system
+//                      isn't for it: then it's drawn with pens.
+//------------------------------------------------------------------------------
+static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
+{
+    struct RastPort *rp = win->RPort;
+    struct BitMap *bm = rp->BitMap;
+    int w = win->Width, h = win->Height;
+
+    // A chunky bitmap of more than 256 colors only, and room to draw.
+    if(w <= 0 || h <= 0 || GetBitMapAttr(bm, BMA_DEPTH) <= 8 ||
+       (GetBitMapAttr(bm, BMA_FLAGS) & BMF_STANDARD))
+    {
+        return false;
+    }
+
+    // cybergraphics.library, else on AmigaOS 3 Picasso96API.library.
+# if defined(__amigaos3__) || defined(__amigaos4__)
+    CyberGfxBase = OpenLibrary("cybergraphics.library", 41);
+# endif
+# ifdef __amigaos4__
+    ICyberGfx = CyberGfxBase ? (struct CyberGfxIFace *)
+                GetInterface(CyberGfxBase, "main", 1, NULL) : NULL;
+    bool cgx = ICyberGfx != NULL, any = cgx;
+# else
+    bool cgx = CyberGfxBase != NULL, any = cgx;
+# endif
+# ifdef __amigaos3__
+    P96Base = cgx ? NULL : OpenLibrary("Picasso96API.library", 2);
+    any = any || P96Base;
+# endif
+
+    // The colors of the steps, then rows of pixels.
+    ULONG *tab = any ? malloc(sizeof(ULONG) * (FX_LUT + 1 + (size_t) w *
+                                              FX_ROWS)) : NULL;
+
+    if(tab)
+    {
+        ULONG c1 = msg->ColorStart & 0xffffff, c2 = msg->ColorEnd & 0xffffff,
+              *px = tab + FX_LUT + 1;
+        int top = FX_BLOCK;
+
+        // Blocks of the coarse pass: the largest power of two up to half the
+        // window's longer side, as with pens.
+        while(top * 4 <= (w > h ? w : h))
+        {
+            top <<= 1;
+        }
+
+        if(msg->Effect & G_RADIAL)
+        {
+            // Center, table and scale as in 44.10 (see IGEffect): the first
+            // color in the middle, the last at the power of two above the
+            // squared distance of the lower left corner. No square roots.
+            int cx = w * 3 / 4, cy = h / 5, sh = 0, last, bits = 0;
+            LONG rr = (LONG) cx * cx + (LONG) (h - cy) * (h - cy);
+
+            while(rr >> bits)
+            {
+                bits++;
+            }
+
+            sh = bits > 9 ? bits - 9 : 0;
+            last = (1 << bits) >> sh;
+
+            for(int i = 0; i <= last; i++)
+            {
+                tab[i] = h_fx_argb(h_fx_mix(c1, c2, i, last));
+            }
+
+            // Coarse: four colors, each that of its first step. A run of
+            // blocks of one color is one fill.
+            for(int y = 0; y < h; y += top)
+            {
+                int y1 = y + top < h ? y + top - 1 : h - 1, x0 = 0, cur = -1;
+
+                for(int x = 0; x < w + top; x += top)
+                {
+                    LONG dx = x + top / 2 - cx, dy = y + top / 2 - cy,
+                         i = (dx * dx + dy * dy) >> sh;
+                    int q = x < w ? (int) ((i < last ? i : last) * 4 /
+                                           (last + 1)) : -1;
+
+                    if(q != cur)
+                    {
+                        if(cur >= 0)
+                        {
+                            h_fx_fill(rp, cgx, x0, y, x - 1 < w - 1 ? x - 1 :
+                                      w - 1, y1, h_fx_mix(c1, c2, cur * last /
+                                      4, last));
+                        }
+
+                        cur = q;
+                        x0 = x;
+                    }
+                }
+            }
+
+            // Fine: every pixel its step's color. The squared distance of the
+            // next pixel in a row is this one's plus a step that grows by 2.
+            for(int y0 = 0; y0 < h; y0 += FX_ROWS)
+            {
+                int n = h - y0 < FX_ROWS ? h - y0 : FX_ROWS;
+                ULONG *p = px;
+
+                for(int y = y0; y < y0 + n; y++)
+                {
+                    LONG dy = y - cy, d = (LONG) cx * cx + dy * dy,
+                         st = 1 - 2 * (LONG) cx;
+
+                    for(int x = 0; x < w; x++)
+                    {
+                        LONG i = d >> sh;
+
+                        *p++ = tab[i < last ? i : last];
+                        d += st;
+                        st += 2;
+                    }
+                }
+
+                h_fx_rows(rp, cgx, px, w, y0, n);
+            }
+        }
+        else
+        {
+            // Rows from the first color to the last, top down. Coarse: four
+            // bands, each the color of its first row. Fine: a fill for each
+            // run of rows of one color.
+            int dh = h > 1 ? h - 1 : 1;
+
+            for(int j = 0; j < 4; j++)
+            {
+                int y0 = j * h / 4, y1 = (j + 1) * h / 4 - 1;
+
+                if(y1 >= y0)
+                {
+                    h_fx_fill(rp, cgx, 0, y0, w - 1, y1,
+                              h_fx_mix(c1, c2, y0, dh));
+                }
+            }
+
+            for(int y0 = 0, y = 1; y <= h; y++)
+            {
+                ULONG c = h_fx_mix(c1, c2, y0, dh);
+
+                if(y == h || h_fx_mix(c1, c2, y, dh) != c)
+                {
+                    h_fx_fill(rp, cgx, 0, y0, w - 1, y - 1, c);
+                    y0 = y;
+                }
+            }
+        }
+
+        free(tab);
+    }
+
+# ifdef __amigaos4__
+    if(ICyberGfx)
+    {
+        DropInterface((struct Interface *) ICyberGfx);
+        ICyberGfx = NULL;
+    }
+# endif
+# if defined(__amigaos3__) || defined(__amigaos4__)
+    if(CyberGfxBase)
+    {
+        CloseLibrary(CyberGfxBase);
+        CyberGfxBase = NULL;
+    }
+# endif
+# ifdef __amigaos3__
+    if(P96Base)
+    {
+        CloseLibrary(P96Base);
+        P96Base = NULL;
+    }
+# endif
+
+    return tab != NULL;
+}
+#endif /* LG_FX_RGB */
 
 //------------------------------------------------------------------------------
 // IGEffect -  Show gradient backdrop.
@@ -2171,6 +2479,14 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
             PlaceW = iwn->Width;
             PlaceH = iwn->Height;
         }
+
+#ifdef LG_FX_RGB
+        // Pixel by pixel where the screen and the system are for it.
+        if(h_fx_rgb(my->Win, msg))
+        {
+            return G_TRUE;
+        }
+#endif /* LG_FX_RGB */
 
         // Allocate pen for the gradient.
         LONG pn = ObtainPen(my->Scr->ViewPort.ColorMap, -1, 0, 0, 0,
