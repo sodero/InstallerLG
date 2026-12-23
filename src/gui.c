@@ -2089,6 +2089,39 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
 #define FX_LUT    512
 
 //------------------------------------------------------------------------------
+// Name:        h_fx_mask
+// Description: Set the write mask for an (effect) fill: on a native (planar)
+//              screen only the bitplanes where the pens on the screen differ
+//              from the new one, as the grid of the pens on the screen has
+//              them; all of them where a square is still empty (0xff), and on
+//              an RTG screen, which has no planes.
+// Input:       struct RastPort *rp:    The backdrop's RastPort.
+//              int rtg:                RTG screen?
+//              const UBYTE *on:        The grid, a pen index a square.
+//              int gw:                 Squares in a row of the grid.
+//              int x0, y0, x1, y1:     The fill.
+//              const LONG *pv:         The pens.
+//              int k:                  The fill's pen index.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_fx_mask(struct RastPort *rp, int rtg, const UBYTE *on, int gw,
+                      int x0, int y0, int x1, int y1, const LONG *pv, int k)
+{
+    ULONG wm = rtg ? 0xff : 0;
+
+    for(int v = y0 / FX_BLOCK; wm != 0xff && v <= y1 / FX_BLOCK; v++)
+    {
+        for(int u = x0 / FX_BLOCK; u <= x1 / FX_BLOCK; u++)
+        {
+            int o = on[v * gw + u];
+            wm |= o == 0xff ? 0xff : (ULONG) (pv[o] ^ pv[k]) & 0xff;
+        }
+    }
+
+    SetWriteMask(rp, wm);
+}
+
+//------------------------------------------------------------------------------
 // IGEffect -  Show gradient backdrop.
 // Input:      Effect - Type and position
 //             ColorStart - First color in gradient.
@@ -2209,10 +2242,54 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                     << 24;
                 }
 
-                // Set backdrop pen.
-                SetRPAttrs(my->Win->RPort, RPTAG_APen, pn, RPTAG_BPen, pn,
-                           TAG_END);
+                // On a native screen, the pens as a run at a multiple of its
+                // length if there's one free, the bands in Gray code order:
+                // neighbouring bands then differ in one bitplane, and a fill
+                // writes only the planes that change (see the write mask
+                // below). The first pen goes back unless it's in the run.
+                int r = cap < s ? cap : s;
 
+                for(int b = (1 << dep) - r; !rtg && r > 1 && np == 1 && b > 0;
+                    b -= r)
+                {
+                    int i = 0;
+
+                    while(i < r && (b + i == pn || (LONG) ObtainPen(cm, b + i,
+                          0, 0, 0, PEN_EXCLUSIVE | PEN_NO_SETCOLOR) != -1))
+                    {
+                        i++;
+                    }
+
+                    // Not all free: give back what we got and try lower.
+                    if(i < r)
+                    {
+                        while(i-- > 0)
+                        {
+                            if(b + i != pn)
+                            {
+                                ReleasePen(cm, b + i);
+                            }
+                        }
+
+                        continue;
+                    }
+
+                    if(pn < b || pn >= b + r)
+                    {
+                        ReleasePen(cm, pn);
+                    }
+
+                    for(np = 0; np < r; np++)
+                    {
+                        pv[np] = b + (np ^ (np >> 1));
+                    }
+                }
+
+                // Set backdrop pen.
+                SetRPAttrs(my->Win->RPort, RPTAG_APen, pv[0], RPTAG_BPen,
+                           pv[0], TAG_END);
+
+                // Otherwise pens wherever they are free.
                 while(np < cap && np < s && (pv[np] =
                       ObtainPen(cm, -1, 0, 0, 0, PEN_EXCLUSIVE |
                       PEN_NO_SETCOLOR)) != -1)
@@ -2327,6 +2404,11 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                 {
                                     int x1 = x < w ? x - 1 : w - 1;
 
+                                    // On a native screen, only the planes
+                                    // where the pens on the screen differ
+                                    // from the run's: all before any.
+                                    h_fx_mask(my->Win->RPort, rtg, on, gw,
+                                              x0, y, x1, y1, pv, cur);
                                     SetAPen(my->Win->RPort, pv[cur]);
                                     RectFill(my->Win->RPort, x0, y, x1, y1);
 
@@ -2369,6 +2451,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                 {
                                     int y1 = (y < e ? y : e) - 1;
 
+                                    h_fx_mask(my->Win->RPort, rtg, on, gw, 0,
+                                              y0, 0, y1, pv, k);
                                     SetAPen(my->Win->RPort, pv[k]);
                                     RectFill(my->Win->RPort, 0, y0, w - 1, y1);
 
@@ -2393,6 +2477,9 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                         }
                     }
                 }
+
+                // All planes again for whatever draws next.
+                SetWriteMask(my->Win->RPort, 0xff);
 
                 // Free color vector.
                 free(cv);
