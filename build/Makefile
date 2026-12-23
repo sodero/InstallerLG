@@ -9,13 +9,6 @@ DATE := $(shell date +%d.%m.%Y || gdate +%d.%m.%Y)
 APP := InstallerLG
 EXE := Installer
 
-UI := GUI
-ifeq ($(UI),CLI)
-OBJ := $(filter-out gui.o,$(OBJ))
-else
-OBJ := $(filter-out cli.o,$(OBJ))
-endif
-
 #---------------------------------------------------------------------------------#
 # OS
 #---------------------------------------------------------------------------------#

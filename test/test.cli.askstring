@@ -1,0 +1,3 @@
+(askstring (prompt "p") (help "h") (default "d")) ; "|","Initialising p Enter a string (default is 'd', H for help) Enter string > d Exiting",""
+(askstring (prompt "p") (help "h") (default "d")) ; "H|two words|","Initialising p Enter a string (default is 'd', H for help) Enter string > h Enter string > two words Exiting",""
+(askstring (prompt "p") (help "h") (default "d")) ; "","Initialising p Enter a string (default is 'd', H for help) Enter string > Exiting",""

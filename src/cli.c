@@ -1,16 +1,17 @@
 //------------------------------------------------------------------------------
 // cli.c:
 //
-// Text based user interface. The gui_* functions of gui.c, written to use
-// standard input and standard output instead of MUI. Anything that has to do
-// with the display is left out, and so is the back option. The user level is
-// always expert, without pretend mode.
+// Text based user interface, used instead of MUI with the NOGUI switch. The
+// gui_* functions of gui.c hand over to the cli_* functions here, written to
+// use standard input and standard output. Anything that has to do with the
+// display is left out, and so is the back option. The user level is always
+// expert, without pretend mode.
 //------------------------------------------------------------------------------
 // Copyright (C) 2018-2026 The InstallerLG contributors
 // Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1
 //------------------------------------------------------------------------------
 
-#include "gui.h"
+#include "cli.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -22,7 +23,7 @@
 #define LG_MAXOPTS 32
 
 // The last line read from standard input, without its newline. Strings given
-// back by gui_string(), gui_askdir() and gui_askfile() point here, like those
+// back by cli_string(), cli_askdir() and cli_askfile() point here, like those
 // MUI gives back, and are copied by the caller.
 static char inp[1 << 10];
 
@@ -256,12 +257,12 @@ static inp_t h_ask_text(const char *msg, const char *hlp, const char *def,
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_init
+// Name:        cli_init
 // Description: Initialize the user interface.
 // Input:       bool scr:   Use custom screen, not used.
 // Return:      inp_t:      G_TRUE.
 //------------------------------------------------------------------------------
-inp_t gui_init(bool scr)
+inp_t cli_init(bool scr)
 {
     (void) scr;
 
@@ -270,24 +271,24 @@ inp_t gui_init(bool scr)
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_exit
+// Name:        cli_exit
 // Description: Close the user interface.
 // Input:       -
 // Return:      -
 //------------------------------------------------------------------------------
-void gui_exit(void)
+void cli_exit(void)
 {
     printf("Exiting\n");
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_message
+// Name:        cli_message
 // Description: Show message.
 // Input:       const char *msg:    Message shown to the user.
 //              bool bck:           Enable back mode, not used.
 // Return:      inp_t:              G_TRUE.
 //------------------------------------------------------------------------------
-inp_t gui_message(const char *msg, bool bck)
+inp_t cli_message(const char *msg, bool bck)
 {
     (void) bck;
 
@@ -296,42 +297,42 @@ inp_t gui_message(const char *msg, bool bck)
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_finish
+// Name:        cli_finish
 // Description: Show final message.
 // Input:       const char *msg:    Message shown to the user.
 // Return:      inp_t:              G_TRUE.
 //------------------------------------------------------------------------------
-inp_t gui_finish(const char *msg)
+inp_t cli_finish(const char *msg)
 {
     printf("Finish: %s\n", msg);
     return G_TRUE;
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_working
+// Name:        cli_working
 // Description: Show busy message.
 // Input:       const char *msg:    Message shown to the user.
 // Return:      inp_t:              G_TRUE.
 //------------------------------------------------------------------------------
-inp_t gui_working(const char *msg)
+inp_t cli_working(const char *msg)
 {
     printf("Working: %s\n", msg);
     return G_TRUE;
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_abort
+// Name:        cli_abort
 // Description: Show message and abort.
 // Input:       const char *msg:    Message shown to the user.
 // Return:      -
 //------------------------------------------------------------------------------
-void gui_abort(const char *msg)
+void cli_abort(const char *msg)
 {
     printf("Aborting %s\n", msg);
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_choice
+// Name:        cli_choice
 // Description: Get user selection of a single string out of a list of strings.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
@@ -341,7 +342,7 @@ void gui_abort(const char *msg)
 //              int32_t *ret:       Out: the choice (0-index).
 // Return:      inp_t:              G_TRUE / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t gui_choice(const char *msg, const char *hlp, const char **nms,
+inp_t cli_choice(const char *msg, const char *hlp, const char **nms,
                  int32_t def, bool bck, int32_t *ret)
 {
     (void) bck;
@@ -350,7 +351,7 @@ inp_t gui_choice(const char *msg, const char *hlp, const char **nms,
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_options
+// Name:        cli_options
 // Description: Get user selection of any number / combination of strings
 //              from a list.
 // Input:       const char *msg:    Message shown to the user.
@@ -361,7 +362,7 @@ inp_t gui_choice(const char *msg, const char *hlp, const char **nms,
 //              int32_t *ret:       Out: a bitmap representing the selection.
 // Return:      inp_t:              G_TRUE / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t gui_options(const char *msg, const char *hlp, const char **nms,
+inp_t cli_options(const char *msg, const char *hlp, const char **nms,
                   int32_t def, bool bck, int32_t *ret)
 {
     (void) bck;
@@ -411,7 +412,7 @@ inp_t gui_options(const char *msg, const char *hlp, const char **nms,
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_bool
+// Name:        cli_bool
 // Description: Get boolean value from user, e.g 'Yes' / 'No'.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
@@ -420,7 +421,7 @@ inp_t gui_options(const char *msg, const char *hlp, const char **nms,
 //              bool bck:           Enable back mode, not used.
 // Return:      inp_t:              G_TRUE / G_FALSE / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t gui_bool(const char *msg, const char *hlp, const char *yes,
+inp_t cli_bool(const char *msg, const char *hlp, const char *yes,
                const char *nay, bool bck)
 {
     (void) bck;
@@ -461,7 +462,7 @@ inp_t gui_bool(const char *msg, const char *hlp, const char *yes,
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_string
+// Name:        cli_string
 // Description: Get string value from user.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
@@ -470,7 +471,7 @@ inp_t gui_bool(const char *msg, const char *hlp, const char *yes,
 //              const char **ret:   Out: string value from user.
 // Return:      inp_t:              G_TRUE / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t gui_string(const char *msg, const char *hlp, const char *def,
+inp_t cli_string(const char *msg, const char *hlp, const char *def,
                  bool bck, const char **ret)
 {
     (void) bck;
@@ -479,7 +480,7 @@ inp_t gui_string(const char *msg, const char *hlp, const char *def,
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_number
+// Name:        cli_number
 // Description: Get numerical value from user.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
@@ -490,7 +491,7 @@ inp_t gui_string(const char *msg, const char *hlp, const char *def,
 //              int32_t *ret:       Out: return value.
 // Return:      inp_t:              G_TRUE / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t gui_number(const char *msg, const char *hlp, int32_t min, int32_t max,
+inp_t cli_number(const char *msg, const char *hlp, int32_t min, int32_t max,
                  int32_t def, bool bck, int32_t *ret)
 {
     (void) bck;
@@ -499,7 +500,7 @@ inp_t gui_number(const char *msg, const char *hlp, int32_t min, int32_t max,
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_welcome
+// Name:        cli_welcome
 // Description: Show welcome message. The user level is set to expert, and
 //              pretend mode is turned off.
 // Input:       const char *msg:    Welcome message.
@@ -511,7 +512,7 @@ inp_t gui_number(const char *msg, const char *hlp, int32_t min, int32_t max,
 //              bool nlg:           Disable logging, not used.
 // Return:      inp_t:              G_TRUE.
 //------------------------------------------------------------------------------
-inp_t gui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
+inp_t cli_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
                   int32_t min, bool npr, bool nlg)
 {
     (void) lgf;
@@ -526,7 +527,7 @@ inp_t gui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_askdir
+// Name:        cli_askdir
 // Description: Get directory name from user.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
@@ -539,7 +540,7 @@ inp_t gui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
 //              const char **ret:   Out: directory name.
 // Return:      inp_t:              G_TRUE / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t gui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
+inp_t cli_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
                  const char *def, bool bck, const char **ret)
 {
     (void) pth;
@@ -551,7 +552,7 @@ inp_t gui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_askfile
+// Name:        cli_askfile
 // Description: Get filename from user.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
@@ -562,7 +563,7 @@ inp_t gui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
 //              const char **ret:   Out: file name.
 // Return:      inp_t:              G_TRUE / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t gui_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
+inp_t cli_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
                   const char *def, bool bck, const char **ret)
 {
     (void) pth;
@@ -573,7 +574,7 @@ inp_t gui_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_copyfiles_start
+// Name:        cli_copyfiles_start
 // Description: Start a file copy. There is no confirmation: every file in the
 //              list is copied.
 // Input:       const char *msg:    Message to be shown.
@@ -583,7 +584,7 @@ inp_t gui_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
 //              bool bck:           Enable back mode, not used.
 // Return:      inp_t:              G_TRUE.
 //------------------------------------------------------------------------------
-inp_t gui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
+inp_t cli_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
                           bool cnf, bool bck)
 {
     (void) hlp;
@@ -600,14 +601,14 @@ inp_t gui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_copyfiles_setcur
+// Name:        cli_copyfiles_setcur
 // Description: Show the file being copied.
 // Input:       const char *cur:    Filename, NULL while copying.
 //              bool nga:           Hide gauge, not used.
 //              bool bck:           Enable back mode, not used.
 // Return:      inp_t:              G_TRUE.
 //------------------------------------------------------------------------------
-inp_t gui_copyfiles_setcur(const char *cur, bool nga, bool bck)
+inp_t cli_copyfiles_setcur(const char *cur, bool nga, bool bck)
 {
     (void) nga;
     (void) bck;
@@ -621,36 +622,36 @@ inp_t gui_copyfiles_setcur(const char *cur, bool nga, bool bck)
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_copyfiles_end
-// Description: End file copy. Must be invoked after gui_copyfiles_start().
+// Name:        cli_copyfiles_end
+// Description: End file copy. Must be invoked after cli_copyfiles_start().
 // Input:       -
 // Return:      -
 //------------------------------------------------------------------------------
-void gui_copyfiles_end(void)
+void cli_copyfiles_end(void)
 {
     printf("Finished copying files.\n");
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_complete
+// Name:        cli_complete
 // Description: Show progress.
 // Input:       int32_t com:    Progress in percent.
 // Return:      -
 //------------------------------------------------------------------------------
-void gui_complete(int32_t com)
+void cli_complete(int32_t com)
 {
     printf("Progress: %d%% complete.\n", (int) com);
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_confirm
+// Name:        cli_confirm
 // Description: Get user confirmation.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
 //              bool bck:           Enable back mode, not used.
 // Return:      inp_t:              G_TRUE / G_FALSE / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t gui_confirm(const char *msg, const char *hlp, bool bck)
+inp_t cli_confirm(const char *msg, const char *hlp, bool bck)
 {
     (void) bck;
 
@@ -688,14 +689,14 @@ inp_t gui_confirm(const char *msg, const char *hlp, bool bck)
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_error
+// Name:        cli_error
 // Description: Show error message.
 // Input:       int32_t line:       Line number.
 //              const char *type:   Error description.
 //              const char *info:   Extra info, e.g. filename, or NULL.
 // Return:      -
 //------------------------------------------------------------------------------
-void gui_error(int32_t line, const char *type, const char *info)
+void cli_error(int32_t line, const char *type, const char *info)
 {
     printf("Error of type %s on line %d.\n", type, (int) line);
 
@@ -706,33 +707,33 @@ void gui_error(int32_t line, const char *type, const char *info)
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_effect
+// Name:        cli_effect
 // Description: Show custom screen gradient. Not shown, only told.
 // Input:       int32_t eff:    Type and position.
 //              int32_t cl1:    Color 1.
 //              int32_t cl2:    Color 2.
 // Return:      -
 //------------------------------------------------------------------------------
-void gui_effect(int32_t eff, int32_t cl1, int32_t cl2)
+void cli_effect(int32_t eff, int32_t cl1, int32_t cl2)
 {
     printf("Image effect %d with colors %d and %d\n", (int) eff, (int) cl1,
            (int) cl2);
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_closemedia
+// Name:        cli_closemedia
 // Description: Close a (showmedia). Not shown, only told.
 // Input:       int32_t mid:    Media ID.
 // Return:      inp_t:          G_TRUE.
 //------------------------------------------------------------------------------
-inp_t gui_closemedia(int32_t mid)
+inp_t cli_closemedia(int32_t mid)
 {
     printf("Close media with mid %d\n", (int) mid);
     return G_TRUE;
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_setmedia
+// Name:        cli_setmedia
 // Description: Perform a (setmedia) action. Not shown, only told.
 // Input:       int32_t mid:        Media ID.
 //              int32_t act:        Action, STM_*.
@@ -740,7 +741,7 @@ inp_t gui_closemedia(int32_t mid)
 //              const int32_t *val: The number parameter (locate), or NULL.
 // Return:      inp_t:              G_TRUE.
 //------------------------------------------------------------------------------
-inp_t gui_setmedia(int32_t mid, int32_t act, const char *par,
+inp_t cli_setmedia(int32_t mid, int32_t act, const char *par,
                    const int32_t *val)
 {
     if(val)
@@ -758,14 +759,14 @@ inp_t gui_setmedia(int32_t mid, int32_t act, const char *par,
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_showmedia
+// Name:        cli_showmedia
 // Description: Show a media file. Not shown, only told.
 // Input:       int32_t *mid:       Out: the media ID.
 //              const char *mda:    The file.
 //              int32_t act:        G_* flags.
 // Return:      inp_t:              G_TRUE.
 //------------------------------------------------------------------------------
-inp_t gui_showmedia(int32_t *mid, const char *mda, int32_t act)
+inp_t cli_showmedia(int32_t *mid, const char *mda, int32_t act)
 {
     static int32_t num;
 
@@ -776,7 +777,7 @@ inp_t gui_showmedia(int32_t *mid, const char *mda, int32_t act)
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_query_screen
+// Name:        cli_query_screen
 // Description: Get screen properties. There is no screen: nothing is set.
 // Input:       int32_t *width:     Out: width, not set.
 //              int32_t *height:    Out: height, not set.
@@ -784,7 +785,7 @@ inp_t gui_showmedia(int32_t *mid, const char *mda, int32_t act)
 //              int32_t *colors:    Out: number of colors, not set.
 // Return:      -
 //------------------------------------------------------------------------------
-void gui_query_screen(int32_t *width, int32_t *height, int32_t *depth,
+void cli_query_screen(int32_t *width, int32_t *height, int32_t *depth,
                       int32_t *colors)
 {
     (void) width;
@@ -794,7 +795,7 @@ void gui_query_screen(int32_t *width, int32_t *height, int32_t *depth,
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_query_window
+// Name:        cli_query_window
 // Description: Get window properties. There is no window: nothing is set.
 // Input:       int32_t *width:     Out: width, not set.
 //              int32_t *height:    Out: height, not set.
@@ -804,7 +805,7 @@ void gui_query_screen(int32_t *width, int32_t *height, int32_t *depth,
 //              int32_t *right:     Out: right border, not set.
 // Return:      -
 //------------------------------------------------------------------------------
-void gui_query_window(int32_t *width, int32_t *height, int32_t *upper,
+void cli_query_window(int32_t *width, int32_t *height, int32_t *upper,
                       int32_t *lower, int32_t *left, int32_t *right)
 {
     (void) width;
