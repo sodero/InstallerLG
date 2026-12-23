@@ -1,0 +1,2 @@
+(askfile (prompt "p") (help "h") (default "file")) ; "|","Initialising p Enter a file name (default is 'file', H for help) Enter file > file Exiting",""
+(askfile (prompt "p") (help "h") (default "file")) ; "other|","Initialising p Enter a file name (default is 'file', H for help) Enter file > other Exiting",""

@@ -1,0 +1,6 @@
+(askchoice (prompt "p") (help "h") (choices "a" "b" "c") (default 1)) ; "|","Initialising p Choose a number between 0 and 2 (default is 1, H for help) 0: a 1: b 2: c Enter number > 1 Exiting",""
+(askchoice (prompt "p") (help "h") (choices "a" "b" "c")) ; "2|","Initialising p Choose a number between 0 and 2 (default is 0, H for help) 0: a 1: b 2: c Enter number > 2 Exiting",""
+(askchoice (prompt "p") (help "h") (choices "a" "b" "c")) ; "H|x|7|0|","Initialising p Choose a number between 0 and 2 (default is 0, H for help) 0: a 1: b 2: c Enter number > h 0: a 1: b 2: c Enter number > 0: a 1: b 2: c Enter number > Number should be between 0 and 2 0: a 1: b 2: c Enter number > 0 Exiting",""
+(askchoice (prompt "p") (help "h") (choices "a" "b" "c")) ; " 2 |","Initialising p Choose a number between 0 and 2 (default is 0, H for help) 0: a 1: b 2: c Enter number > 2 Exiting",""
+(askchoice (prompt "p") (help "h") (choices "a" "b" "c")) ; "4294967297|1|","Initialising p Choose a number between 0 and 2 (default is 0, H for help) 0: a 1: b 2: c Enter number > 0: a 1: b 2: c Enter number > 1 Exiting",""
+(askchoice (prompt "p") (help "h") (choices "a" "b" "c")) ; "","Initialising p Choose a number between 0 and 2 (default is 0, H for help) 0: a 1: b 2: c Enter number > 0 Exiting",""

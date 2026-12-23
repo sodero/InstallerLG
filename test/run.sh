@@ -1,8 +1,18 @@
+# The answers of a test.cli.* suite on standard input, each one ending with a
+# '|' that becomes a newline: "2|" is '2' and Enter, "|" Enter alone. Empty for
+# other suites.
+answers()
+{
+    printf '%s' "$inp" | tr '|' '\n'
+}
+
 run()
 {
     export _INSTALLER_LG_=yes
     instfile=`mktemp Installer.tmp.XXXXXX`
     printf '%b\n' "$1" > $instfile
+    ansfile=`mktemp Installer.tmp.XXXXXX`
+    answers > $ansfile
 
     which gstat > /dev/null 2>&1
     if [ $? -eq 0 ]; then
@@ -12,7 +22,7 @@ run()
     which valgrind > /dev/null 2>&1
     if [ $? -eq 0 ] && [ -z "${LG_SMOKE}" ] && [ -z "${LG_MASSIF}" ]; then
         l=`mktemp leak.tmp.XXXXXX`
-        o=`valgrind --track-fds=yes --errors-for-leak-kinds=all --leak-check=full --show-leak-kinds=all --track-origins=yes --error-exitcode=1 $prg $instfile 2>$l`
+        o=`valgrind --track-fds=yes --errors-for-leak-kinds=all --leak-check=full --show-leak-kinds=all --track-origins=yes --error-exitcode=1 $prg $instfile $nogui 2>$l < $ansfile`
         if [ $? -ne 0 ]; then
             s=`mktemp leak.tmp.XXXXXX`
             cat $l | sed -r 's/==[0-9]+/;==/g' >> $s
@@ -25,9 +35,9 @@ run()
         fi
         rm $l
     else
-        o=`$prg $instfile 2>&1`
+        o=`$prg $instfile $nogui 2>&1 < $ansfile`
     fi
-    rm $instfile
+    rm $instfile $ansfile
     o=`echo $o | tr -d '\r\n'`
     if [ "$OSTYPE" = "msys" ]; then o=`echo $o | xargs`; fi
     if [ "$o" = "$2" ]; then
@@ -50,6 +60,13 @@ evl()
     pre=`echo "$2" | sed -e 's/.*\"\(.*\)\",\".*\",\".*\".*$/\1/'`
     inf=`echo "$2" | sed -e 's/.*\".*\",\"\(.*\)\",\".*\".*$/\1/'`
     pst=`echo "$2" | sed -e 's/.*\".*\",\".*\",\"\(.*\)\".*$/\1/'`
+    # In test.cli.* suites the first field is the answers, not a command, and
+    # the installer runs with the NOGUI switch, the text based user interface.
+    inp=
+    nogui=
+    case `basename "$4"` in
+        test.cli.*) inp=$pre; pre=; nogui=NOGUI ;;
+    esac
     if [ -n "$pre" ]; then
         eval "$pre"
         if [ $? -ne 0 ]; then
@@ -76,7 +93,7 @@ evl()
         instfile=`mktemp Installer.tmp.XXXXXX`
         massfile=`mktemp massif.out.XXXXXX`
         echo "$1 ; [$pre ; $pst]" > $instfile
-        valgrind --tool=massif --massif-out-file=$massfile --stacks=yes $prg $instfile > /dev/null 2>&1
+        answers | valgrind --tool=massif --massif-out-file=$massfile --stacks=yes $prg $instfile $nogui > /dev/null 2>&1
         snip=$(echo $1 | tr -d '.' | tr '/' '_' | tr -d '"' | tr -d '\r\n')
         sed -i "s/mem_stacks_B=/$snip mem_stacks_B=/g" $massfile
         sed -i "s/mem_heap_B=/$snip mem_heap_B=/g" $massfile
