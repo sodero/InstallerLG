@@ -1,0 +1,1 @@
+(textfile (dest "_cli_s") (append "x")) (copyfiles (prompt "p") (help "h") (source "_cli_s") (dest "_cli_d")) (delete "_cli_s") (delete "_cli_d" (all)) ; "","p _cli_s 1",""

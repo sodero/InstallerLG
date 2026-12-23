@@ -1,2 +1,2 @@
-(askdir (prompt "p") (help "h") (default "dir")) ; "|","Initialising p Enter a directory path (default is 'dir', H for help) Enter path > dir Exiting",""
-(askdir (prompt "p") (help "h") (default "dir")) ; "H|other|","Initialising p Enter a directory path (default is 'dir', H for help) Enter path > h Enter path > other Exiting",""
+(askdir (prompt "p") (help "h") (default "dir")) ; "|","p Enter a directory path (default is 'dir', H for help) Enter path > dir",""
+(askdir (prompt "p") (help "h") (default "dir")) ; "H|other|","p Enter a directory path (default is 'dir', H for help) Enter path > h Enter path > other",""

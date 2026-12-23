@@ -1,1 +1,1 @@
-(foo) ; "","Initialising Error of type Undefined function on line 1. Error info: foo 0 Exiting",""
+(foo) ; "","Line 1: Undefined function 'foo' 0",""

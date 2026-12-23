@@ -1,3 +1,3 @@
-(abort "a") ; "","Initialising Aborting a 0 Exiting",""
-(exit "e") ; "","Initialising Finish: e Finish: Installation complete Test App can be found in Work: 1 Exiting",""
-(exit "e" (quiet)) ; "","Initialising Finish: e 1 Exiting",""
+(abort "a") ; "","a 0",""
+(exit "e") ; "","e Installation complete Test App can be found in Work: 1",""
+(exit "e" (quiet)) ; "","e 1",""
