@@ -166,6 +166,7 @@ static void init_misc_num(entry_p contxt)
     init_num(contxt, "@pretend", LG_FALSE);
     init_num(contxt, "@installer-version", (int32_t) (MAJOR << 16) | MINOR);
     init_num(contxt, "@ioerr", LG_FALSE);
+    init_num(contxt, "@rexx-rc", LG_FALSE);
     init_num(contxt, "@log", LG_FALSE);
     init_num(contxt, "@each-type", LG_FALSE);
     init_num(contxt, "@debug", LG_FALSE);

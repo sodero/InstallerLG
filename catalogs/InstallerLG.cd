@@ -232,3 +232,6 @@ MUI...
 ;
 MSG_LIBRARYVERSION (//)
 %s, version %d or newer
+;
+MSG_SENT (//)
+Sent '%s' to '%s'.\n

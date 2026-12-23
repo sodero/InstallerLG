@@ -15,5 +15,6 @@
 entry_p n_execute(entry_p contxt);
 entry_p n_rexx(entry_p contxt);
 entry_p n_run(entry_p contxt);
+entry_p n_sendrexx(entry_p contxt);
 
 #endif
