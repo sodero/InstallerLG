@@ -2701,9 +2701,10 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 // left, as a pixel there is its pen whatever color the pen has
                 // now. Where a pixel is a color, not a pen, unknown at the
                 // start of each effect.
-                int gw = w / FX_BLOCK + 1, gh = h / FX_BLOCK + 1;
+                int gw = w / FX_BLOCK + 1, gh = h / FX_BLOCK + 1,
+                    fresh = !my->FxOn;
 
-                if(!my->FxOn)
+                if(fresh)
                 {
                     my->FxOn = calloc(gw * gh, sizeof(UWORD));
                 }
@@ -2875,7 +2876,14 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     top <<= 1;
                 }
 
-                for(int bk = top; bk >= fin; bk = bk > fin ? fin : 0)
+                // A backdrop that shows an earlier effect is filled already:
+                // there, on a palette screen, only the last pass, as the grid
+                // knows what's on it. Its blocks are whole, since every
+                // pass's edges are on the last pass's blocks. With the same
+                // shape and new colors the pens are where they were, and the
+                // new colors are on the screen at once.
+                for(int bk = pal && !fresh ? fin : top; bk >= fin;
+                    bk = bk > fin ? fin : 0)
                 {
                     // Colors: halved for each doubling of the block above
                     // the last pass's, at least four.
@@ -3011,9 +3019,20 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 
                             for(;; y += FX_BLOCK)
                             {
+                                // Rows in the pen already, all the way across:
+                                // not in the first pass, nor when an earlier
+                                // radial effect is on the screen.
+                                const UWORD *row = on + y / FX_BLOCK * gw;
+                                int u = 0;
+
+                                while(bk < top && y < e && u <= (w - 1) /
+                                      FX_BLOCK && row[u] == pv[k])
+                                {
+                                    u++;
+                                }
+
                                 // Rows to draw: start a run or go on with it.
-                                if(y < e && (bk == top ||
-                                   on[y / FX_BLOCK * gw] != pv[k]))
+                                if(y < e && u <= (w - 1) / FX_BLOCK)
                                 {
                                     y0 = y0 < 0 ? y : y0;
                                     continue;
