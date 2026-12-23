@@ -2185,19 +2185,134 @@ static ULONG h_fx_mix(ULONG a, ULONG b, int n, int d)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_fx_argb
-// Description: A color as a pixel of an ARGB array: its bytes A, R, G and B in
-//              that order in memory, whatever the CPU's byte order.
-// Input:       ULONG c:        The color, 0xRRGGBB.
-// Return:      ULONG:          The pixel.
+// Name:        h_fx_pix
+// Description: A color as a pixel of an array for WritePixelArray, its bytes
+//              in memory order whatever the CPU's: A, R, G and B (RECTFMT_ARGB)
+//              when fmt is 0, else on AmigaOS 3 those of the Picasso96 format
+//              fmt, the bitmap's own, so that writing them needs no converting.
+// Input:       ULONG fmt:      0, or a Picasso96 RGBFTYPE.
+//              ULONG c:        The color, 0xRRGGBB.
+//              ULONG *px:      Out: the pixel, in its first bytes.
+// Return:      int:            Bytes in a pixel, 0 for a format it can't do.
 //------------------------------------------------------------------------------
-static ULONG h_fx_argb(ULONG c)
+static int h_fx_pix(ULONG fmt, ULONG c, ULONG *px)
 {
-    UBYTE b[4] = { 0, (UBYTE) (c >> 16), (UBYTE) (c >> 8), (UBYTE) c };
-    ULONG px;
+    UBYTE r = (UBYTE) (c >> 16), g = (UBYTE) (c >> 8), b = (UBYTE) c,
+          o[4] = { 0, r, g, b };
+    int n = 4;
 
-    memcpy(&px, b, sizeof(px));
-    return px;
+# ifdef __amigaos3__
+    // 16 bits: 5 bits red and blue and 6 or 5 green, in the CPU's order or,
+    // the PC formats, the other.
+    UWORD v = 0;
+    bool pc = fmt != RGBFB_R5G6B5 && fmt != RGBFB_R5G5B5;
+
+    switch(fmt)
+    {
+        case 0:
+        case RGBFB_A8R8G8B8:
+            break;
+
+        case RGBFB_R8G8B8:
+            o[0] = r; o[1] = g; o[2] = b; n = 3;
+            break;
+
+        case RGBFB_B8G8R8:
+            o[0] = b; o[1] = g; o[2] = r; n = 3;
+            break;
+
+        case RGBFB_A8B8G8R8:
+            o[1] = b; o[3] = r;
+            break;
+
+        case RGBFB_R8G8B8A8:
+            o[0] = r; o[1] = g; o[2] = b; o[3] = 0;
+            break;
+
+        case RGBFB_B8G8R8A8:
+            o[0] = b; o[1] = g; o[2] = r; o[3] = 0;
+            break;
+
+        case RGBFB_R5G6B5:
+        case RGBFB_R5G6B5PC:
+            v = (UWORD) ((r >> 3) << 11 | (g >> 2) << 5 | b >> 3); n = 2;
+            break;
+
+        case RGBFB_B5G6R5PC:
+            v = (UWORD) ((b >> 3) << 11 | (g >> 2) << 5 | r >> 3); n = 2;
+            break;
+
+        case RGBFB_R5G5B5:
+        case RGBFB_R5G5B5PC:
+            v = (UWORD) ((r >> 3) << 10 | (g >> 3) << 5 | b >> 3); n = 2;
+            break;
+
+        case RGBFB_B5G5R5PC:
+            v = (UWORD) ((b >> 3) << 10 | (g >> 3) << 5 | r >> 3); n = 2;
+            break;
+
+        default:
+            return 0;
+    }
+
+    if(n == 2)
+    {
+        o[0] = (UBYTE) (pc ? v : v >> 8);
+        o[1] = (UBYTE) (pc ? v >> 8 : v);
+    }
+# else
+    (void) fmt;
+# endif
+
+    memcpy(px, o, sizeof(*px));
+    return n;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_fx_put
+// Description: FX_PIX pixels of one color into a row, for (effect).
+// Input:       UBYTE *p:       Where in the row.
+//              ULONG v:        The pixel, from h_fx_pix().
+//              int n:          Bytes in a pixel: 2, 3 or 4.
+// Return:      UBYTE *:        Past them.
+//------------------------------------------------------------------------------
+static UBYTE *h_fx_put(UBYTE *p, ULONG v, int n)
+{
+    UBYTE o[4];
+    memcpy(o, &v, sizeof(o));
+
+    if(n == 4)
+    {
+        ULONG *q = (ULONG *) p;
+
+        for(int k = 0; k < FX_PIX; k++)
+        {
+            *q++ = v;
+        }
+    }
+    else if(n == 2)
+    {
+        UWORD u, *q = (UWORD *) p;
+        memcpy(&u, o, sizeof(u));
+
+        for(int k = 0; k < FX_PIX; k++)
+        {
+            *q++ = u;
+        }
+    }
+    else
+    {
+        UBYTE *q = p;
+
+        for(int k = 0; k < FX_PIX; k++)
+        {
+            *q++ = o[0];
+            *q++ = o[1];
+            *q++ = o[2];
+        }
+    }
+
+    return p + n * FX_PIX;
 }
 
 //------------------------------------------------------------------------------
@@ -2227,29 +2342,35 @@ static void h_fx_rect(struct RastPort *rp, bool cgx, int x0, int y0, int x1,
 
 //------------------------------------------------------------------------------
 // Name:        h_fx_rows
-// Description: Write rows of ARGB pixels, for (effect).
+// Description: Write rows of pixels, for (effect).
 // Input:       struct RastPort *rp:    The backdrop's RastPort.
-//              bool cgx:               cybergraphics.library, or Picasso96.
-//              ULONG *px:              The pixels, w a row.
+//              bool cgx:               cybergraphics.library (ARGB), or
+//                                      Picasso96 (format fmt).
+//              UBYTE *px:              The pixels.
+//              int bpr:                Bytes from a row to the next.
+//              ULONG fmt:              Their Picasso96 format, see h_fx_pix().
 //              int w:                  Pixels in a row.
 //              int y, n:               The first row and how many.
 // Return:      -
 //------------------------------------------------------------------------------
-static void h_fx_rows(struct RastPort *rp, bool cgx, ULONG *px, int w, int y,
-                      int n)
+static void h_fx_rows(struct RastPort *rp, bool cgx, UBYTE *px, int bpr,
+                      ULONG fmt, int w, int y, int n)
 {
     if(cgx)
     {
-        WritePixelArray(px, 0, 0, (UWORD) (w * 4), rp, 0, (UWORD) y,
-                        (UWORD) w, (UWORD) n, RECTFMT_ARGB);
+        WritePixelArray(px, 0, 0, (UWORD) bpr, rp, 0, (UWORD) y, (UWORD) w,
+                        (UWORD) n, RECTFMT_ARGB);
     }
 # ifdef __amigaos3__
     else
     {
-        struct RenderInfo ri = { px, (UWORD) (w * 4), 0, RGBFB_A8R8G8B8 };
+        struct RenderInfo ri = { px, (WORD) bpr, 0,
+                                 fmt ? (RGBFTYPE) fmt : RGBFB_A8R8G8B8 };
         p96WritePixelArray(&ri, 0, 0, rp, 0, (UWORD) y, (UWORD) w,
                            (UWORD) n);
     }
+# else
+    (void) fmt;
 # endif
 }
 
@@ -2281,8 +2402,13 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
         return false;
     }
 
-    // cybergraphics.library, else on AmigaOS 3 Picasso96API.library.
-# if defined(__amigaos3__) || defined(__amigaos4__)
+    // cybergraphics.library, but on AmigaOS 3 Picasso96API.library first:
+    // Picasso96 comes with a cybergraphics.library of its own, and its own
+    // calls take the bitmap's format, which needs no converting.
+# ifdef __amigaos3__
+    P96Base = OpenLibrary("Picasso96API.library", 2);
+    CyberGfxBase = P96Base ? NULL : OpenLibrary("cybergraphics.library", 41);
+# elif defined(__amigaos4__)
     CyberGfxBase = OpenLibrary("cybergraphics.library", 41);
 # endif
 # ifdef __amigaos4__
@@ -2293,18 +2419,32 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
     bool cgx = CyberGfxBase != NULL, any = cgx;
 # endif
 # ifdef __amigaos3__
-    P96Base = cgx ? NULL : OpenLibrary("Picasso96API.library", 2);
     any = any || P96Base;
 # endif
 
     // The colors of the steps, then rows of pixels.
-    ULONG *tab = any ? malloc(sizeof(ULONG) * (FX_LUT + 1 + (size_t) w *
-                                              FX_ROWS)) : NULL;
+    // The pixels' format: ARGB, or on Picasso96 the bitmap's own if it's one
+    // h_fx_pix() can do. Rows of whole blocks, FX_PIX pixels each.
+    ULONG fmt = 0, tmp;
+# ifdef __amigaos3__
+    fmt = P96Base ? p96GetBitMapAttr(bm, P96BMA_RGBFORMAT) : 0;
+# endif
+    int bpp = h_fx_pix(fmt, 0, &tmp);
+
+    if(!bpp)
+    {
+        fmt = 0;
+        bpp = h_fx_pix(fmt, 0, &tmp);
+    }
+
+    int bpr = (w + FX_PIX - 1) / FX_PIX * FX_PIX * bpp;
+    ULONG *tab = any ? malloc(sizeof(ULONG) * (FX_LUT + 1) +
+                              (size_t) bpr * FX_ROWS) : NULL;
 
     if(tab)
     {
-        ULONG c1 = msg->ColorStart & 0xffffff, c2 = msg->ColorEnd & 0xffffff,
-              *px = tab + FX_LUT + 1;
+        ULONG c1 = msg->ColorStart & 0xffffff, c2 = msg->ColorEnd & 0xffffff;
+        UBYTE *px = (UBYTE *) (tab + FX_LUT + 1);
         int top = FX_BLOCK;
 
         // Blocks of the coarse pass: the largest power of two up to half the
@@ -2332,7 +2472,7 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
 
             for(int i = 0; i <= last; i++)
             {
-                tab[i] = h_fx_argb(h_fx_mix(c1, c2, i, last));
+                h_fx_pix(fmt, h_fx_mix(c1, c2, i, last), tab + i);
             }
 
             // Coarse: four colors, each that of its first step. A run of
@@ -2375,7 +2515,7 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
 
                 for(int r = 0; r < n; r += FX_PIX)
                 {
-                    ULONG *row = px + (size_t) r * w, *p = row;
+                    UBYTE *row = px + (size_t) r * bpr, *p = row;
                     LONG dx = FX_PIX / 2 - cx, dy = y0 + r + FX_PIX / 2 - cy,
                          d = dx * dx + dy * dy,
                          st = 2 * FX_PIX * dx + FX_PIX * FX_PIX;
@@ -2383,25 +2523,19 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
                     for(int x = 0; x < w; x += FX_PIX)
                     {
                         LONG i = d >> sh;
-                        ULONG c = tab[i < last ? i : last];
 
-                        for(int k = w - x < FX_PIX ? w - x : FX_PIX; k > 0;
-                            k--)
-                        {
-                            *p++ = c;
-                        }
-
+                        p = h_fx_put(p, tab[i < last ? i : last], bpp);
                         d += st;
                         st += 2 * FX_PIX * FX_PIX;
                     }
 
                     for(int k = 1; k < FX_PIX && r + k < n; k++)
                     {
-                        memcpy(row + (size_t) k * w, row, sizeof(ULONG) * w);
+                        memcpy(row + (size_t) k * bpr, row, (size_t) bpr);
                     }
                 }
 
-                h_fx_rows(rp, cgx, px, w, y0, n);
+                h_fx_rows(rp, cgx, px, bpr, fmt, w, y0, n);
             }
         }
         else
