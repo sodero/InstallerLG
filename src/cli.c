@@ -12,9 +12,14 @@
 
 #include "gui.h"
 
+#include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+
+// The most options (askoptions) can have, one bit each.
+#define LG_MAXOPTS 32
 
 // The last line read from standard input, without its newline. Strings given
 // back by gui_string(), gui_askdir() and gui_askfile() point here, like those
@@ -63,16 +68,33 @@ static const char *h_line(void)
 // Description: Read a number from a string.
 // Input:       const char *str:    The string.
 //              int32_t *num:       Out: the number.
-// Return:      bool:               'true' if the string is a number and
-//                                  nothing else, 'false' otherwise.
+// Return:      bool:               'true' if the string is a number within
+//                                  the range of int32_t, with nothing but
+//                                  white space around it, 'false' otherwise.
 //------------------------------------------------------------------------------
 static bool h_number(const char *str, int32_t *num)
 {
     char *end = NULL;
+
+    // strtol() sets errno when out of range, it never clears it.
+    errno = 0;
     long val = strtol(str, &end, 10);
 
-    // Empty strings and trailing garbage aren't numbers.
-    if(end == str || *end)
+    // Nothing that reads as a number.
+    if(end == str)
+    {
+        return false;
+    }
+
+    // strtol() skips white space before the number, skip it after as well.
+    while(isspace((unsigned char) *end))
+    {
+        end++;
+    }
+
+    // Trailing garbage isn't a number, and neither is a number out of range,
+    // of long or, where long is wider, of int32_t.
+    if(*end || errno == ERANGE || (long) (int32_t) val != val)
     {
         return false;
     }
@@ -105,16 +127,18 @@ static int32_t h_count(const char **nms)
 // Input:       const char **nms:   NULL terminated list of strings.
 //              const int32_t *sel: Bitmap of the selected strings, NULL to
 //                                  show the strings without selection marks.
+//                                  With a bitmap, no more strings than it has
+//                                  bits are shown.
 // Return:      -
 //------------------------------------------------------------------------------
 static void h_list(const char **nms, const int32_t *sel)
 {
-    for(int32_t ndx = 0; nms[ndx]; ndx++)
+    for(int32_t ndx = 0; nms[ndx] && (!sel || ndx < LG_MAXOPTS); ndx++)
     {
         if(sel)
         {
             printf("%d: [%c] - %s\n", (int) ndx,
-                   (*sel & (1 << ndx)) ? 'X' : ' ', nms[ndx]);
+                   ((uint32_t) *sel & (1u << ndx)) ? 'X' : ' ', nms[ndx]);
         }
         else
         {
@@ -342,7 +366,10 @@ inp_t gui_options(const char *msg, const char *hlp, const char **nms,
 {
     (void) bck;
 
-    int32_t max = h_count(nms) - 1, sel = def;
+    int32_t max = h_count(nms), sel = def;
+
+    // Like MUI, show no more options than there are bits in the bitmap.
+    max = (max < LG_MAXOPTS ? max : LG_MAXOPTS) - 1;
 
     printf("%s\n", msg);
 
@@ -374,7 +401,7 @@ inp_t gui_options(const char *msg, const char *hlp, const char **nms,
         // Toggle.
         else if(h_number(rsp, &num) && num >= 0 && num <= max)
         {
-            sel ^= 1 << num;
+            sel ^= (int32_t) (1u << num);
         }
         else
         {
