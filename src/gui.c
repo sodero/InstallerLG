@@ -2368,6 +2368,9 @@ static void h_fx_steps(ULONG a, ULONG b, int n, ULONG fmt, int bpp, ULONG *tab)
             }
         }
 
+        // The longwords past a block of 2 or 3 bytes a pixel are stored
+        // too (h_fx_blocks), so they're set, to 0.
+        memset(tab + i * FX_PIX, 0, sizeof(ULONG) * FX_PIX);
         h_fx_pix(fmt, c, &v);
         h_fx_put((UBYTE *) (tab + i * FX_PIX), v, bpp);
     }
