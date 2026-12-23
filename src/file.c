@@ -1794,8 +1794,9 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
                 // Aborted or quit by the user. Like the CBM installer, which
                 // keeps only whole files (44.10, the test machine,
                 // 2026-12-23), remove what was written of this one, unless
-                // it was all written.
-                if(!feof(file))
+                // it was all written: nothing is left to read, also when
+                // the file ends at a block's end.
+                if(fgetc(file) != EOF)
                 {
                     h_fclose(&dest);
                     (void) remove(dst);
