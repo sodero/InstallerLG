@@ -3679,7 +3679,9 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
         else
         {
             // Take placement into account, ignore size. Create no gadgets
-            // whatsoever, and it should be inactive.
+            // whatsoever, and it should be inactive. A backdrop window, as
+            // 44.10 opens a picture without a border: behind the installer
+            // window, so a picture at its corner never covers its buttons.
             win = (Object *) MUI_NewObject
             (
                 MUIC_Window,
@@ -3688,6 +3690,7 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
                 MUIA_Window_LeftEdge, xp,
                 MUIA_Window_DragBar, FALSE,
                 MUIA_Window_Activate, FALSE,
+                MUIA_Window_Backdrop, TRUE,
                 MUIA_Window_Borderless, TRUE,
                 MUIA_Window_SizeGadget, FALSE,
                 MUIA_Window_CloseGadget, FALSE,
@@ -3701,8 +3704,9 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
         }
     }
 
-    // On success, let the application manage the new window. It stays in
-    // front of the installer window, as in 44.10.
+    // On success, let the application manage the new window. With a border
+    // it opens in front of the installer window, without one behind it, as
+    // in 44.10.
     if(win)
     {
         DoMethod(_app(obj), OM_ADDMEMBER, win);
