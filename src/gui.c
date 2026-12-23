@@ -51,7 +51,7 @@
    struct Library *MUIMasterBase;
    struct MUIMasterIFace *IMUIMaster;
 # endif
-// (effect) pixel by pixel on an RTG screen of more than 256 colors, with
+// (effect) in true color on an RTG screen of more than 256 colors, with
 // cybergraphics.library, or on AmigaOS 3 Picasso96API.library. Opened for the
 // effect only, here on AmigaOS 3 and 4, and not by the start-up code: without
 // them the effect is drawn with pens.
@@ -2112,8 +2112,10 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
 #define FX_LUT    512
 #define FX_NONE   0xffff
 
-// (effect) pixel by pixel: rows computed and written at a time.
+// (effect) in true color: rows computed and written at a time, and the size of
+// the radial's blocks, a whole number of them in FX_ROWS.
 #define FX_ROWS   16
+#define FX_PIX    4
 
 //------------------------------------------------------------------------------
 // Name:        h_fx_mask
@@ -2240,13 +2242,13 @@ static void h_fx_rows(struct RastPort *rp, bool cgx, ULONG *px, int w, int y,
 
 //------------------------------------------------------------------------------
 // Name:        h_fx_rgb
-// Description: Draw (effect) pixel by pixel on an RTG screen of more than 256
+// Description: Draw (effect) in true color on an RTG screen of more than 256
 //              colors, as 44.10 does on a screen of 24 bits or more: no pens, a
 //              color for each of up to FX_LUT steps of the squared distance
 //              (radial) or for each row (horizontal). A coarse pass first, four
-//              colors in big blocks, to fill the screen at once; then rows of
-//              computed pixels, FX_ROWS at a time, or for the horizontal
-//              effect, a fill a color. With cybergraphics.library, or on
+//              colors in big blocks, to fill the screen at once; then for the
+//              radial effect rows of FX_PIX by FX_PIX blocks, FX_ROWS rows at a
+//              time, and for the horizontal effect a fill a color. With cybergraphics.library, or on
 //              AmigaOS 3 Picasso96API.library, opened for the effect only.
 // Input:       struct Window *win:     The backdrop window.
 //              const struct MUIP_IG_Effect *msg:   The effect and its colors.
@@ -2348,25 +2350,41 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
                 }
             }
 
-            // Fine: every pixel its step's color. The squared distance of the
-            // next pixel in a row is this one's plus a step that grows by 2.
+            // Fine: blocks of FX_PIX by FX_PIX pixels (the user: "no need
+            // going lower than 4 pixels"), each the color of its middle's
+            // step, written FX_ROWS rows at a time. The squared distance of
+            // the next block in a row is this one's plus a step that grows
+            // by 2 * FX_PIX * FX_PIX, so no multiplication per block. The
+            // first row of a block row is copied to the others.
             for(int y0 = 0; y0 < h; y0 += FX_ROWS)
             {
                 int n = h - y0 < FX_ROWS ? h - y0 : FX_ROWS;
-                ULONG *p = px;
 
-                for(int y = y0; y < y0 + n; y++)
+                for(int r = 0; r < n; r += FX_PIX)
                 {
-                    LONG dy = y - cy, d = (LONG) cx * cx + dy * dy,
-                         st = 1 - 2 * (LONG) cx;
+                    ULONG *row = px + (size_t) r * w, *p = row;
+                    LONG dx = FX_PIX / 2 - cx, dy = y0 + r + FX_PIX / 2 - cy,
+                         d = dx * dx + dy * dy,
+                         st = 2 * FX_PIX * dx + FX_PIX * FX_PIX;
 
-                    for(int x = 0; x < w; x++)
+                    for(int x = 0; x < w; x += FX_PIX)
                     {
                         LONG i = d >> sh;
+                        ULONG c = tab[i < last ? i : last];
 
-                        *p++ = tab[i < last ? i : last];
+                        for(int k = w - x < FX_PIX ? w - x : FX_PIX; k > 0;
+                            k--)
+                        {
+                            *p++ = c;
+                        }
+
                         d += st;
-                        st += 2;
+                        st += 2 * FX_PIX * FX_PIX;
+                    }
+
+                    for(int k = 1; k < FX_PIX && r + k < n; k++)
+                    {
+                        memcpy(row + (size_t) k * w, row, sizeof(ULONG) * w);
                     }
                 }
 
