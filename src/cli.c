@@ -3,9 +3,11 @@
 //
 // Text based user interface, used instead of MUI with the NOGUI switch. The
 // gui_* functions of gui.c hand over to the cli_* functions here, written to
-// use standard input and standard output. Anything that has to do with the
-// display is left out, and so is the back option. The user level is always
-// expert, without pretend mode.
+// use standard input and standard output. Each page shows its message and
+// asks for an answer: a button, by its name or the start of it, Enter for the
+// one in brackets, and '?' for help. Anything that has to do with the display
+// is left out. Pages that ask for a value have no 'Abort' or 'Back' yet. The
+// user level is always expert, without pretend mode.
 //------------------------------------------------------------------------------
 // Copyright (C) 2018-2026 The InstallerLG contributors
 // Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1
@@ -23,6 +25,17 @@
 // The most options (askoptions) can have, one bit each.
 #define LG_MAXOPTS 32
 
+// What h_answer() gets besides buttons: a value, or the end of the input.
+#define LG_ANS_VALUE -1
+#define LG_ANS_END -2
+
+// Pages of h_answer() that take values besides buttons. On LG_ANS_TEXT pages
+// any text is a value, buttons are picked by their whole name only and text
+// in quotes is the text inside. On LG_ANS_NUM pages, buttons are picked by
+// any start of their name that no other button has, the rest is a value.
+#define LG_ANS_TEXT 1
+#define LG_ANS_NUM 2
+
 // The last line read from standard input, without its newline. Strings given
 // back by cli_string(), cli_askdir() and cli_askfile() point here, like those
 // MUI gives back, and are copied by the caller.
@@ -33,10 +46,10 @@ static char inp[1 << 10];
 // Description: Read a line from standard input. What doesn't fit in the
 //              buffer is dropped.
 // Input:       -
-// Return:      const char *:   The line, without its newline, or NULL at the
+// Return:      char *:         The line, without its newline, or NULL at the
 //                              end of the input.
 //------------------------------------------------------------------------------
-static const char *h_line(void)
+static char *h_line(void)
 {
     // Prompts end without a newline.
     fflush(stdout);
@@ -147,6 +160,153 @@ static void h_list(const char **nms, const int32_t *sel)
             printf("%d: %s\n", (int) ndx, nms[ndx]);
         }
     }
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_trim
+// Description: Remove white space from both ends of a string, in place.
+// Input:       char *str:  The string.
+// Return:      char *:     The string without white space at its ends.
+//------------------------------------------------------------------------------
+static char *h_trim(char *str)
+{
+    // Skip leading white space.
+    while(isspace((unsigned char) *str))
+    {
+        str++;
+    }
+
+    size_t len = strlen(str);
+
+    // Cut trailing white space.
+    while(len && isspace((unsigned char) str[len - 1]))
+    {
+        str[--len] = '\0';
+    }
+
+    return str;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_page
+// Description: Show the message of a page, after an empty line that keeps
+//              the pages apart.
+// Input:       const char *msg:    Message shown to the user.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_page(const char *msg)
+{
+    printf("\n%s\n", msg ? msg : "");
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_answer
+// Description: Show the buttons of a page and read the answer: a button,
+//              picked by its name in any case, or Enter for the first one
+//              (shown in brackets), or, on pages that take one, a value. '?'
+//              shows the help text, if there is one, and asks again, as does
+//              an answer that is neither.
+// Input:       const char *hlp:    Help text, or NULL.
+//              const char **btn:   NULL terminated list of button names.
+//              int32_t flg:        0 (buttons only), LG_ANS_TEXT or
+//                                  LG_ANS_NUM.
+//              const char **val:   Out: the value, or NULL with 0 as flg.
+// Return:      int32_t:            The index of the button, LG_ANS_VALUE for
+//                                  a value, or LG_ANS_END at the end of the
+//                                  input.
+//------------------------------------------------------------------------------
+static int32_t h_answer(const char *hlp, const char **btn, int32_t flg,
+                        const char **val)
+{
+    bool hlo = hlp && *hlp;
+
+    for(;;)
+    {
+        // The buttons, and '?' if there's help to show.
+        for(int32_t ndx = 0; btn[ndx]; ndx++)
+        {
+            printf(ndx ? " / %s" : "[%s]", btn[ndx]);
+        }
+
+        printf("%s > ", hlo ? " / ?" : "");
+
+        char *rsp = h_line();
+
+        // End of input.
+        if(!rsp)
+        {
+            return LG_ANS_END;
+        }
+
+        rsp = h_trim(rsp);
+
+        // Enter, the first button.
+        if(!*rsp)
+        {
+            return 0;
+        }
+
+        // Help.
+        if(hlo && !strcmp(rsp, "?"))
+        {
+            printf("%s\n", hlp);
+            continue;
+        }
+
+        size_t len = strlen(rsp);
+
+        // Text in quotes is the text inside, a button's name or nothing too.
+        if((flg & LG_ANS_TEXT) && len > 1 && rsp[0] == '"' &&
+           rsp[len - 1] == '"')
+        {
+            rsp[len - 1] = '\0';
+            *val = rsp + 1;
+            return LG_ANS_VALUE;
+        }
+
+        int32_t hit = -1, cnt = 0;
+
+        // Find the button: by its whole name on text pages, else by any
+        // start of it.
+        for(int32_t ndx = 0; btn[ndx]; ndx++)
+        {
+            if((flg & LG_ANS_TEXT) ? !strcasecmp(rsp, btn[ndx]) :
+               !strncasecmp(rsp, btn[ndx], len))
+            {
+                hit = cnt++ ? hit : ndx;
+            }
+        }
+
+        // A button, the first one with the name on text pages.
+        if(cnt == 1 || (cnt && (flg & LG_ANS_TEXT)))
+        {
+            return hit;
+        }
+
+        // A value, unless it could be more than one button.
+        if(flg && !cnt)
+        {
+            *val = rsp;
+            return LG_ANS_VALUE;
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_buttons
+// Description: Show the buttons of a page that takes no values and return
+//              what the one picked stands for.
+// Input:       const char *hlp:    Help text, or NULL.
+//              const char **btn:   NULL terminated list of button names.
+//              const inp_t *grc:   What each button stands for.
+// Return:      inp_t:              One of grc, or G_EXIT at the end of the
+//                                  input, as when the window is closed.
+//------------------------------------------------------------------------------
+static inp_t h_buttons(const char *hlp, const char **btn, const inp_t *grc)
+{
+    int32_t ans = h_answer(hlp, btn, 0, NULL);
+
+    return ans == LG_ANS_END ? G_EXIT : grc[ans];
 }
 
 //------------------------------------------------------------------------------
@@ -284,29 +444,33 @@ void cli_exit(void)
 
 //------------------------------------------------------------------------------
 // Name:        cli_message
-// Description: Show message.
+// Description: Show message, and wait for 'Proceed' or 'Abort' / 'Back'.
 // Input:       const char *msg:    Message shown to the user.
-//              bool bck:           Enable back mode, not used.
-// Return:      inp_t:              G_TRUE.
+//              bool bck:           Enable back mode.
+// Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t cli_message(const char *msg, bool bck)
 {
-    (void) bck;
+    const char *btn[] = { tr(S_PRCD), tr(bck ? S_BACK : S_ABRT), NULL };
+    const inp_t grc[] = { G_TRUE, G_ABORT };
 
-    printf("%s\n", msg);
-    return G_TRUE;
+    h_page(msg);
+    return h_buttons(NULL, btn, grc);
 }
 
 //------------------------------------------------------------------------------
 // Name:        cli_finish
-// Description: Show final message.
+// Description: Show final message, and wait for 'Ok'.
 // Input:       const char *msg:    Message shown to the user.
-// Return:      inp_t:              G_TRUE.
+// Return:      inp_t:              G_TRUE / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t cli_finish(const char *msg)
 {
-    printf("%s\n", msg);
-    return G_TRUE;
+    const char *btn[] = { tr(S_OKEY), NULL };
+    const inp_t grc[] = { G_TRUE };
+
+    h_page(msg);
+    return h_buttons(NULL, btn, grc);
 }
 
 //------------------------------------------------------------------------------
@@ -323,13 +487,17 @@ inp_t cli_working(const char *msg)
 
 //------------------------------------------------------------------------------
 // Name:        cli_abort
-// Description: Show message and abort.
+// Description: Show message and abort, after 'Abort'.
 // Input:       const char *msg:    Message shown to the user.
 // Return:      -
 //------------------------------------------------------------------------------
 void cli_abort(const char *msg)
 {
-    printf("%s\n", msg);
+    const char *btn[] = { tr(S_ABRT), NULL };
+    const inp_t grc[] = { G_ABORT };
+
+    h_page(msg);
+    (void) h_buttons(NULL, btn, grc);
 }
 
 //------------------------------------------------------------------------------
@@ -419,47 +587,17 @@ inp_t cli_options(const char *msg, const char *hlp, const char **nms,
 //              const char *hlp:    Help text.
 //              const char *yes:    True string.
 //              const char *nay:    False string.
-//              bool bck:           Enable back mode, not used.
-// Return:      inp_t:              G_TRUE / G_FALSE / G_EXIT.
+//              bool bck:           Enable back mode.
+// Return:      inp_t:              G_TRUE / G_FALSE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t cli_bool(const char *msg, const char *hlp, const char *yes,
                const char *nay, bool bck)
 {
-    (void) bck;
+    const char *btn[] = { yes, nay, tr(bck ? S_BACK : S_ABRT), NULL };
+    const inp_t grc[] = { G_TRUE, G_FALSE, G_ABORT };
 
-    printf("%s\n", msg);
-    printf("Pick an option (H for help)\n");
-
-    for(;;)
-    {
-        printf("Y: %s\n", yes);
-        printf("N: %s\n", nay);
-        printf("Y or N > ");
-
-        const char *rsp = h_line();
-
-        // End of input.
-        if(!rsp)
-        {
-            return G_EXIT;
-        }
-
-        // Help.
-        if(!strcmp(rsp, "H"))
-        {
-            printf("%s\n", hlp);
-        }
-        // True.
-        else if(!strcmp(rsp, "Y") || !strcmp(rsp, "Yes"))
-        {
-            return G_TRUE;
-        }
-        // False.
-        else if(!strcmp(rsp, "N") || !strcmp(rsp, "No"))
-        {
-            return G_FALSE;
-        }
-    }
+    h_page(msg);
+    return h_buttons(hlp, btn, grc);
 }
 
 //------------------------------------------------------------------------------
@@ -659,44 +797,17 @@ void cli_complete(int32_t com)
 // Description: Get user confirmation.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
-//              bool bck:           Enable back mode, not used.
-// Return:      inp_t:              G_TRUE / G_FALSE / G_EXIT.
+//              bool bck:           Enable back mode.
+// Return:      inp_t:              G_TRUE / G_FALSE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t cli_confirm(const char *msg, const char *hlp, bool bck)
 {
-    (void) bck;
+    const char *btn[] = { tr(S_PRCD), tr(S_SKIP), tr(bck ? S_BACK : S_ABRT),
+                          NULL };
+    const inp_t grc[] = { G_TRUE, G_FALSE, G_ABORT };
 
-    printf("Confirm\n");
-    printf("%s\n", msg);
-
-    for(;;)
-    {
-        printf("Y(confirm)/N(cancel)/H(help) > ");
-
-        const char *rsp = h_line();
-
-        // End of input.
-        if(!rsp)
-        {
-            return G_EXIT;
-        }
-
-        // Help.
-        if(!strcmp(rsp, "H"))
-        {
-            printf("%s\n", hlp);
-        }
-        // Confirm.
-        else if(!strcmp(rsp, "Y"))
-        {
-            return G_TRUE;
-        }
-        // Cancel.
-        else if(!strcmp(rsp, "N"))
-        {
-            return G_FALSE;
-        }
-    }
+    h_page(msg);
+    return h_buttons(hlp, btn, grc);
 }
 
 //------------------------------------------------------------------------------
