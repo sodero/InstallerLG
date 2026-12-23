@@ -2078,14 +2078,16 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
     return G_TRUE;
 }
 
-// (effect): colors in a gradient, all of them in the last pass; the block size
-// of the passes that always run, and of the grid of the pens on the screen; the
-// block size of the last pass, which runs only if it is likely to end within
-// FX_TIME milliseconds of the first; and the size of the radial effect's table.
+// (effect): colors in a gradient, all of them in blocks of FX_FINE pixels and
+// half as many for each doubling of the block; the size of the squares of the
+// grid of the pens on the screen; the block size of the last pass on an RTG
+// screen and on a native (planar) one; and the size of the radial effect's
+// table.
 #define FX_COLORS 64
+#define FX_FINE   4
 #define FX_BLOCK  8
-#define FX_LAST   4
-#define FX_TIME   1000
+#define FX_RTG    4
+#define FX_NATIVE 16
 #define FX_LUT    512
 
 //------------------------------------------------------------------------------
@@ -2149,8 +2151,14 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
             // the next effect or the screen closes, leaving pens for
             // pictures. Elsewhere a pen a band, released when drawn.
             struct ColorMap *cm = my->Scr->ViewPort.ColorMap;
-            LONG dep = GetBitMapAttr(my->Win->RPort->BitMap, BMA_DEPTH);
-            int pal = dep <= 8, cap = pal ? (1 << dep) >> 2 : FX_COLORS;
+            struct BitMap *bm = my->Win->RPort->BitMap;
+            LONG dep = GetBitMapAttr(bm, BMA_DEPTH);
+            int pal = dep <= 8, cap = pal ? (1 << dep) >> 2 : FX_COLORS,
+
+                // A graphics card's bitmap rather than the chipset's planar
+                // one, where filling is slow: on an A1200 one fill of a 256
+                // color screen takes more than a second.
+                rtg = !(GetBitMapAttr(bm, BMA_FLAGS) & BMF_STANDARD);
 
             pcm = cm;
             pv[np++] = pn;
@@ -2246,41 +2254,29 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     lut[last] = s - 1;
                 }
 
-                // Coarse to fine, as fast as it goes: blocks from the largest
-                // power of two up to half the window's longer side down to
-                // FX_LAST, halving each pass, and twice the colors each pass
-                // up to all of them in the last. A pass's band has the color
-                // of its first band, so many blocks have their pen on the
-                // screen already: a pass draws only what changes.
-                int top = FX_BLOCK;
-                struct DateStamp ts;
-                LONG t = 0, pt = 0;
+                // Two passes: a coarse one that fills the screen at once, in
+                // blocks of the largest power of two up to half the window's
+                // longer side, then the last one, in blocks of FX_RTG pixels
+                // on an RTG screen and FX_NATIVE on a native one. A pass's
+                // band has the color of its first band, so many blocks have
+                // their pen on the screen already: the last pass draws only
+                // what changes.
+                int fin = rtg ? FX_RTG : FX_NATIVE, top = fin;
 
                 while(top * 4 <= (w > h ? w : h))
                 {
                     top <<= 1;
                 }
 
-                // The passes' time from the system clock, in ticks: Intuition's
-                // CurrentTime() may be updated only ten times a second.
-                DateStamp(&ts);
-
-                for(int bk = top; bk >= FX_LAST; bk >>= 1)
+                for(int bk = top; bk >= fin; bk = bk > fin ? fin : 0)
                 {
-                    // Colors in this pass: halved for each pass still to come.
+                    // Colors: halved for each doubling of the block above
+                    // FX_FINE, at least four.
                     int sb = s, gs = bk < FX_BLOCK ? bk : FX_BLOCK;
 
-                    for(int b = bk; b > FX_LAST && sb > 2; b >>= 1)
+                    for(int b = bk; b > FX_FINE && sb > 4; b >>= 1)
                     {
                         sb >>= 1;
-                    }
-
-                    // Passes below FX_BLOCK only if there's time: such a pass
-                    // has about four times the fills of the one before (twice
-                    // the rows, twice the band edges in each).
-                    if(bk < FX_BLOCK && t + 4 * pt > FX_TIME)
-                    {
-                        break;
                     }
 
                     if(msg->Effect & G_RADIAL)
@@ -2333,10 +2329,10 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                     SetAPen(my->Win->RPort, pv[cur]);
                                     RectFill(my->Win->RPort, x0, y, x1, y1);
 
-                                    // A grid square has one pen only down
-                                    // to FX_BLOCK. Below it, as the last
-                                    // pass, it's left as the pass before
-                                    // drew it.
+                                    // A grid square has one pen only in
+                                    // blocks of FX_BLOCK or more. Smaller
+                                    // ones come in the last pass, and leave
+                                    // it as the pass before drew it.
                                     for(int v = y / FX_BLOCK; bk >= FX_BLOCK
                                         && v <= y1 / FX_BLOCK; v++)
                                     {
@@ -2399,16 +2395,6 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                             y = e;
                         }
                     }
-
-                    // Time so far and of this pass, in milliseconds.
-                    struct DateStamp ds;
-                    DateStamp(&ds);
-                    LONG now = ((ds.ds_Days - ts.ds_Days) * 1440 +
-                               ds.ds_Minute - ts.ds_Minute) * 60000 +
-                               (ds.ds_Tick - ts.ds_Tick) * (1000 /
-                               TICKS_PER_SECOND);
-                    pt = now - t;
-                    t = now;
                 }
 
                 // Free color vector.
