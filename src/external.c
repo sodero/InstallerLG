@@ -451,11 +451,12 @@ entry_p n_sendrexx(entry_p contxt)
         h_log(contxt, tr(S_RXSN), cmd, port);
     }
 
-    // Only an error when the script wants it to be.
+    // Only an error when the script wants it to be: the command if it was
+    // sent, else the port.
     if(rc && get_num(contxt, "@strict"))
     {
         free(res);
-        ERR(ERR_EXEC, cmd);
+        ERR(snt ? ERR_EXEC : ERR_NO_PORT, snt ? cmd : port);
         R_EST;
     }
 
