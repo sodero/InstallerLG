@@ -2161,15 +2161,15 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 b1 = msg->ColorStart & 0xff, r2 = (msg->ColorEnd >> 16) & 0xff,
                 g2 = (msg->ColorEnd >> 8) & 0xff, b2 = msg->ColorEnd & 0xff,
 
-                w = my->Win->Width, h = my->Win->Height,
-
-                // Center of the radial effect, where CBM Installer 44.10 has
-                // it: 3/4 of the width, 1/5 of the height.
-                cx = w * 3 / 4, cy = h / 5, s = FX_COLORS;
+                w = my->Win->Width, h = my->Win->Height, s = FX_COLORS;
 
             // Backdrop big enough?
             if(w > 0 && h > 0)
             {
+                // Center of the radial effect, where CBM Installer 44.10 has
+                // it: 3/4 of the width, 1/5 of the height.
+                int cx = w * 3 / 4, cy = h / 5;
+
                 // Colors of the bands, the radial effect's table from
                 // distance to band, and what's on the screen: a pen for each
                 // square of FX_BLOCK pixels, 0xff before it's drawn.
