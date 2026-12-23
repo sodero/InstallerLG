@@ -275,12 +275,12 @@ int32_t h_exists(const char *name)
 //------------------------------------------------------------------------------
 const char *h_dirpart(const char *path, bool dir, bool *vol)
 {
-    // The default, cut down in place.
-    static char buf[1 << 10];
-
     *vol = false;
 
     #if defined(AMIGA) && !defined(LG_TEST)
+    // The default, cut down in place.
+    static char buf[1 << 10];
+
     // Copy path string.
     strncpy(buf, path, sizeof(buf) - 1);
     buf[sizeof(buf) - 1] = '\0';
@@ -378,7 +378,6 @@ const char *h_dirpart(const char *path, bool dir, bool *vol)
     #else
     // Elsewhere the path as it is.
     (void) dir;
-    (void) buf;
     return path;
     #endif
 }
