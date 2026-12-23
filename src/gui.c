@@ -2715,10 +2715,14 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     on[i] = FX_NONE;
                 }
 
-                // Colors of the bands and the radial effect's table from
-                // distance to band.
-                ULONG *cv = on ? malloc(s * 3 * sizeof(ULONG) + FX_LUT + 4) :
-                            NULL;
+                // Colors of the bands, the pens' colors for LoadRGB32() (a
+                // count and first pen, then RGB, for each; 0 at the end), two
+                // rows of runs of the radial effect (each x0, x1, pen index,
+                // top: a row has gw at most) and its table from distance to
+                // band.
+                ULONG *cv = on ? malloc((s * 3 + FX_COLORS * 4 + 1) *
+                                        sizeof(ULONG) + 8 * gw *
+                                        sizeof(UWORD) + FX_LUT + 4) : NULL;
 
                 // Release pen and bail on OOM.
                 if(!cv)
@@ -2728,7 +2732,9 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     return G_ERR;
                 }
 
-                UBYTE *lut = (UBYTE *) (cv + s * 3);
+                ULONG *tb = cv + s * 3;
+                UWORD *rn = (UWORD *) (tb + FX_COLORS * 4 + 1);
+                UBYTE *lut = (UBYTE *) (rn + 8 * gw);
 
                 // Compute gradient, first to last color, in integers: on m68k
                 // floats are computed by mathieeesingbas.library, and the
@@ -2805,13 +2811,21 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     np++;
                 }
 
-                // Each pen the color of the middle of its bands.
+                // Each pen the color of the middle of its bands, all of them
+                // with one call: the display is updated once, not once a pen.
+                ULONG *t = tb;
+
                 for(int k = 0; k < np; k++)
                 {
                     int c = (2 * k + 1) * s / (2 * np) * 3;
-                    SetRGB32(&my->Scr->ViewPort, pv[k], cv[c], cv[c + 1],
-                             cv[c + 2]);
+                    *t++ = 1UL << 16 | (ULONG) pv[k];
+                    *t++ = cv[c];
+                    *t++ = cv[c + 1];
+                    *t++ = cv[c + 2];
                 }
+
+                *t = 0;
+                LoadRGB32(&my->Scr->ViewPort, tb);
 
                 // The radial effect's table. The first color (the script's
                 // second) in the middle, the last at the power of two above
@@ -2874,26 +2888,30 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 
                     if(msg->Effect & G_RADIAL)
                     {
-                        // Blocks of bk pixels: the squared distance of a
-                        // block's center is the last one's plus a step. A run
-                        // of blocks with one pen is one rectangle.
                         // The pen of each band in this pass: the pass's
                         // band's first, looked up per block, not computed.
                         UBYTE kt[FX_COLORS];
-                        int bb = 2 * bk * bk;
+                        int bb = 2 * bk * bk, npr = 0;
 
                         for(int b = 0; b < s; b++)
                         {
                             kt[b] = b * sb / s * s / sb * np / s;
                         }
 
+                        // A row's runs wait for the row below (pr, npr of
+                        // them): one that goes on there with the same span
+                        // and pen is one fill with it.
+                        UWORD *pr = rn, *nr = rn + 4 * gw;
+
+                        // Blocks of bk pixels: the squared distance of a
+                        // block's center is the last one's plus a step. A run
+                        // of blocks with one pen is one rectangle.
                         for(int y = 0; y < h; y += bk)
                         {
                             int dx = bk / 2 - cx, dy = y + bk / 2 - cy,
                                 d = dx * dx + dy * dy,
                                 st = 2 * bk * dx + bk * bk,
-                                y1 = y + bk < h ? y + bk - 1 : h - 1,
-                                x0 = 0, cur = -1;
+                                x0 = 0, cur = -1, nnr = 0, q = 0;
 
                             // The grid's row of the blocks' first squares.
                             const UWORD *row = on + y / FX_BLOCK * gw;
@@ -2927,17 +2945,57 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                     continue;
                                 }
 
-                                // Draw the run in its pen.
+                                // The run ends: the row above's from here
+                                // on if it's the same.
                                 if(cur >= 0)
                                 {
-                                    h_fx_fill(my->Win->RPort, rtg, on, gw,
-                                              x0, y, x < w ? x - 1 : w - 1,
-                                              y1, pv[cur]);
+                                    UWORD *n = nr + 4 * nnr++;
+
+                                    n[0] = (UWORD) x0;
+                                    n[1] = (UWORD) (x < w ? x - 1 : w - 1);
+                                    n[2] = (UWORD) cur;
+                                    n[3] = (UWORD) y;
+
+                                    while(q < npr && pr[4 * q] < x0)
+                                    {
+                                        q++;
+                                    }
+
+                                    if(q < npr && pr[4 * q] == n[0] &&
+                                       pr[4 * q + 1] == n[1] &&
+                                       pr[4 * q + 2] == n[2])
+                                    {
+                                        n[3] = pr[4 * q + 3];
+                                        pr[4 * q + 2] = FX_NONE;
+                                    }
                                 }
 
                                 cur = k;
                                 x0 = x;
                             }
+
+                            // Draw the row above's runs that end there.
+                            for(const UWORD *p = pr; p < pr + 4 * npr; p += 4)
+                            {
+                                if(p[2] != FX_NONE)
+                                {
+                                    h_fx_fill(my->Win->RPort, rtg, on, gw,
+                                              p[0], p[3], p[1], y - 1,
+                                              pv[p[2]]);
+                                }
+                            }
+
+                            UWORD *sw = pr;
+                            pr = nr;
+                            nr = sw;
+                            npr = nnr;
+                        }
+
+                        // And the last row's.
+                        for(const UWORD *p = pr; p < pr + 4 * npr; p += 4)
+                        {
+                            h_fx_fill(my->Win->RPort, rtg, on, gw, p[0], p[3],
+                                      p[1], h - 1, pv[p[2]]);
                         }
                     }
                     else
