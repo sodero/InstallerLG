@@ -222,7 +222,7 @@ CLASS_DEF(IG)
     UWORD *FxOn;
 
     // Widgets.
-    Object *ExpertLevel, *UserLevel, *Progress, *Pretend, *Bottom, *String,
+    Object *ExpertLevel, *UserLevel, *Levels, *Progress, *Pretend, *Bottom, *String,
         *Number, *Empty, *Text, *List, *Log, *Top, *Ask, *Yes, *No, *AbortYes,
         *Abort, *AbortOnly, *AbortRun, *YesNo;
 
@@ -1383,20 +1383,25 @@ MUIDSP IGWelcome(Class *cls, Object *obj, struct MUIP_IG_Welcome *msg)
         set(my->UserLevel, MUIA_Disabled, TRUE);
     }
     // If the minimum user level is set to 'average', show 'average' and
-    // 'expert' only.
+    // 'expert' only: the other page of the two radios. Not by hiding one and
+    // showing the other (MUIA_ShowMe) while the page they're on is hidden:
+    // on MUI 3.8 that left a hole of the background in the window's title
+    // bar, over the radios' left edge, for the rest of the run (CyberGraphX
+    // V4 Update on the test machine, 2026-12-23).
     else if(msg->MinLevel == 1)
     {
-        // Hide the full one.
-        set(my->UserLevel, MUIA_ShowMe, FALSE);
-        set(my->ExpertLevel, MUIA_ShowMe, TRUE);
+        set(my->Levels, MUIA_Group_ActivePage, 1);
 
         // Take minimum user level into account.
         set(my->ExpertLevel, MUIA_Radio_Active,
            *((int32_t *) msg->Level) - 1);
     }
 
-    // Set the current user level.
-    set(my->UserLevel, MUIA_Radio_Active, *((int32_t *) msg->Level));
+    // Set the current user level, on the radio that shows.
+    if(msg->MinLevel != 1)
+    {
+        set(my->UserLevel, MUIA_Radio_Active, *((int32_t *) msg->Level));
+    }
 
 
     // Show welcome page.
@@ -4910,7 +4915,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
 {
     // Temp widgets.
     Object *el, *ul, *fp, *pr, *st, *nm, *bp, *em, *tx, *ls, *lg, *tp, *af,
-        *ys, *no, *ya, *ab, *ao, *ar, *yn, *kp = NULL;
+        *ys, *no, *ya, *ab, *ao, *ar, *yn, *kp = NULL, *lv = NULL;
 
     // Radio button strings.
     static const char *lev[4], *pre[3], *log[3];
@@ -5070,14 +5075,19 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                         MUIC_Group,
                         MUIA_Group_Horiz, TRUE,
                         MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
-                        MUIA_Group_Child, ul = (Object *) MUI_NewObject(
-                            MUIC_Radio,
-                            MUIA_Radio_Entries, lev,
-                            TAG_END),
-                        MUIA_Group_Child, el = (Object *) MUI_NewObject(
-                            MUIC_Radio,
-                            MUIA_ShowMe, FALSE,
-                            MUIA_Radio_Entries, lev + 1,
+                        // The user levels: all three, or from 'average'
+                        // on (IGWelcome).
+                        MUIA_Group_Child, lv = MUI_NewObject(
+                            MUIC_Group,
+                            MUIA_Group_PageMode, TRUE,
+                            MUIA_Group_Child, ul = (Object *) MUI_NewObject(
+                                MUIC_Radio,
+                                MUIA_Radio_Entries, lev,
+                                TAG_END),
+                            MUIA_Group_Child, el = (Object *) MUI_NewObject(
+                                MUIC_Radio,
+                                MUIA_Radio_Entries, lev + 1,
+                                TAG_END),
                             TAG_END),
                         MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
                         TAG_END),
@@ -5342,6 +5352,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
             my->MenuAboutMUI = mm;
             my->MenuQuit = mq;
             my->ExpertLevel = el;
+            my->Levels = lv;
             my->AbortOnly = ao;
             my->UserLevel = ul;
             my->Progress = fp;
