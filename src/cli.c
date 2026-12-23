@@ -22,6 +22,12 @@
 #include <stdlib.h>
 #include <string.h>
 
+#if defined(AMIGA) && !defined(LG_TEST)
+# include <proto/dos.h>
+#else
+# include <unistd.h>
+#endif
+
 // The most options (askoptions) can have, one bit each.
 #define LG_MAXOPTS 32
 
@@ -44,7 +50,8 @@ static char inp[1 << 10];
 //------------------------------------------------------------------------------
 // Name:        h_line
 // Description: Read a line from standard input. What doesn't fit in the
-//              buffer is dropped.
+//              buffer is dropped. Lines that aren't typed, from a file, are
+//              shown as if they were.
 // Input:       -
 // Return:      char *:         The line, without its newline, or NULL at the
 //                              end of the input.
@@ -54,9 +61,23 @@ static char *h_line(void)
     // Prompts end without a newline.
     fflush(stdout);
 
+    // Answers typed in a console are on the screen already, answers from a
+    // file are not.
+#if defined(AMIGA) && !defined(LG_TEST)
+    bool ech = IsInteractive(Input()) == DOSFALSE;
+#else
+    bool ech = !isatty(fileno(stdin));
+#endif
+
     // End of input or error.
     if(!fgets(inp, sizeof(inp), stdin))
     {
+        // End the prompt's line, as Enter does in a console.
+        if(ech)
+        {
+            printf("\n");
+        }
+
         return NULL;
     }
 
@@ -75,6 +96,14 @@ static char *h_line(void)
 
     // Remove the newline.
     inp[len] = '\0';
+
+    // Show answers from a file as if they were typed, so that what comes next
+    // starts on a line of its own.
+    if(ech)
+    {
+        printf("%s\n", inp);
+    }
+
     return inp;
 }
 
