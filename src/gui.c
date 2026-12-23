@@ -2092,36 +2092,49 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
 #define FX_NONE   0xffff
 
 //------------------------------------------------------------------------------
-// Name:        h_fx_mask
-// Description: Set the write mask for an (effect) fill: on a native (planar)
-//              screen only the bitplanes where the pens on the screen differ
-//              from the new one, as the grid of the pens on the screen has
-//              them; all of them where that isn't known, and on an RTG screen,
-//              which has no planes.
+// Name:        h_fx_fill
+// Description: An (effect) fill, and the grid of the pens on the screen set to
+//              its pen. On a native (planar) screen it writes only the
+//              bitplanes where the pens it covers differ from its own, all of
+//              them where that isn't known; on an RTG screen, which has no
+//              planes, all of them. The grid's rows are walked with a pointer:
+//              on a 68000 a multiplication is a library call.
 // Input:       struct RastPort *rp:    The backdrop's RastPort.
 //              int rtg:                RTG screen?
-//              const UWORD *on:        The grid, a pen a square.
+//              UWORD *on:              The grid, a pen a square.
 //              int gw:                 Squares in a row of the grid.
 //              int x0, y0, x1, y1:     The fill.
-//              const LONG *pv:         The pens.
-//              int k:                  The fill's pen index.
+//              LONG pen:               The pen.
 // Return:      -
 //------------------------------------------------------------------------------
-static void h_fx_mask(struct RastPort *rp, int rtg, const UWORD *on, int gw,
-                      int x0, int y0, int x1, int y1, const LONG *pv, int k)
+static void h_fx_fill(struct RastPort *rp, int rtg, UWORD *on, int gw, int x0,
+                      int y0, int x1, int y1, LONG pen)
 {
+    UWORD *r0 = on + y0 / FX_BLOCK * gw;
+    const UWORD *r1 = on + y1 / FX_BLOCK * gw;
+    int u0 = x0 / FX_BLOCK, u1 = x1 / FX_BLOCK;
     ULONG wm = rtg ? 0xff : 0;
 
-    for(int v = y0 / FX_BLOCK; wm != 0xff && v <= y1 / FX_BLOCK; v++)
+    for(const UWORD *r = r0; wm != 0xff && r <= r1; r += gw)
     {
-        for(int u = x0 / FX_BLOCK; u <= x1 / FX_BLOCK; u++)
+        for(int u = u0; u <= u1; u++)
         {
-            ULONG o = on[v * gw + u];
-            wm |= o == FX_NONE ? 0xff : (o ^ (ULONG) pv[k]) & 0xff;
+            ULONG o = r[u];
+            wm |= o == FX_NONE ? 0xff : (o ^ (ULONG) pen) & 0xff;
         }
     }
 
     SetWriteMask(rp, wm);
+    SetAPen(rp, pen);
+    RectFill(rp, x0, y0, x1, y1);
+
+    for(UWORD *r = r0; r <= r1; r += gw)
+    {
+        for(int u = u0; u <= u1; u++)
+        {
+            r[u] = (UWORD) pen;
+        }
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -2336,7 +2349,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 // second) in the middle, the last at the power of two above
                 // the squared distance of the lower left corner, as in 44.10.
                 // The table turns a squared distance, shifted to fit, into a
-                // band. No square roots.
+                // band. No square roots, and no divisions: on a 68000 they're
+                // library calls.
                 int sh = 0, last = 0;
 
                 if(msg->Effect & G_RADIAL)
@@ -2351,9 +2365,15 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     sh = bits > 9 ? bits - 9 : 0;
                     last = (1 << bits) >> sh;
 
-                    for(int i = 0; i < last; i++)
+                    // lut[i] = i * s / last, the remainder carried on.
+                    for(int i = 0, b = 0, n = 0; i < last; i++)
                     {
-                        lut[i] = i * s / last;
+                        lut[i] = b;
+
+                        for(n += s; n >= last; n -= last)
+                        {
+                            b++;
+                        }
                     }
 
                     lut[last] = s - 1;
@@ -2389,6 +2409,16 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                         // Blocks of bk pixels: the squared distance of a
                         // block's center is the last one's plus a step. A run
                         // of blocks with one pen is one rectangle.
+                        // The pen of each band in this pass: the pass's
+                        // band's first, looked up per block, not computed.
+                        UBYTE kt[FX_COLORS];
+                        int bb = 2 * bk * bk;
+
+                        for(int b = 0; b < s; b++)
+                        {
+                            kt[b] = b * sb / s * s / sb * np / s;
+                        }
+
                         for(int y = 0; y < h; y += bk)
                         {
                             int dx = bk / 2 - cx, dy = y + bk / 2 - cy,
@@ -2397,6 +2427,9 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                 y1 = y + bk < h ? y + bk - 1 : h - 1,
                                 x0 = 0, cur = -1;
 
+                            // The grid's row of the blocks' first squares.
+                            const UWORD *row = on + y / FX_BLOCK * gw;
+
                             // One more step than there are blocks, to draw the
                             // last run.
                             for(int x = 0; x < w + bk; x += bk)
@@ -2404,7 +2437,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                 int i = d >> sh, k = -1;
 
                                 d += st;
-                                st += 2 * bk * bk;
+                                st += bb;
 
                                 // The pen of the block's band, or a gap if
                                 // that's on the screen already. Not in the
@@ -2412,11 +2445,9 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                 // a block's squares in different pens.
                                 if(x < w)
                                 {
-                                    k = lut[i < last ? i : last] * sb / s * s /
-                                        sb * np / s;
+                                    k = kt[lut[i < last ? i : last]];
 
-                                    if(bk < top && on[y / FX_BLOCK * gw +
-                                       x / FX_BLOCK] == pv[k])
+                                    if(bk < top && row[x / FX_BLOCK] == pv[k])
                                     {
                                         k = -2;
                                     }
@@ -2431,25 +2462,9 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                 // Draw the run in its pen.
                                 if(cur >= 0)
                                 {
-                                    int x1 = x < w ? x - 1 : w - 1;
-
-                                    // On a native screen, only the planes
-                                    // where the pens on the screen differ
-                                    // from the run's: all before any.
-                                    h_fx_mask(my->Win->RPort, rtg, on, gw,
-                                              x0, y, x1, y1, pv, cur);
-                                    SetAPen(my->Win->RPort, pv[cur]);
-                                    RectFill(my->Win->RPort, x0, y, x1, y1);
-
-                                    for(int v = y / FX_BLOCK;
-                                        v <= y1 / FX_BLOCK; v++)
-                                    {
-                                        for(int u = x0 / FX_BLOCK;
-                                            u <= x1 / FX_BLOCK; u++)
-                                        {
-                                            on[v * gw + u] = (UWORD) pv[cur];
-                                        }
-                                    }
+                                    h_fx_fill(my->Win->RPort, rtg, on, gw,
+                                              x0, y, x < w ? x - 1 : w - 1,
+                                              y1, pv[cur]);
                                 }
 
                                 cur = k;
@@ -2481,21 +2496,9 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                 // Draw the run so far.
                                 if(y0 >= 0)
                                 {
-                                    int y1 = (y < e ? y : e) - 1;
-
-                                    h_fx_mask(my->Win->RPort, rtg, on, gw, 0,
-                                              y0, w - 1, y1, pv, k);
-                                    SetAPen(my->Win->RPort, pv[k]);
-                                    RectFill(my->Win->RPort, 0, y0, w - 1, y1);
-
-                                    for(int v = y0 / FX_BLOCK;
-                                        v <= y1 / FX_BLOCK; v++)
-                                    {
-                                        for(int u = 0; u < gw; u++)
-                                        {
-                                            on[v * gw + u] = (UWORD) pv[k];
-                                        }
-                                    }
+                                    h_fx_fill(my->Win->RPort, rtg, on, gw, 0,
+                                              y0, w - 1, (y < e ? y : e) - 1,
+                                              pv[k]);
 
                                     y0 = -1;
                                 }
