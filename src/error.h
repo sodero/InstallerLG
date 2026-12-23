@@ -77,7 +77,7 @@ typedef enum
     ERR_EMPTY_CLAUSE,           // 40
     ERR_BAD_OPTION,             // 41
     ERR_VAL_INVALID,            // 42
-    ERR_NO_PORT                 // 43
+    ERR_REXX_SEND               // 43
 } err_t;
 
 //------------------------------------------------------------------------------
