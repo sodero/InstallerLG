@@ -4296,6 +4296,15 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                 scr->Width, WA_Height, scr->Height, TAG_END);
         }
 
+        // The screen's bitmap may hold what an earlier screen left in the
+        // same memory, and the backdrop isn't drawn until the script's
+        // (effect) runs: clear it to the background color first.
+        if(win)
+        {
+            SetAPen(win->RPort, 0);
+            RectFill(win->RPort, 0, 0, win->Width - 1, win->Height - 1);
+        }
+
         if(!scr || !win)
         {
             // Unknown error.
