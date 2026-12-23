@@ -846,8 +846,8 @@ inp_t cli_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
 // Description: Get directory name from user.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
-//              bool pth:           Allow non-existing default, not used.
-//              bool dsk:           Show drive list first, not used.
+//              bool pth:           Allow non-existing default.
+//              bool dsk:           Show drive list first.
 //              bool asn:           Assigns can satisfy the request as well,
 //                                  not used.
 //              const char *def:    Default value.
@@ -858,11 +858,14 @@ inp_t cli_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
 inp_t cli_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
                  const char *def, bool bck, const char **ret)
 {
-    (void) pth;
-    (void) dsk;
+    bool vol = false;
+
     (void) asn;
 
-    return h_ask_text(msg, hlp, def, bck, ret);
+    // As in MUI, without (disk) and (newpath) the default is the nearest dir
+    // that exists, as the CBM installer's requester gives it back.
+    return h_ask_text(msg, hlp, dsk || pth ? def : h_dirpart(def, true, &vol),
+                      bck, ret);
 }
 
 //------------------------------------------------------------------------------
@@ -870,8 +873,8 @@ inp_t cli_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
 // Description: Get filename from user.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
-//              bool pth:           Allow non-existing default, not used.
-//              bool dsk:           Show drive list first, not used.
+//              bool pth:           Allow non-existing default.
+//              bool dsk:           Show drive list first.
 //              const char *def:    Default value.
 //              bool bck:           Enable back mode.
 //              const char **ret:   Out: file name.
@@ -880,10 +883,13 @@ inp_t cli_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
 inp_t cli_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
                   const char *def, bool bck, const char **ret)
 {
-    (void) pth;
-    (void) dsk;
+    bool vol = false;
 
-    return h_ask_text(msg, hlp, def, bck, ret);
+    // As in MUI, without (disk) and (newpath) the default is the nearest dir
+    // that exists, with a '/' and the file's name if the file doesn't exist,
+    // as the CBM installer's requester gives it back.
+    return h_ask_text(msg, hlp, dsk || pth ? def : h_dirpart(def, false, &vol),
+                      bck, ret);
 }
 
 //------------------------------------------------------------------------------
