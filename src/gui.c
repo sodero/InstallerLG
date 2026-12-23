@@ -47,9 +47,14 @@
 # include <proto/intuition.h>
 # include <proto/muimaster.h>
 # include <proto/utility.h>
+// The base of muimaster.library, opened by gui_init(), not by the start-up
+// code, which on AmigaOS 3 would stop with an error if there were no MUI, also
+// when it isn't used (NOGUI).
+# if defined(__amigaos3__) || defined(__amigaos4__)
+   struct Library *MUIMasterBase;
+# endif
 # ifdef __amigaos4__
 #  include <dos/obsolete.h>
-   struct Library *MUIMasterBase;
    struct MUIMasterIFace *IMUIMaster;
 # endif
 // (effect) in true color on an RTG screen of more than 256 colors, with
@@ -6012,9 +6017,6 @@ inp_t gui_init(bool scr)
     }
 
 #if defined(AMIGA) && !defined(LG_TEST)
-# ifdef __amigaos4__
-    struct Library *
-# endif /* __amigaos4__ */
 # if defined(__amigaos3__) || defined(__amigaos4__)
     MUIMasterBase = OpenLibrary("muimaster.library", LG_MUI_VMIN);
 # endif /* __amigaos3__ || __amigaos4__ */
