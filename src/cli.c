@@ -6,8 +6,7 @@
 // use standard input and standard output. Each page shows its message and
 // asks for an answer: a button, by its name or the start of it, Enter for the
 // one in brackets, and '?' for help. Anything that has to do with the display
-// is left out. Pages that ask for a value take one besides the buttons. The
-// user level is always expert, without pretend mode.
+// is left out. Pages that ask for a value take one besides the buttons.
 //------------------------------------------------------------------------------
 // Copyright (C) 2018-2026 The InstallerLG contributors
 // Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1
@@ -694,29 +693,150 @@ inp_t cli_number(const char *msg, const char *hlp, int32_t min, int32_t max,
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_radio
+// Description: Show a group of radio buttons, numbered after 'num', or, if it
+//              can't be changed, without numbers, as MUI shows it disabled.
+// Input:       const char **nms:   The buttons.
+//              int32_t cnt:        The number of buttons.
+//              int32_t sel:        The index of the one selected.
+//              int32_t num:        The number before the first button.
+//              bool off:           Disabled.
+// Return:      int32_t:            The number of the last button, 'num' if
+//                                  disabled.
+//------------------------------------------------------------------------------
+static int32_t h_radio(const char **nms, int32_t cnt, int32_t sel, int32_t num,
+                       bool off)
+{
+    for(int32_t ndx = 0; ndx < cnt; ndx++)
+    {
+        const char *mrk = ndx == sel ? "(*)" : "( )";
+
+        if(off)
+        {
+            printf("    %s %s\n", mrk, nms[ndx]);
+        }
+        else
+        {
+            printf("  %d %s %s\n", (int) ++num, mrk, nms[ndx]);
+        }
+    }
+
+    return num;
+}
+
+//------------------------------------------------------------------------------
 // Name:        cli_welcome
-// Description: Show welcome message. The user level is set to expert, and
-//              pretend mode is turned off.
+// Description: Show welcome message and prompt for user level / installer
+//              mode, on two pages as in MUI: the user level, from the minimum
+//              one, then, above Novice, pretend mode and logging. A number
+//              picks a level and proceeds; on the second page it selects and
+//              the page is shown again. Enter proceeds. Note that the 'lvl',
+//              'lgf', and 'prt' parameters act as both input and output.
 // Input:       const char *msg:    Welcome message.
-//              int32_t *lvl:       Out: user level.
-//              int32_t *lgf:       Log settings, not used.
-//              int32_t *prt:       Out: pretend mode.
-//              int32_t min:        Minimum user level, not used.
-//              bool npr:           Disable pretend mode, not used.
-//              bool nlg:           Disable logging, not used.
-// Return:      inp_t:              G_TRUE.
+//              int32_t *lvl:       User level return and input value.
+//              int32_t *lgf:       Log settings return and input value.
+//              int32_t *prt:       Pretend mode return and input value.
+//              int32_t min:        Minimum user level.
+//              bool npr:           Disable pretend mode.
+//              bool nlg:           Disable logging.
+// Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t cli_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
                   int32_t min, bool npr, bool nlg)
 {
-    (void) lgf;
-    (void) min;
-    (void) npr;
-    (void) nlg;
+    const char *btn[] = { tr(S_PRCD), tr(S_ABRT), NULL },
+               *lev[] = { tr(S_ULNV), tr(S_ULIN), tr(S_ULEX) },
+               *pre[] = { tr(S_INRL), tr(S_INDR) },
+               *log[] = { tr(S_NOLG), tr(S_SILG) };
 
-    printf("%s", msg);
-    *lvl = 2;
-    *prt = 0;
+    // As in MUI: from Average, Average and Expert only. At Expert all three,
+    // but with no choice to be made.
+    int32_t fst = min == 1 ? 1 : 0, sel = *lvl - fst, ans = 0;
+
+    h_page(msg);
+
+    for(;;)
+    {
+        (void) h_radio(lev + fst, 3 - fst, sel, 0, min == 2);
+
+        const char *val = NULL;
+        ans = h_answer(NULL, btn, LG_ANS_NUM, &val);
+
+        // A value: the number of a level picks it and proceeds.
+        if(ans == LG_ANS_VALUE)
+        {
+            int32_t num = 0;
+
+            if(min == 2 || !h_number(val, &num) || num < 1 ||
+               num > 3 - fst)
+            {
+                // No such number, ask again.
+                continue;
+            }
+
+            sel = num - 1;
+            ans = 0;
+        }
+
+        break;
+    }
+
+    if(ans)
+    {
+        return ans == LG_ANS_END ? G_EXIT : G_ABORT;
+    }
+
+    *lvl = sel + fst;
+
+    // Don't show logging and pretend mode settings to 'Novice' users.
+    if(!*lvl)
+    {
+        return G_TRUE;
+    }
+
+    // Like MUI, start with the settings given, unless disabled.
+    int32_t psl = npr ? 0 : *prt, lsl = nlg ? 0 : *lgf;
+
+    printf("\n");
+
+    for(;;)
+    {
+        // Numbered on from the end of the first group.
+        int32_t mid = h_radio(pre, 2, psl, 0, npr);
+        (void) h_radio(log, 2, lsl, mid, nlg);
+
+        const char *val = NULL;
+        ans = h_answer(NULL, btn, LG_ANS_NUM, &val);
+
+        // Buttons and the end of the input.
+        if(ans != LG_ANS_VALUE)
+        {
+            break;
+        }
+
+        // A value: the number of a setting selects it.
+        int32_t num = 0;
+
+        if(h_number(val, &num) && num > 0)
+        {
+            if(num <= mid)
+            {
+                psl = num - 1;
+            }
+            else if(num <= mid + (nlg ? 0 : 2))
+            {
+                lsl = num - mid - 1;
+            }
+        }
+    }
+
+    if(ans)
+    {
+        return ans == LG_ANS_END ? G_EXIT : G_ABORT;
+    }
+
+    *prt = psl;
+    *lgf = lsl;
     return G_TRUE;
 }
 
