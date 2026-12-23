@@ -1791,6 +1791,16 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
             }
             else
             {
+                // Aborted or quit by the user. Like the CBM installer, which
+                // keeps only whole files (44.10, the test machine,
+                // 2026-12-23), remove what was written of this one, unless
+                // it was all written.
+                if(!feof(file))
+                {
+                    h_fclose(&dest);
+                    (void) remove(dst);
+                }
+
                 break;
             }
         }
