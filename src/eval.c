@@ -519,6 +519,9 @@ entry_p invoke(entry_p entry)
     return ret;
 }
 
+// Did run() fail to start the GUI? Refer to run_failed().
+static bool failed;
+
 //------------------------------------------------------------------------------
 // Name:        run
 // Description: Run script. Setup and teardown of everything, GUI included.
@@ -576,8 +579,25 @@ void run(entry_p entry)
         // GUI teardown.
         gui_exit();
     }
+    else
+    {
+        // Nothing was run. Refer to run_failed() and main().
+        failed = true;
+    }
 
     // i18n and AST teardown.
     locale_exit();
     del(entry);
+}
+
+//------------------------------------------------------------------------------
+// Name:        run_failed
+// Description: Tell whether run() couldn't start the GUI, so that nothing was
+//              run. main() returns a FAIL then, refer to main().
+// Input:       -
+// Return:      bool:   'true' if the GUI couldn't be started.
+//------------------------------------------------------------------------------
+bool run_failed(void)
+{
+    return failed;
 }
