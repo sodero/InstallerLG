@@ -2282,11 +2282,14 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 }
 
                 // On a native screen, the pens as a run at a multiple of its
-                // length, the lowest that's free, the bands in Gray code
-                // order: neighbouring bands then differ in one bitplane, and
-                // a fill writes only the planes that change (see the write
-                // mask below), few from the background pen too. The first
-                // pen goes back unless it's in the run.
+                // length, the lowest that's free, so that a fill writes only
+                // the planes that change (see the write mask below), few from
+                // the background pen too. Four pens or fewer in Gray code
+                // order, each band one plane from the next; more in order,
+                // as the coarse pass's four colors, every fourth pen, then
+                // have fewer bits set, which saves more (harness, 640x512 at
+                // 256 colors: 0.29 screens of plane writes, 0.33 in Gray code
+                // order). The first pen goes back unless it's in the run.
                 int r = cap < s ? cap : s;
 
                 for(int b = r; !rtg && r > 1 && np == 1 && b + r <= 1 << dep;
@@ -2328,7 +2331,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 
                     for(np = 0; np < r; np++)
                     {
-                        pv[np] = b + (np ^ (np >> 1));
+                        pv[np] = b + (r > 4 ? np : np ^ (np >> 1));
                     }
                 }
 
