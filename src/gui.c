@@ -2546,8 +2546,11 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
         else
         {
             // Rows from the first color to the last, top down. Coarse: four
-            // bands, each the color of its first row. Fine: a fill for each
-            // run of rows of one color.
+            // bands, each the color of its first row. Fine: bands of FX_PIX
+            // rows, as the radial's blocks, each the color of its middle row;
+            // a run of bands of one color is one fill. A fill for every row
+            // that changes color took three times master's pens (uaegfx
+            // 960x540x24, a 68030 at A1200 speed: 0.15 s an effect, 0.05).
             int dh = h > 1 ? h - 1 : 1;
 
             for(int j = 0; j < 4; j++)
@@ -2561,13 +2564,18 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
                 }
             }
 
-            for(int y0 = 0, y = 1; y <= h; y++)
-            {
-                ULONG c = h_fx_mix(c1, c2, y0, dh);
+            ULONG cur = h_fx_mix(c1, c2, FX_PIX / 2 < h ? FX_PIX / 2 : h - 1,
+                                 dh);
 
-                if(y == h || h_fx_mix(c1, c2, y, dh) != c)
+            for(int y0 = 0, y = FX_PIX; y0 < h; y += FX_PIX)
+            {
+                int m = y + FX_PIX / 2 < h ? y + FX_PIX / 2 : h - 1;
+                ULONG c = y < h ? h_fx_mix(c1, c2, m, dh) : ~(ULONG) 0;
+
+                if(c != cur)
                 {
-                    h_fx_rect(rp, cgx, 0, y0, w - 1, y - 1, c);
+                    h_fx_rect(rp, cgx, 0, y0, w - 1, (y < h ? y : h) - 1, cur);
+                    cur = c;
                     y0 = y;
                 }
             }
