@@ -6,7 +6,7 @@
 // use standard input and standard output. Each page shows its message and
 // asks for an answer: a button, by its name or the start of it, Enter for the
 // one in brackets, and '?' for help. Anything that has to do with the display
-// is left out. Pages that ask for a value have no 'Abort' or 'Back' yet. The
+// is left out. Pages that ask for a value take one besides the buttons. The
 // user level is always expert, without pretend mode.
 //------------------------------------------------------------------------------
 // Copyright (C) 2018-2026 The InstallerLG contributors
@@ -134,32 +134,6 @@ static int32_t h_count(const char **nms)
     }
 
     return cnt;
-}
-
-//------------------------------------------------------------------------------
-// Name:        h_list
-// Description: Show a list of strings, numbered from zero.
-// Input:       const char **nms:   NULL terminated list of strings.
-//              const int32_t *sel: Bitmap of the selected strings, NULL to
-//                                  show the strings without selection marks.
-//                                  With a bitmap, no more strings than it has
-//                                  bits are shown.
-// Return:      -
-//------------------------------------------------------------------------------
-static void h_list(const char **nms, const int32_t *sel)
-{
-    for(int32_t ndx = 0; nms[ndx] && (!sel || ndx < LG_MAXOPTS); ndx++)
-    {
-        if(sel)
-        {
-            printf("%d: [%c] - %s\n", (int) ndx,
-                   ((uint32_t) *sel & (1u << ndx)) ? 'X' : ' ', nms[ndx]);
-        }
-        else
-        {
-            printf("%d: %s\n", (int) ndx, nms[ndx]);
-        }
-    }
 }
 
 //------------------------------------------------------------------------------
@@ -315,111 +289,96 @@ static inp_t h_buttons(const char *hlp, const char **btn, const inp_t *grc)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_ask_number
-// Description: Ask for a number within a range.
-// Input:       const char *msg:    Message shown to the user.
-//              const char *hlp:    Help text.
-//              const char **nms:   Strings to show before each prompt, or
-//                                  NULL.
-//              int32_t min:        Minimum value.
-//              int32_t max:        Maximum value.
-//              int32_t def:        Default value.
-//              int32_t *ret:       Out: the number.
-// Return:      inp_t:              G_TRUE / G_EXIT.
+// Name:        h_list
+// Description: Show a list of strings to pick from, numbered from 1. Empty
+//              strings are hidden and get no number, like the options MUI
+//              hides.
+// Input:       const char **nms:   List of strings.
+//              int32_t cnt:        The number of strings to show.
+//              int32_t sel:        The selection: a bitmap with 'rad' false,
+//                                  else the index of the string selected, or
+//                                  -1 for none.
+//              bool rad:           One string (radio buttons) or any number
+//                                  (checkboxes).
+// Return:      -
 //------------------------------------------------------------------------------
-static inp_t h_ask_number(const char *msg, const char *hlp, const char **nms,
-                          int32_t min, int32_t max, int32_t def, int32_t *ret)
+static void h_list(const char **nms, int32_t cnt, int32_t sel, bool rad)
 {
-    printf("%s\n", msg);
-    printf("Choose a number between %d and %d (default is %d, H for help)\n",
-           (int) min, (int) max, (int) def);
+    int32_t num = 0;
 
-    for(;;)
+    for(int32_t ndx = 0; ndx < cnt; ndx++)
     {
-        // Show the choices, if any.
-        if(nms)
+        // Hidden.
+        if(!*nms[ndx])
         {
-            h_list(nms, NULL);
+            continue;
         }
 
-        printf("Enter number > ");
+        // Selected?
+        bool sld = rad ? ndx == sel : ((uint32_t) sel & (1u << ndx)) != 0;
 
-        const char *rsp = h_line();
-        int32_t num = 0;
-
-        // End of input.
-        if(!rsp)
-        {
-            return G_EXIT;
-        }
-
-        // Help.
-        if(!strcmp(rsp, "H"))
-        {
-            printf("%s\n", hlp);
-        }
-        // Default.
-        else if(!*rsp)
-        {
-            *ret = def;
-            return G_TRUE;
-        }
-        // Number.
-        else if(h_number(rsp, &num))
-        {
-            if(num >= min && num <= max)
-            {
-                *ret = num;
-                return G_TRUE;
-            }
-
-            printf("Number should be between %d and %d\n", (int) min,
-                   (int) max);
-        }
+        printf("  %d %s %s\n", (int) ++num, rad ? (sld ? "(*)" : "( )") :
+               (sld ? "[x]" : "[ ]"), nms[ndx]);
     }
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_item
+// Description: Find a string of a list by the number h_list() shows.
+// Input:       const char **nms:   List of strings.
+//              int32_t cnt:        The number of strings shown.
+//              const char *str:    The number, as typed.
+// Return:      int32_t:            The index of the string, or -1 if there's
+//                                  no such number.
+//------------------------------------------------------------------------------
+static int32_t h_item(const char **nms, int32_t cnt, const char *str)
+{
+    int32_t num = 0;
+
+    if(!h_number(str, &num))
+    {
+        return -1;
+    }
+
+    for(int32_t ndx = 0; ndx < cnt; ndx++)
+    {
+        // Hidden strings have no number.
+        if(*nms[ndx] && --num == 0)
+        {
+            return ndx;
+        }
+    }
+
+    return -1;
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_ask_text
-// Description: Ask for a string.
+// Description: Ask for a string: the default is shown in quotes, and Enter
+//              keeps it. 'Abort' and 'Back' must be typed in full, any other
+//              answer is the string, and text in quotes the text inside.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
 //              const char *def:    Default value.
-//              const char *what:   What to enter, e.g. "a string".
-//              const char *tag:    The prompt, e.g. "string".
+//              bool bck:           Enable back mode.
 //              const char **ret:   Out: the string.
-// Return:      inp_t:              G_TRUE / G_EXIT.
+// Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 static inp_t h_ask_text(const char *msg, const char *hlp, const char *def,
-                        const char *what, const char *tag, const char **ret)
+                        bool bck, const char **ret)
 {
-    printf("%s\n", msg);
-    printf("Enter %s (default is '%s', H for help)\n", what, def);
+    const char *btn[] = { tr(S_PRCD), tr(bck ? S_BACK : S_ABRT), NULL },
+               *val = def;
 
-    for(;;)
-    {
-        printf("Enter %s > ", tag);
+    h_page(msg);
+    printf("  \"%s\"\n", def);
 
-        const char *rsp = h_line();
+    int32_t ans = h_answer(hlp, btn, LG_ANS_TEXT, &val);
 
-        // End of input.
-        if(!rsp)
-        {
-            return G_EXIT;
-        }
+    // The default, or what was typed.
+    *ret = val;
 
-        // Help.
-        if(!strcmp(rsp, "H"))
-        {
-            printf("%s\n", hlp);
-        }
-        // Default or the string entered.
-        else
-        {
-            *ret = *rsp ? rsp : def;
-            return G_TRUE;
-        }
-    }
+    return ans == LG_ANS_END ? G_EXIT : ans == 1 ? G_ABORT : G_TRUE;
 }
 
 //------------------------------------------------------------------------------
@@ -508,79 +467,115 @@ void cli_abort(const char *msg)
 //------------------------------------------------------------------------------
 // Name:        cli_choice
 // Description: Get user selection of a single string out of a list of strings.
+//              A number picks a string and proceeds, Enter proceeds with the
+//              one selected.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
 //              const char **nms:   List of strings.
-//              int32_t def:        Default choice (0-index).
-//              bool bck:           Enable back mode, not used.
-//              int32_t *ret:       Out: the choice (0-index).
-// Return:      inp_t:              G_TRUE / G_EXIT.
+//              int32_t def:        Default choice (0-index), negative for
+//                                  none.
+//              bool bck:           Enable back mode.
+//              int32_t *ret:       Out: the choice (0-index), -1 for none.
+// Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t cli_choice(const char *msg, const char *hlp, const char **nms,
                  int32_t def, bool bck, int32_t *ret)
 {
-    (void) bck;
+    const char *btn[] = { tr(S_PRCD), tr(bck ? S_BACK : S_ABRT), NULL };
+    int32_t cnt = h_count(nms);
 
-    return h_ask_number(msg, hlp, nms, 0, h_count(nms) - 1, def, ret);
+    // As in MUI, a negative default selects none, and the answer is -1 unless
+    // one is picked. Any other default out of range selects the first.
+    *ret = def < 0 ? -1 : (def < cnt ? def : 0);
+
+    h_page(msg);
+
+    for(;;)
+    {
+        h_list(nms, cnt, *ret, true);
+
+        const char *val = NULL;
+        int32_t ans = h_answer(hlp, btn, LG_ANS_NUM, &val);
+
+        // A value: the number of a string picks it and proceeds.
+        if(ans == LG_ANS_VALUE)
+        {
+            int32_t ndx = h_item(nms, cnt, val);
+
+            if(ndx < 0)
+            {
+                // No such number, ask again.
+                continue;
+            }
+
+            *ret = ndx;
+            ans = 0;
+        }
+
+        return ans == LG_ANS_END ? G_EXIT : ans == 1 ? G_ABORT : G_TRUE;
+    }
 }
 
 //------------------------------------------------------------------------------
 // Name:        cli_options
 // Description: Get user selection of any number / combination of strings
-//              from a list.
+//              from a list. Numbers, one or more, toggle strings, Enter
+//              proceeds with those ticked.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
 //              const char **nms:   List of strings from which to choose.
+//                                  Empty strings are hidden.
 //              int32_t def:        Default bitmap.
-//              bool bck:           Enable back mode, not used.
+//              bool bck:           Enable back mode.
 //              int32_t *ret:       Out: a bitmap representing the selection.
-// Return:      inp_t:              G_TRUE / G_EXIT.
+// Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t cli_options(const char *msg, const char *hlp, const char **nms,
                   int32_t def, bool bck, int32_t *ret)
 {
-    (void) bck;
+    const char *btn[] = { tr(S_PRCD), tr(bck ? S_BACK : S_ABRT), NULL };
+    int32_t cnt = h_count(nms);
 
-    int32_t max = h_count(nms), sel = def;
+    // Like MUI, show no more options than there are bits in the bitmap, and
+    // give back the bits of the options only.
+    cnt = cnt < LG_MAXOPTS ? cnt : LG_MAXOPTS;
+    *ret = (int32_t) ((uint32_t) def &
+                      (cnt < LG_MAXOPTS ? (1u << cnt) - 1 : ~0u));
 
-    // Like MUI, show no more options than there are bits in the bitmap.
-    max = (max < LG_MAXOPTS ? max : LG_MAXOPTS) - 1;
-
-    printf("%s\n", msg);
+    h_page(msg);
 
     for(;;)
     {
-        h_list(nms, &sel);
-        printf("Choose a number to toggle option (H for help, C to accept) > ");
+        h_list(nms, cnt, *ret, false);
 
-        const char *rsp = h_line();
-        int32_t num = 0;
+        const char *val = NULL;
+        int32_t ans = h_answer(hlp, btn, LG_ANS_NUM, &val);
 
-        // End of input.
-        if(!rsp)
+        // Buttons and the end of the input.
+        if(ans != LG_ANS_VALUE)
         {
-            return G_EXIT;
+            return ans == LG_ANS_END ? G_EXIT : ans == 1 ? G_ABORT : G_TRUE;
         }
 
-        // Help.
-        if(!strcmp(rsp, "H"))
+        // Toggle the options of the numbers, apart by spaces or commas.
+        // What isn't the number of an option is left out.
+        char *cur = (char *) val;
+
+        while(*cur)
         {
-            printf("%s\n", hlp);
-        }
-        // Accept.
-        else if(!strcmp(rsp, "C"))
-        {
-            *ret = sel;
-            return G_TRUE;
-        }
-        // Toggle.
-        else if(h_number(rsp, &num) && num >= 0 && num <= max)
-        {
-            sel ^= (int32_t) (1u << num);
-        }
-        else
-        {
-            printf("Number should be between 0 and %d\n", (int) max);
+            size_t len = strcspn(cur, " ,");
+            char end = cur[len];
+
+            cur[len] = '\0';
+
+            int32_t ndx = h_item(nms, cnt, cur);
+
+            if(ndx >= 0)
+            {
+                *ret = (int32_t) ((uint32_t) *ret ^ (1u << ndx));
+            }
+
+            cur += len + (end ? 1 : 0);
         }
     }
 }
@@ -611,36 +606,62 @@ inp_t cli_bool(const char *msg, const char *hlp, const char *yes,
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
 //              const char *def:    Default string value.
-//              bool bck:           Enable back mode, not used.
+//              bool bck:           Enable back mode.
 //              const char **ret:   Out: string value from user.
-// Return:      inp_t:              G_TRUE / G_EXIT.
+// Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t cli_string(const char *msg, const char *hlp, const char *def,
                  bool bck, const char **ret)
 {
-    (void) bck;
-
-    return h_ask_text(msg, hlp, def, "a string", "string", ret);
+    return h_ask_text(msg, hlp, def, bck, ret);
 }
 
 //------------------------------------------------------------------------------
 // Name:        cli_number
-// Description: Get numerical value from user.
+// Description: Get numerical value from user. A number within the range
+//              proceeds with it, Enter with the default.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
 //              int32_t min:        Minimum value.
 //              int32_t max:        Maximum value.
 //              int32_t def:        Default value.
-//              bool bck:           Enable back mode, not used.
+//              bool bck:           Enable back mode.
 //              int32_t *ret:       Out: return value.
-// Return:      inp_t:              G_TRUE / G_EXIT.
+// Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t cli_number(const char *msg, const char *hlp, int32_t min, int32_t max,
                  int32_t def, bool bck, int32_t *ret)
 {
-    (void) bck;
+    const char *btn[] = { tr(S_PRCD), tr(bck ? S_BACK : S_ABRT), NULL };
 
-    return h_ask_number(msg, hlp, NULL, min, max, def, ret);
+    // Like MUI's slider, keep the default within the range.
+    *ret = def < min ? min : (def > max ? max : def);
+
+    h_page(msg);
+
+    for(;;)
+    {
+        // The default and the range.
+        printf("  %d (%d..%d)\n", (int) *ret, (int) min, (int) max);
+
+        const char *val = NULL;
+        int32_t num = 0, ans = h_answer(hlp, btn, LG_ANS_NUM, &val);
+
+        // A value: a number within the range proceeds with it.
+        if(ans == LG_ANS_VALUE)
+        {
+            if(!h_number(val, &num) || num < min || num > max)
+            {
+                // Not a number within the range, ask again.
+                continue;
+            }
+
+            *ret = num;
+            ans = 0;
+        }
+
+        return ans == LG_ANS_END ? G_EXIT : ans == 1 ? G_ABORT : G_TRUE;
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -680,9 +701,9 @@ inp_t cli_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
 //              bool asn:           Assigns can satisfy the request as well,
 //                                  not used.
 //              const char *def:    Default value.
-//              bool bck:           Enable back mode, not used.
+//              bool bck:           Enable back mode.
 //              const char **ret:   Out: directory name.
-// Return:      inp_t:              G_TRUE / G_EXIT.
+// Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t cli_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
                  const char *def, bool bck, const char **ret)
@@ -690,9 +711,8 @@ inp_t cli_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
     (void) pth;
     (void) dsk;
     (void) asn;
-    (void) bck;
 
-    return h_ask_text(msg, hlp, def, "a directory path", "path", ret);
+    return h_ask_text(msg, hlp, def, bck, ret);
 }
 
 //------------------------------------------------------------------------------
@@ -703,18 +723,17 @@ inp_t cli_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
 //              bool pth:           Allow non-existing default, not used.
 //              bool dsk:           Show drive list first, not used.
 //              const char *def:    Default value.
-//              bool bck:           Enable back mode, not used.
+//              bool bck:           Enable back mode.
 //              const char **ret:   Out: file name.
-// Return:      inp_t:              G_TRUE / G_EXIT.
+// Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t cli_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
                   const char *def, bool bck, const char **ret)
 {
     (void) pth;
     (void) dsk;
-    (void) bck;
 
-    return h_ask_text(msg, hlp, def, "a file name", "file", ret);
+    return h_ask_text(msg, hlp, def, bck, ret);
 }
 
 //------------------------------------------------------------------------------
