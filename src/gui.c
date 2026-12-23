@@ -2188,7 +2188,7 @@ static ULONG h_fx_argb(ULONG c)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_fx_fill
+// Name:        h_fx_rect
 // Description: Fill a rectangle with a color, not a pen, for (effect).
 // Input:       struct RastPort *rp:    The backdrop's RastPort.
 //              bool cgx:               cybergraphics.library, or Picasso96.
@@ -2196,7 +2196,7 @@ static ULONG h_fx_argb(ULONG c)
 //              ULONG c:                The color, 0xRRGGBB.
 // Return:      -
 //------------------------------------------------------------------------------
-static void h_fx_fill(struct RastPort *rp, bool cgx, int x0, int y0, int x1,
+static void h_fx_rect(struct RastPort *rp, bool cgx, int x0, int y0, int x1,
                       int y1, ULONG c)
 {
     if(cgx)
@@ -2339,7 +2339,7 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
                     {
                         if(cur >= 0)
                         {
-                            h_fx_fill(rp, cgx, x0, y, x - 1 < w - 1 ? x - 1 :
+                            h_fx_rect(rp, cgx, x0, y, x - 1 < w - 1 ? x - 1 :
                                       w - 1, y1, h_fx_mix(c1, c2, cur * last /
                                       4, last));
                         }
@@ -2404,7 +2404,7 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
 
                 if(y1 >= y0)
                 {
-                    h_fx_fill(rp, cgx, 0, y0, w - 1, y1,
+                    h_fx_rect(rp, cgx, 0, y0, w - 1, y1,
                               h_fx_mix(c1, c2, y0, dh));
                 }
             }
@@ -2415,7 +2415,7 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
 
                 if(y == h || h_fx_mix(c1, c2, y, dh) != c)
                 {
-                    h_fx_fill(rp, cgx, 0, y0, w - 1, y - 1, c);
+                    h_fx_rect(rp, cgx, 0, y0, w - 1, y - 1, c);
                     y0 = y;
                 }
             }
