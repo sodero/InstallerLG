@@ -288,13 +288,16 @@ entry_p n_run(entry_p contxt)
 //              const char *cmd:    The command.
 //              char **res:         The result, allocated, or NULL if the
 //                                  host gave none.
+//              bool *snt:          'true' if the command was sent.
 // Return:      int32_t:            The return code of the host, or 20 if
 //                                  there is no such port or the command
 //                                  couldn't be sent.
 //------------------------------------------------------------------------------
-static int32_t h_sendrexx(const char *port, const char *cmd, char **res)
+static int32_t h_sendrexx(const char *port, const char *cmd, char **res,
+                          bool *snt)
 {
     *res = NULL;
+    *snt = false;
 
 #if defined(AMIGA) && !defined(LG_TEST)
     int32_t rc = LG_REXX_FAIL;
@@ -336,9 +339,15 @@ static int32_t h_sendrexx(const char *port, const char *cmd, char **res)
         msg->rm_Action = RXCOMM | RXFF_RESULT;
 
         // The port may go away at any time, so find it and send the command
-        // while nothing else runs.
+        // while nothing else runs. Not to a port of our own, InstallerLG's
+        // ARexx port: no one would answer while we wait for the reply.
         Forbid();
         struct MsgPort *dst = FindPort((CONST_STRPTR) port);
+
+        if(dst && dst->mp_SigTask == (void *) FindTask(NULL))
+        {
+            dst = NULL;
+        }
 
         if(dst)
         {
@@ -350,6 +359,7 @@ static int32_t h_sendrexx(const char *port, const char *cmd, char **res)
         if(dst)
         {
             // Wait for the reply. The result, if any, is ours to free.
+            *snt = true;
             WaitPort(rpl);
             (void) GetMsg(rpl);
             rc = (int32_t) msg->rm_Result1;
@@ -388,11 +398,13 @@ static int32_t h_sendrexx(const char *port, const char *cmd, char **res)
     // one named FAIL fails (RC_ERROR) and there are no other ports.
     if(!strcmp(port, "ECHO"))
     {
+        *snt = true;
         *res = DBG_ALLOC(strdup(cmd));
         return 0;
     }
 
-    return strcmp(port, "FAIL") ? LG_REXX_FAIL : 10;
+    *snt = !strcmp(port, "FAIL");
+    return *snt ? 10 : LG_REXX_FAIL;
 #endif /* AMIGA && !LG_TEST */
 }
 
@@ -413,8 +425,9 @@ entry_p n_sendrexx(entry_p contxt)
     set_num(contxt, "@rexx-rc", 0);
 
     // Return on abort or if the user doesn't confirm when (confirm) is set.
+    // The prompt is text, not a format.
     if(opt(contxt, OPT_CONFIRM) && !h_confirm(contxt,
-       str(opt(contxt, OPT_HELP)), str(opt(contxt, OPT_PROMPT))))
+       str(opt(contxt, OPT_HELP)), "%s", str(opt(contxt, OPT_PROMPT))))
     {
         R_EST;
     }
@@ -427,11 +440,16 @@ entry_p n_sendrexx(entry_p contxt)
 
     const char *port = str(C_ARG(1)), *cmd = str(C_ARG(2));
     char *res = NULL;
-    int32_t rc = h_sendrexx(port, cmd, &res);
+    bool snt = false;
+    int32_t rc = h_sendrexx(port, cmd, &res, &snt);
 
-    // Tell the script how it went, and write it to the log file.
+    // Tell the script how it went, and write what was sent to the log file.
     set_num(contxt, "@rexx-rc", rc);
-    h_log(contxt, tr(S_RXSN), cmd, port);
+
+    if(snt)
+    {
+        h_log(contxt, tr(S_RXSN), cmd, port);
+    }
 
     // Only an error when the script wants it to be.
     if(rc && get_num(contxt, "@strict"))
