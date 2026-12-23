@@ -2118,9 +2118,13 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
 #define FX_NONE   0xffff
 
 // (effect) in true color: rows computed and written at a time, and the size of
-// the radial's blocks, a whole number of them in FX_ROWS.
+// the radial's blocks, a whole number of them in FX_ROWS. A block's pixels are
+// whole longwords at any pixel size, FX_PIX of them at the most (h_fx_steps).
 #define FX_ROWS   16
 #define FX_PIX    4
+#if FX_PIX != 4
+# error "h_fx_blocks() stores a block as four longwords"
+#endif
 
 //------------------------------------------------------------------------------
 // Name:        h_fx_fill
@@ -2321,6 +2325,96 @@ static UBYTE *h_fx_put(UBYTE *p, ULONG v, int n)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_fx_steps
+// Description: The blocks of (effect)'s true-color radial, ready to store: for
+//              each step 0 to n, FX_PIX pixels of its color from a to b, the
+//              color h_fx_mix() gives it. FX_PIX longwords a step, of which
+//              the first FX_PIX * bpp / 4 are the block. The colors are stepped
+//              with a quotient and a remainder for each channel, so there's no
+//              division per step (in 68000 code a library call).
+// Input:       ULONG a, b:     The first and last color, 0xRRGGBB.
+//              int n:          The last step.
+//              ULONG fmt:      The pixels' format, see h_fx_pix().
+//              int bpp:        Bytes in a pixel, from h_fx_pix().
+//              ULONG *tab:     Room for (n + 1) * FX_PIX longwords.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_fx_steps(ULONG a, ULONG b, int n, ULONG fmt, int bpp, ULONG *tab)
+{
+    int x[3], m[3], up[3], q[3] = { 0, 0, 0 }, r[3] = { 0, 0, 0 };
+
+    for(int k = 0; k < 3; k++)
+    {
+        int sft = 16 - 8 * k, y = (int) ((b >> sft) & 0xff);
+
+        x[k] = (int) ((a >> sft) & 0xff);
+        up[k] = y >= x[k];
+        m[k] = up[k] ? y - x[k] : x[k] - y;
+    }
+
+    for(int i = 0; i <= n; i++)
+    {
+        ULONG c = 0, v;
+
+        for(int k = 0; k < 3; k++)
+        {
+            c = (c << 8) | (ULONG) (up[k] ? x[k] + q[k] : x[k] - q[k]);
+
+            // The next step's: (y - x) * (i + 1) / n, truncated toward zero
+            // as in h_fx_mix().
+            for(r[k] += m[k]; n > 0 && r[k] >= n; r[k] -= n)
+            {
+                q[k]++;
+            }
+        }
+
+        h_fx_pix(fmt, c, &v);
+        h_fx_put((UBYTE *) (tab + i * FX_PIX), v, bpp);
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_fx_blocks
+// Description: A row of (effect)'s true-color radial: n blocks, each FX_PIX
+//              pixels of its step's color from h_fx_steps(). The squared
+//              distance of the next block is this one's plus a step that grows
+//              by 2 * FX_PIX * FX_PIX, so no multiplication. Every block stores
+//              FX_PIX longwords and the next starts nw longwords on, so there
+//              is no branch on the pixel size. A function of its own, as it
+//              runs for every block: so that a 68000 compiler keeps it all in
+//              registers (inside h_fx_rgb() it read three of them from the
+//              stack each block).
+// Input:       ULONG *q:           The row, with FX_PIX longwords of room past
+//                                  its end.
+//              const ULONG *tab:   The steps' blocks.
+//              int nw:             Longwords in a block, FX_PIX * bpp / 4.
+//              LONG d, st:         The first block's squared distance and the
+//                                  step to the next one's.
+//              int sh, last:       The shift from a squared distance to a
+//                                  step, and the last step.
+//              int n:              Blocks in the row.
+// Return:      -
+//------------------------------------------------------------------------------
+static void __attribute__((noinline)) h_fx_blocks(ULONG *q, const ULONG *tab,
+                                                  int nw, LONG d, LONG st,
+                                                  int sh, LONG last, int n)
+{
+    while(n-- > 0)
+    {
+        LONG i = d >> sh;
+        const ULONG *s = tab + (i < last ? i : last) * FX_PIX;
+
+        q[0] = s[0];
+        q[1] = s[1];
+        q[2] = s[2];
+        q[3] = s[3];
+        q += nw;
+        d += st;
+        st += 2 * FX_PIX * FX_PIX;
+    }
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_fx_rect
 // Description: Fill a rectangle with a color, not a pen, for (effect).
 // Input:       struct RastPort *rp:    The backdrop's RastPort.
@@ -2442,14 +2536,17 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
         bpp = h_fx_pix(fmt, 0, &tmp);
     }
 
+    // The steps' blocks (h_fx_steps), then the rows, and a block's room past
+    // their end (h_fx_blocks).
     int bpr = (w + FX_PIX - 1) / FX_PIX * FX_PIX * bpp;
-    ULONG *tab = any ? malloc(sizeof(ULONG) * (FX_LUT + 1) +
-                              (size_t) bpr * FX_ROWS) : NULL;
+    ULONG *tab = any ? malloc(sizeof(ULONG) * (FX_LUT + 1) * FX_PIX +
+                              (size_t) bpr * FX_ROWS + sizeof(ULONG) * FX_PIX)
+                     : NULL;
 
     if(tab)
     {
         ULONG c1 = msg->ColorStart & 0xffffff, c2 = msg->ColorEnd & 0xffffff;
-        UBYTE *px = (UBYTE *) (tab + FX_LUT + 1);
+        UBYTE *px = (UBYTE *) (tab + (FX_LUT + 1) * FX_PIX);
         int top = FX_BLOCK;
 
         // Blocks of the coarse pass: the largest power of two up to half the
@@ -2475,10 +2572,7 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
             sh = bits > 9 ? bits - 9 : 0;
             last = (1 << bits) >> sh;
 
-            for(int i = 0; i <= last; i++)
-            {
-                h_fx_pix(fmt, h_fx_mix(c1, c2, i, last), tab + i);
-            }
+            h_fx_steps(c1, c2, last, fmt, bpp, tab);
 
             // Coarse: four colors, each that of its first step. A run of
             // blocks of one color is one fill.
@@ -2510,29 +2604,24 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
 
             // Fine: blocks of FX_PIX by FX_PIX pixels (the user: "no need
             // going lower than 4 pixels"), each the color of its middle's
-            // step, written FX_ROWS rows at a time. The squared distance of
-            // the next block in a row is this one's plus a step that grows
-            // by 2 * FX_PIX * FX_PIX, so no multiplication per block. The
-            // first row of a block row is copied to the others.
+            // step, written FX_ROWS rows at a time: a block row's first row
+            // by h_fx_blocks(), copied to its others. At A1200 speed (a 68030
+            // without JIT, uaegfx 960x540x32) computing the blocks took 0.40
+            // s an effect of 0.68 with h_fx_mix() for each step and
+            // h_fx_put() for each block.
             for(int y0 = 0; y0 < h; y0 += FX_ROWS)
             {
                 int n = h - y0 < FX_ROWS ? h - y0 : FX_ROWS;
 
                 for(int r = 0; r < n; r += FX_PIX)
                 {
-                    UBYTE *row = px + (size_t) r * bpr, *p = row;
-                    LONG dx = FX_PIX / 2 - cx, dy = y0 + r + FX_PIX / 2 - cy,
-                         d = dx * dx + dy * dy,
-                         st = 2 * FX_PIX * dx + FX_PIX * FX_PIX;
+                    UBYTE *row = px + (size_t) r * bpr;
+                    LONG dx = FX_PIX / 2 - cx, dy = y0 + r + FX_PIX / 2 - cy;
 
-                    for(int x = 0; x < w; x += FX_PIX)
-                    {
-                        LONG i = d >> sh;
-
-                        p = h_fx_put(p, tab[i < last ? i : last], bpp);
-                        d += st;
-                        st += 2 * FX_PIX * FX_PIX;
-                    }
+                    h_fx_blocks((ULONG *) row, tab, FX_PIX * bpp / 4,
+                                dx * dx + dy * dy,
+                                2 * FX_PIX * dx + FX_PIX * FX_PIX, sh, last,
+                                (w + FX_PIX - 1) / FX_PIX);
 
                     for(int k = 1; k < FX_PIX && r + k < n; k++)
                     {
