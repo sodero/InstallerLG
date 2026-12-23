@@ -62,10 +62,20 @@ evl()
     pst=`echo "$2" | sed -e 's/.*\".*\",\".*\",\"\(.*\)\".*$/\1/'`
     # In test.cli.* suites the first field is the answers, not a command, and
     # the installer runs with the NOGUI switch, the text based user interface.
+    # Answers and output may have quotes of their own: the fields are split at
+    # the first and the last '","' instead.
     inp=
     nogui=
     case `basename "$4"` in
-        test.cli.*) inp=$pre; pre=; nogui=NOGUI ;;
+        test.cli.*)
+            fld=${2#*\"}
+            inp=${fld%%\",\"*}
+            fld=${fld#*\",\"}
+            inf=${fld%\",\"*}
+            pst=${fld##*\",\"}
+            pst=${pst%\"*}
+            pre=
+            nogui=NOGUI ;;
     esac
     if [ -n "$pre" ]; then
         eval "$pre"
