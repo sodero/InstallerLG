@@ -89,6 +89,12 @@ The return code is 0 (OK) if the script is valid, 5 (WARN) if it is
 valid but there are warnings, 10 (ERROR) on syntax errors and 20
 (FAIL) if the script can't be read.
 
+With the NOGUI switch, e.g. 'Installer MyScript NOGUI', the installation
+runs in the Shell instead of in a window: each page is shown as text
+and answered by typing. Pictures, effects and other media are not
+shown. NOGUI is a Shell switch only; started from Workbench, there is
+no Shell to talk to.
+
 Unlike the original AmigaOS implementation, the (effect) statement is
 treated like any other statement by InstallerLG. This means that it's
 possible to change effect during the installation.

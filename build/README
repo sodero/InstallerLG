@@ -15,8 +15,6 @@ and reports the peak stack and heap. All test suites should pass on Linux, MacOS
 and MorphOS. In order to run tests on AmigaOS or MorphOS LG_TEST must be defined
 when building. Testing on AROS is not supported yet.
 
-To build an interactive cli-based version of the installer the variable INTERFACE
-can be set to CLI.  E.g.
-
-make INTERFACE=CLI
-make -f Makefile.vbcc INTERFACE=CLI
+The NOGUI switch, e.g. 'Installer MyScript NOGUI', runs the installer in the
+shell instead of in a window: a text based user interface on standard input and
+output (src/cli.c) that every build has. Its tests are the test.cli.* suites.
