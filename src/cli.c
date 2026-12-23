@@ -1,8 +1,10 @@
 //------------------------------------------------------------------------------
 // cli.c:
 //
-// CLI Interface.
-//
+// Text based user interface. The gui_* functions of gui.c, written to use
+// standard input and standard output instead of MUI. Anything that has to do
+// with the display is left out, and so is the back option. The user level is
+// always expert, without pretend mode.
 //------------------------------------------------------------------------------
 // Copyright (C) 2018-2026 The InstallerLG contributors
 // Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1
@@ -10,453 +12,805 @@
 
 #include "gui.h"
 
+#include <ctype.h>
+#include <errno.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 
-//
-// The gui_* functions are re-implementations of the gui.c functions written to use
-// standard input and standard output.  Anything related to the display is ignored
-// and the back option is also not implemented.
-//
-// Initialisation is hard coded to user level expert, no pretend.
-//
+// The most options (askoptions) can have, one bit each.
+#define LG_MAXOPTS 32
 
+// The last line read from standard input, without its newline. Strings given
+// back by gui_string(), gui_askdir() and gui_askfile() point here, like those
+// MUI gives back, and are copied by the caller.
+static char inp[1 << 10];
+
+//------------------------------------------------------------------------------
+// Name:        h_line
+// Description: Read a line from standard input. What doesn't fit in the
+//              buffer is dropped.
+// Input:       -
+// Return:      const char *:   The line, without its newline, or NULL at the
+//                              end of the input.
+//------------------------------------------------------------------------------
+static const char *h_line(void)
+{
+    // Prompts end without a newline.
+    fflush(stdout);
+
+    // End of input or error.
+    if(!fgets(inp, sizeof(inp), stdin))
+    {
+        return NULL;
+    }
+
+    size_t len = strcspn(inp, "\n");
+
+    // Drop the rest of a line too long for the buffer.
+    if(!inp[len] && len == sizeof(inp) - 1)
+    {
+        int chr = getchar();
+
+        while(chr != EOF && chr != '\n')
+        {
+            chr = getchar();
+        }
+    }
+
+    // Remove the newline.
+    inp[len] = '\0';
+    return inp;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_number
+// Description: Read a number from a string.
+// Input:       const char *str:    The string.
+//              int32_t *num:       Out: the number.
+// Return:      bool:               'true' if the string is a number within
+//                                  the range of int32_t, with nothing but
+//                                  white space around it, 'false' otherwise.
+//------------------------------------------------------------------------------
+static bool h_number(const char *str, int32_t *num)
+{
+    char *end = NULL;
+
+    // strtol() sets errno when out of range, it never clears it.
+    errno = 0;
+    long val = strtol(str, &end, 10);
+
+    // Nothing that reads as a number.
+    if(end == str)
+    {
+        return false;
+    }
+
+    // strtol() skips white space before the number, skip it after as well.
+    while(isspace((unsigned char) *end))
+    {
+        end++;
+    }
+
+    // Trailing garbage isn't a number, and neither is a number out of range,
+    // of long or, where long is wider, of int32_t.
+    if(*end || errno == ERANGE || (long) (int32_t) val != val)
+    {
+        return false;
+    }
+
+    *num = (int32_t) val;
+    return true;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_count
+// Description: Count the strings of a list.
+// Input:       const char **nms:   NULL terminated list of strings.
+// Return:      int32_t:            The number of strings.
+//------------------------------------------------------------------------------
+static int32_t h_count(const char **nms)
+{
+    int32_t cnt = 0;
+
+    while(nms[cnt])
+    {
+        cnt++;
+    }
+
+    return cnt;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_list
+// Description: Show a list of strings, numbered from zero.
+// Input:       const char **nms:   NULL terminated list of strings.
+//              const int32_t *sel: Bitmap of the selected strings, NULL to
+//                                  show the strings without selection marks.
+//                                  With a bitmap, no more strings than it has
+//                                  bits are shown.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_list(const char **nms, const int32_t *sel)
+{
+    for(int32_t ndx = 0; nms[ndx] && (!sel || ndx < LG_MAXOPTS); ndx++)
+    {
+        if(sel)
+        {
+            printf("%d: [%c] - %s\n", (int) ndx,
+                   ((uint32_t) *sel & (1u << ndx)) ? 'X' : ' ', nms[ndx]);
+        }
+        else
+        {
+            printf("%d: %s\n", (int) ndx, nms[ndx]);
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_ask_number
+// Description: Ask for a number within a range.
+// Input:       const char *msg:    Message shown to the user.
+//              const char *hlp:    Help text.
+//              const char **nms:   Strings to show before each prompt, or
+//                                  NULL.
+//              int32_t min:        Minimum value.
+//              int32_t max:        Maximum value.
+//              int32_t def:        Default value.
+//              int32_t *ret:       Out: the number.
+// Return:      inp_t:              G_TRUE / G_EXIT.
+//------------------------------------------------------------------------------
+static inp_t h_ask_number(const char *msg, const char *hlp, const char **nms,
+                          int32_t min, int32_t max, int32_t def, int32_t *ret)
+{
+    printf("%s\n", msg);
+    printf("Choose a number between %d and %d (default is %d, H for help)\n",
+           (int) min, (int) max, (int) def);
+
+    for(;;)
+    {
+        // Show the choices, if any.
+        if(nms)
+        {
+            h_list(nms, NULL);
+        }
+
+        printf("Enter number > ");
+
+        const char *rsp = h_line();
+        int32_t num = 0;
+
+        // End of input.
+        if(!rsp)
+        {
+            return G_EXIT;
+        }
+
+        // Help.
+        if(!strcmp(rsp, "H"))
+        {
+            printf("%s\n", hlp);
+        }
+        // Default.
+        else if(!*rsp)
+        {
+            *ret = def;
+            return G_TRUE;
+        }
+        // Number.
+        else if(h_number(rsp, &num))
+        {
+            if(num >= min && num <= max)
+            {
+                *ret = num;
+                return G_TRUE;
+            }
+
+            printf("Number should be between %d and %d\n", (int) min,
+                   (int) max);
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_ask_text
+// Description: Ask for a string.
+// Input:       const char *msg:    Message shown to the user.
+//              const char *hlp:    Help text.
+//              const char *def:    Default value.
+//              const char *what:   What to enter, e.g. "a string".
+//              const char *tag:    The prompt, e.g. "string".
+//              const char **ret:   Out: the string.
+// Return:      inp_t:              G_TRUE / G_EXIT.
+//------------------------------------------------------------------------------
+static inp_t h_ask_text(const char *msg, const char *hlp, const char *def,
+                        const char *what, const char *tag, const char **ret)
+{
+    printf("%s\n", msg);
+    printf("Enter %s (default is '%s', H for help)\n", what, def);
+
+    for(;;)
+    {
+        printf("Enter %s > ", tag);
+
+        const char *rsp = h_line();
+
+        // End of input.
+        if(!rsp)
+        {
+            return G_EXIT;
+        }
+
+        // Help.
+        if(!strcmp(rsp, "H"))
+        {
+            printf("%s\n", hlp);
+        }
+        // Default or the string entered.
+        else
+        {
+            *ret = *rsp ? rsp : def;
+            return G_TRUE;
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        gui_init
+// Description: Initialize the user interface.
+// Input:       bool scr:   Use custom screen, not used.
+// Return:      inp_t:      G_TRUE.
+//------------------------------------------------------------------------------
 inp_t gui_init(bool scr)
 {
-    (void)scr;
+    (void) scr;
 
     printf("Initialising\n");
-
     return G_TRUE;
 }
 
+//------------------------------------------------------------------------------
+// Name:        gui_exit
+// Description: Close the user interface.
+// Input:       -
+// Return:      -
+//------------------------------------------------------------------------------
 void gui_exit(void)
 {
     printf("Exiting\n");
 }
 
+//------------------------------------------------------------------------------
+// Name:        gui_message
+// Description: Show message.
+// Input:       const char *msg:    Message shown to the user.
+//              bool bck:           Enable back mode, not used.
+// Return:      inp_t:              G_TRUE.
+//------------------------------------------------------------------------------
 inp_t gui_message(const char *msg, bool bck)
 {
-    (void)bck;
+    (void) bck;
 
     printf("%s\n", msg);
-
     return G_TRUE;
 }
 
+//------------------------------------------------------------------------------
+// Name:        gui_finish
+// Description: Show final message.
+// Input:       const char *msg:    Message shown to the user.
+// Return:      inp_t:              G_TRUE.
+//------------------------------------------------------------------------------
 inp_t gui_finish(const char *msg)
 {
     printf("Finish: %s\n", msg);
-
     return G_TRUE;
 }
 
+//------------------------------------------------------------------------------
+// Name:        gui_working
+// Description: Show busy message.
+// Input:       const char *msg:    Message shown to the user.
+// Return:      inp_t:              G_TRUE.
+//------------------------------------------------------------------------------
 inp_t gui_working(const char *msg)
 {
     printf("Working: %s\n", msg);
-
     return G_TRUE;
 }
 
+//------------------------------------------------------------------------------
+// Name:        gui_abort
+// Description: Show message and abort.
+// Input:       const char *msg:    Message shown to the user.
+// Return:      -
+//------------------------------------------------------------------------------
 void gui_abort(const char *msg)
 {
     printf("Aborting %s\n", msg);
 }
 
-static int countList(const char** listOfStrings) {
-    int32_t max = 0;
-    const char **countingStrings = listOfStrings;
-
-    if(!*countingStrings) return 0;
-
-    while(*countingStrings)
-    {
-        max++;
-        countingStrings++;
-    }
-    max--;
-
-    return max;
-}
-
-static void printList(const char** listOfStrings) {
-    int32_t opt = 0;
-    const char **printingStrings = listOfStrings;
-
-    if(!*printingStrings) return;
-
-    while(*printingStrings)
-    {
-        printf("%d: %s\n", opt, *printingStrings);
-        opt++;
-        printingStrings++;
-    }
-}
-
-inp_t gui_choice(const char *msg, const char *hlp, const char **nms, int32_t def, bool bck, int32_t *ret)
+//------------------------------------------------------------------------------
+// Name:        gui_choice
+// Description: Get user selection of a single string out of a list of strings.
+// Input:       const char *msg:    Message shown to the user.
+//              const char *hlp:    Help text.
+//              const char **nms:   List of strings.
+//              int32_t def:        Default choice (0-index).
+//              bool bck:           Enable back mode, not used.
+//              int32_t *ret:       Out: the choice (0-index).
+// Return:      inp_t:              G_TRUE / G_EXIT.
+//------------------------------------------------------------------------------
+inp_t gui_choice(const char *msg, const char *hlp, const char **nms,
+                 int32_t def, bool bck, int32_t *ret)
 {
-    (void)bck;
+    (void) bck;
 
-    int32_t max = countList(nms);
-    printf("%s\n", msg);
-    printf("Choose a number between 0 and %d (default is %d, H for help)\n", max, def);
-    char response[12];
-    bool choseAnswer = false;
-    do {
-        printList(nms);
-        printf("Enter number > ");
-        fgets(response, 12, stdin);
-        if(strcmp(response, "H\n") == 0) {
-            printf("%s\n", hlp);
-        } else if(strcmp(response, "\n") == 0) {
-            *ret = def;
-            choseAnswer = true;
-        } else if(strcmp(response, "0\n") == 0) {
-            *ret = 0;
-            choseAnswer = true;
-        } else {
-            int32_t res = atoi(response);
-            if(res != 0) {
-                if(res >= 0 && res <= max) {
-                    *ret = res;
-                    choseAnswer = true;
-                } else {
-                    printf("Number should be between 0 and %d\n", max);
-                }
-            }
-        }
-    } while(choseAnswer == false);
-
-    return G_TRUE;
+    return h_ask_number(msg, hlp, nms, 0, h_count(nms) - 1, def, ret);
 }
 
-static void printListWithSelection(const char** listOfStrings, int32_t selected) {
-    int32_t opt = 0;
-    const char **printingStrings = listOfStrings;
-
-    if(!*printingStrings) return;
-
-    while(*printingStrings)
-    {
-        char selectedOption = (selected & (1UL << opt)) ? 'X' : ' ';
-        printf("%d: [%c] - %s\n", opt, selectedOption, *printingStrings);
-        opt++;
-        printingStrings++;
-    }
-}
-
-inp_t gui_options(const char *msg, const char *hlp, const char **nms, int32_t def, bool bck, int32_t *ret)
+//------------------------------------------------------------------------------
+// Name:        gui_options
+// Description: Get user selection of any number / combination of strings
+//              from a list.
+// Input:       const char *msg:    Message shown to the user.
+//              const char *hlp:    Help text.
+//              const char **nms:   List of strings from which to choose.
+//              int32_t def:        Default bitmap.
+//              bool bck:           Enable back mode, not used.
+//              int32_t *ret:       Out: a bitmap representing the selection.
+// Return:      inp_t:              G_TRUE / G_EXIT.
+//------------------------------------------------------------------------------
+inp_t gui_options(const char *msg, const char *hlp, const char **nms,
+                  int32_t def, bool bck, int32_t *ret)
 {
-    (void)bck;
+    (void) bck;
 
-    int32_t max = countList(nms);
-    int32_t selected = def;
+    int32_t max = h_count(nms), sel = def;
+
+    // Like MUI, show no more options than there are bits in the bitmap.
+    max = (max < LG_MAXOPTS ? max : LG_MAXOPTS) - 1;
 
     printf("%s\n", msg);
-    char response[12];
-    bool finished = false;
-    do {
-        printListWithSelection(nms, selected);
+
+    for(;;)
+    {
+        h_list(nms, &sel);
         printf("Choose a number to toggle option (H for help, C to accept) > ");
-        printf("%d\n", selected);
-        fgets(response, 12, stdin);
-        if(strcmp(response, "H\n") == 0) {
-            printf("%s\n", hlp);
-        } else if(strcmp(response, "C\n") == 0) {
-            finished = true;
-        } else if(strcmp(response, "0\n") == 0) {
-            selected = selected ^ 1UL;
-        } else {
-            int32_t res = atoi(response);
-            if(res == 0) {
-                printf("Number should be between 0 and %d\n", max);
-            } else {
-                if(res >= 0 && res <= max) {
-                    selected = selected ^ (1UL << res);
-                } else {
-                    printf("Number should be between 0 and %d\n", max);
-                }
-            }
-        }
-    } while(finished == false);
-    *ret = selected;
 
-    return G_TRUE;
+        const char *rsp = h_line();
+        int32_t num = 0;
+
+        // End of input.
+        if(!rsp)
+        {
+            return G_EXIT;
+        }
+
+        // Help.
+        if(!strcmp(rsp, "H"))
+        {
+            printf("%s\n", hlp);
+        }
+        // Accept.
+        else if(!strcmp(rsp, "C"))
+        {
+            *ret = sel;
+            return G_TRUE;
+        }
+        // Toggle.
+        else if(h_number(rsp, &num) && num >= 0 && num <= max)
+        {
+            sel ^= (int32_t) (1u << num);
+        }
+        else
+        {
+            printf("Number should be between 0 and %d\n", (int) max);
+        }
+    }
 }
 
-inp_t gui_bool(const char *msg, const char *hlp, const char *yes, const char *nay, bool bck)
+//------------------------------------------------------------------------------
+// Name:        gui_bool
+// Description: Get boolean value from user, e.g 'Yes' / 'No'.
+// Input:       const char *msg:    Message shown to the user.
+//              const char *hlp:    Help text.
+//              const char *yes:    True string.
+//              const char *nay:    False string.
+//              bool bck:           Enable back mode, not used.
+// Return:      inp_t:              G_TRUE / G_FALSE / G_EXIT.
+//------------------------------------------------------------------------------
+inp_t gui_bool(const char *msg, const char *hlp, const char *yes,
+               const char *nay, bool bck)
 {
-    (void)bck;
+    (void) bck;
 
-    char response[5];
     printf("%s\n", msg);
     printf("Pick an option (H for help)\n");
-    do {
+
+    for(;;)
+    {
         printf("Y: %s\n", yes);
         printf("N: %s\n", nay);
         printf("Y or N > ");
-        fgets(response, 5, stdin);
-        if(strcmp(response, "H\n") == 0) {
+
+        const char *rsp = h_line();
+
+        // End of input.
+        if(!rsp)
+        {
+            return G_EXIT;
+        }
+
+        // Help.
+        if(!strcmp(rsp, "H"))
+        {
             printf("%s\n", hlp);
-        } else if(strcmp(response, "Y\n") == 0 || strcmp(response, "Yes\n") == 0) {
+        }
+        // True.
+        else if(!strcmp(rsp, "Y") || !strcmp(rsp, "Yes"))
+        {
             return G_TRUE;
-        } else if(strcmp(response, "N\n") == 0 || strcmp(response, "No\n") == 0) {
+        }
+        // False.
+        else if(!strcmp(rsp, "N") || !strcmp(rsp, "No"))
+        {
             return G_FALSE;
         }
-    } while(true);
+    }
 }
 
-inp_t gui_string(const char *msg, const char *hlp, const char *def, bool bck, const char **ret)
+//------------------------------------------------------------------------------
+// Name:        gui_string
+// Description: Get string value from user.
+// Input:       const char *msg:    Message shown to the user.
+//              const char *hlp:    Help text.
+//              const char *def:    Default string value.
+//              bool bck:           Enable back mode, not used.
+//              const char **ret:   Out: string value from user.
+// Return:      inp_t:              G_TRUE / G_EXIT.
+//------------------------------------------------------------------------------
+inp_t gui_string(const char *msg, const char *hlp, const char *def,
+                 bool bck, const char **ret)
 {
-    (void)bck;
+    (void) bck;
 
-    printf("%s\n", msg);
-    printf("Enter a string (default is '%s', H for help)\n", def);
-    char response[255];
-    bool choseAnswer = false;
-    do {
-        printf("Enter string > ");
-        fgets(response, 255, stdin);
-        if(strcmp(response, "H\n") == 0) {
-            printf("%s\n", hlp);
-        } else if(strcmp(response, "\n") == 0) {
-            *ret = def;
-            choseAnswer = true;
-        } else  {
-            response[strcspn((char * restrict)response, "\n")] = 0;
-            *ret = strdup(response);
-            choseAnswer = true;
-        }
-    } while(choseAnswer == false);
-
-    return G_TRUE;
+    return h_ask_text(msg, hlp, def, "a string", "string", ret);
 }
 
-inp_t gui_number(const char *msg, const char *hlp, int32_t min, int32_t max, int32_t def, bool bck, int32_t *ret)
+//------------------------------------------------------------------------------
+// Name:        gui_number
+// Description: Get numerical value from user.
+// Input:       const char *msg:    Message shown to the user.
+//              const char *hlp:    Help text.
+//              int32_t min:        Minimum value.
+//              int32_t max:        Maximum value.
+//              int32_t def:        Default value.
+//              bool bck:           Enable back mode, not used.
+//              int32_t *ret:       Out: return value.
+// Return:      inp_t:              G_TRUE / G_EXIT.
+//------------------------------------------------------------------------------
+inp_t gui_number(const char *msg, const char *hlp, int32_t min, int32_t max,
+                 int32_t def, bool bck, int32_t *ret)
 {
-    (void)bck;
+    (void) bck;
 
-    printf("%s\n", msg);
-    printf("Choose a number between %d and %d (default is %d, H for help)\n", min, max, def);
-    char response[12];
-    bool choseAnswer = false;
-    do {
-        printf("Enter number > ");
-        fgets(response, 12, stdin);
-        if(strcmp(response, "H\n") == 0) {
-            printf("%s\n", hlp);
-        } else if(strcmp(response, "\n") == 0) {
-            *ret = def;
-            choseAnswer = true;
-        } else if(strcmp(response, "0\n") == 0) {
-            *ret = 0;
-            choseAnswer = true;
-        } else {
-            int32_t res = atoi(response);
-            if(res != 0) {
-                if(res >= min && res <= max) {
-                    *ret = res;
-                    choseAnswer = true;
-                } else {
-                    printf("Number should be between %d and %d\n", min, max);
-                }
-            }
-        }
-    } while(choseAnswer == false);
-
-    return G_TRUE;
+    return h_ask_number(msg, hlp, NULL, min, max, def, ret);
 }
 
-inp_t gui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt, int32_t min, bool npr, bool nlg)
+//------------------------------------------------------------------------------
+// Name:        gui_welcome
+// Description: Show welcome message. The user level is set to expert, and
+//              pretend mode is turned off.
+// Input:       const char *msg:    Welcome message.
+//              int32_t *lvl:       Out: user level.
+//              int32_t *lgf:       Log settings, not used.
+//              int32_t *prt:       Out: pretend mode.
+//              int32_t min:        Minimum user level, not used.
+//              bool npr:           Disable pretend mode, not used.
+//              bool nlg:           Disable logging, not used.
+// Return:      inp_t:              G_TRUE.
+//------------------------------------------------------------------------------
+inp_t gui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
+                  int32_t min, bool npr, bool nlg)
 {
-    (void)lgf;
-    (void)min;
-    (void)npr;
-    (void)nlg;
+    (void) lgf;
+    (void) min;
+    (void) npr;
+    (void) nlg;
 
     printf("%s", msg);
     *lvl = 2;
     *prt = 0;
-
     return G_TRUE;
 }
 
-// The 'newpath' (pth) and 'assigns' (asn) parameters are ignored and treated as true.
+//------------------------------------------------------------------------------
+// Name:        gui_askdir
+// Description: Get directory name from user.
+// Input:       const char *msg:    Message shown to the user.
+//              const char *hlp:    Help text.
+//              bool pth:           Allow non-existing default, not used.
+//              bool dsk:           Show drive list first, not used.
+//              bool asn:           Assigns can satisfy the request as well,
+//                                  not used.
+//              const char *def:    Default value.
+//              bool bck:           Enable back mode, not used.
+//              const char **ret:   Out: directory name.
+// Return:      inp_t:              G_TRUE / G_EXIT.
+//------------------------------------------------------------------------------
 inp_t gui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
-                const char *def, bool bck, const char **ret)
+                 const char *def, bool bck, const char **ret)
 {
-    (void)bck;
-    (void)pth;
-    (void)dsk;
-    (void)asn;
+    (void) pth;
+    (void) dsk;
+    (void) asn;
+    (void) bck;
 
-    printf("%s\n", msg);
-    printf("Enter a directory path (default is '%s', H for help)\n", def);
-    char response[1024];
-    bool choseAnswer = false;
-    do {
-        printf("Enter path > ");
-        fgets(response, 1024, stdin);
-        if(strcmp(response, "H\n") == 0) {
-            printf("%s\n", hlp);
-        } else if(strcmp(response, "\n") == 0) {
-            *ret = def;
-            choseAnswer = true;
-        } else  {
-            response[strcspn((char * restrict)response, "\n")] = 0;
-            *ret = strdup(response);
-            choseAnswer = true;
-        }
-    } while(choseAnswer == false);
-
-    return G_TRUE;
+    return h_ask_text(msg, hlp, def, "a directory path", "path", ret);
 }
 
-// The 'newpath' (pth) parameter is ignored and treated as true.
+//------------------------------------------------------------------------------
+// Name:        gui_askfile
+// Description: Get filename from user.
+// Input:       const char *msg:    Message shown to the user.
+//              const char *hlp:    Help text.
+//              bool pth:           Allow non-existing default, not used.
+//              bool dsk:           Show drive list first, not used.
+//              const char *def:    Default value.
+//              bool bck:           Enable back mode, not used.
+//              const char **ret:   Out: file name.
+// Return:      inp_t:              G_TRUE / G_EXIT.
+//------------------------------------------------------------------------------
 inp_t gui_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
                   const char *def, bool bck, const char **ret)
 {
-    (void)bck;
-    (void)pth;
-    (void)dsk;
+    (void) pth;
+    (void) dsk;
+    (void) bck;
 
-    printf("%s\n", msg);
-    printf("Enter a file name (default is '%s', H for help)\n", def);
-    char response[1024];
-    bool choseAnswer = false;
-    do {
-        printf("Enter file > ");
-        fgets(response, 1024, stdin);
-        if(strcmp(response, "H\n") == 0) {
-            printf("%s\n", hlp);
-        } else if(strcmp(response, "\n") == 0) {
-            *ret = def;
-            choseAnswer = true;
-        } else  {
-            response[strcspn((char * restrict)response, "\n")] = 0;
-            *ret = strdup(response);
-            choseAnswer = true;
-        }
-    } while(choseAnswer == false);
-
-    return G_TRUE;
+    return h_ask_text(msg, hlp, def, "a file name", "file", ret);
 }
 
-inp_t gui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst, bool cnf, bool bck)
+//------------------------------------------------------------------------------
+// Name:        gui_copyfiles_start
+// Description: Start a file copy. There is no confirmation: every file in the
+//              list is copied.
+// Input:       const char *msg:    Message to be shown.
+//              const char *hlp:    Help text, not used.
+//              pnode_p lst:        List of files / directories, not used.
+//              bool cnf:           Confirmation, not used.
+//              bool bck:           Enable back mode, not used.
+// Return:      inp_t:              G_TRUE.
+//------------------------------------------------------------------------------
+inp_t gui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
+                          bool cnf, bool bck)
 {
-    (void)hlp;
-    (void)lst;
-    (void)cnf;
-    (void)bck;
+    (void) hlp;
+    (void) lst;
+    (void) cnf;
+    (void) bck;
 
-    if(msg) {
+    if(msg)
+    {
         printf("Starting file copy %s.\n", msg);
     }
 
     return G_TRUE;
 }
 
+//------------------------------------------------------------------------------
+// Name:        gui_copyfiles_setcur
+// Description: Show the file being copied.
+// Input:       const char *cur:    Filename, NULL while copying.
+//              bool nga:           Hide gauge, not used.
+//              bool bck:           Enable back mode, not used.
+// Return:      inp_t:              G_TRUE.
+//------------------------------------------------------------------------------
 inp_t gui_copyfiles_setcur(const char *cur, bool nga, bool bck)
 {
-    (void)nga;
-    (void)bck;
+    (void) nga;
+    (void) bck;
 
-    if(cur) {
+    if(cur)
+    {
         printf("Copying files Cur:%s.\n", cur);
     }
 
     return G_TRUE;
 }
 
+//------------------------------------------------------------------------------
+// Name:        gui_copyfiles_end
+// Description: End file copy. Must be invoked after gui_copyfiles_start().
+// Input:       -
+// Return:      -
+//------------------------------------------------------------------------------
 void gui_copyfiles_end(void)
 {
     printf("Finished copying files.\n");
 }
 
-void gui_complete(int com)
+//------------------------------------------------------------------------------
+// Name:        gui_complete
+// Description: Show progress.
+// Input:       int32_t com:    Progress in percent.
+// Return:      -
+//------------------------------------------------------------------------------
+void gui_complete(int32_t com)
 {
-    printf("Progress: %d%% complete.\n", com);
+    printf("Progress: %d%% complete.\n", (int) com);
 }
 
+//------------------------------------------------------------------------------
+// Name:        gui_confirm
+// Description: Get user confirmation.
+// Input:       const char *msg:    Message shown to the user.
+//              const char *hlp:    Help text.
+//              bool bck:           Enable back mode, not used.
+// Return:      inp_t:              G_TRUE / G_FALSE / G_EXIT.
+//------------------------------------------------------------------------------
 inp_t gui_confirm(const char *msg, const char *hlp, bool bck)
 {
-    (void)bck;
+    (void) bck;
 
     printf("Confirm\n");
     printf("%s\n", msg);
-    char response[5];
-    do {
+
+    for(;;)
+    {
         printf("Y(confirm)/N(cancel)/H(help) > ");
-        fgets(response, 5, stdin);
-        if(strcmp(response, "H\n") == 0) {
+
+        const char *rsp = h_line();
+
+        // End of input.
+        if(!rsp)
+        {
+            return G_EXIT;
+        }
+
+        // Help.
+        if(!strcmp(rsp, "H"))
+        {
             printf("%s\n", hlp);
         }
-    } while(strcmp(response, "Y\n") != 0 && strcmp(response, "N\n") != 0);
-
-    return strcmp(response, "Y\n") == 0 ? G_TRUE : G_FALSE;
-}
-
-void gui_error(int line, const char *type, const char *info)
-{
-    printf("Error of type %s on line %d.", type, line);
-
-    if(info) {
-        printf("Error info: %s", info);
+        // Confirm.
+        else if(!strcmp(rsp, "Y"))
+        {
+            return G_TRUE;
+        }
+        // Cancel.
+        else if(!strcmp(rsp, "N"))
+        {
+            return G_FALSE;
+        }
     }
 }
 
-void gui_effect(int eff, int32_t cl1, int32_t cl2)
+//------------------------------------------------------------------------------
+// Name:        gui_error
+// Description: Show error message.
+// Input:       int32_t line:       Line number.
+//              const char *type:   Error description.
+//              const char *info:   Extra info, e.g. filename, or NULL.
+// Return:      -
+//------------------------------------------------------------------------------
+void gui_error(int32_t line, const char *type, const char *info)
 {
-    printf("Image effect %d with colors %d and %d", eff, cl1, cl2);
+    printf("Error of type %s on line %d.\n", type, (int) line);
+
+    if(info)
+    {
+        printf("Error info: %s\n", info);
+    }
 }
 
-inp_t gui_closemedia(int mid)
+//------------------------------------------------------------------------------
+// Name:        gui_effect
+// Description: Show custom screen gradient. Not shown, only told.
+// Input:       int32_t eff:    Type and position.
+//              int32_t cl1:    Color 1.
+//              int32_t cl2:    Color 2.
+// Return:      -
+//------------------------------------------------------------------------------
+void gui_effect(int32_t eff, int32_t cl1, int32_t cl2)
 {
-    printf("Close media with mid %d", mid);
+    printf("Image effect %d with colors %d and %d\n", (int) eff, (int) cl1,
+           (int) cl2);
+}
 
+//------------------------------------------------------------------------------
+// Name:        gui_closemedia
+// Description: Close a (showmedia). Not shown, only told.
+// Input:       int32_t mid:    Media ID.
+// Return:      inp_t:          G_TRUE.
+//------------------------------------------------------------------------------
+inp_t gui_closemedia(int32_t mid)
+{
+    printf("Close media with mid %d\n", (int) mid);
     return G_TRUE;
 }
 
-inp_t gui_setmedia(int mid, int32_t act, const char *par, const int32_t *val)
+//------------------------------------------------------------------------------
+// Name:        gui_setmedia
+// Description: Perform a (setmedia) action. Not shown, only told.
+// Input:       int32_t mid:        Media ID.
+//              int32_t act:        Action, STM_*.
+//              const char *par:    The string parameter (command), or NULL.
+//              const int32_t *val: The number parameter (locate), or NULL.
+// Return:      inp_t:              G_TRUE.
+//------------------------------------------------------------------------------
+inp_t gui_setmedia(int32_t mid, int32_t act, const char *par,
+                   const int32_t *val)
 {
     if(val)
     {
-        printf("Set media with mid %d, act %d and par %d", mid, act, (int) *val);
-        return G_TRUE;
+        printf("Set media with mid %d, act %d and par %d\n", (int) mid,
+               (int) act, (int) *val);
+    }
+    else
+    {
+        printf("Set media with mid %d, act %d and par %s\n", (int) mid,
+               (int) act, par ? par : "NONE");
     }
 
-    printf("Set media with mid %d, act %d and par %s", mid, act, par ? par : "NONE");
-
     return G_TRUE;
 }
 
-inp_t gui_showmedia(int32_t *mid, const char* mda, int32_t act)
+//------------------------------------------------------------------------------
+// Name:        gui_showmedia
+// Description: Show a media file. Not shown, only told.
+// Input:       int32_t *mid:       Out: the media ID.
+//              const char *mda:    The file.
+//              int32_t act:        G_* flags.
+// Return:      inp_t:              G_TRUE.
+//------------------------------------------------------------------------------
+inp_t gui_showmedia(int32_t *mid, const char *mda, int32_t act)
 {
     static int32_t num;
-    *mid = num++;
-    printf("Show media with mid %d, act %d and mda %s", *mid, act, mda);
 
+    *mid = num++;
+    printf("Show media with mid %d, act %d and mda %s\n", (int) *mid,
+           (int) act, mda);
     return G_TRUE;
 }
 
-// Defaulting to not set any values.  Not sure how this is used or what the effect will be.
-void gui_query_screen(int *width, int32_t *height, int32_t *depth, int32_t *colors)
+//------------------------------------------------------------------------------
+// Name:        gui_query_screen
+// Description: Get screen properties. There is no screen: nothing is set.
+// Input:       int32_t *width:     Out: width, not set.
+//              int32_t *height:    Out: height, not set.
+//              int32_t *depth:     Out: depth, not set.
+//              int32_t *colors:    Out: number of colors, not set.
+// Return:      -
+//------------------------------------------------------------------------------
+void gui_query_screen(int32_t *width, int32_t *height, int32_t *depth,
+                      int32_t *colors)
 {
-    (void)width;
-    (void)height;
-    (void)depth;
-    (void)colors;
+    (void) width;
+    (void) height;
+    (void) depth;
+    (void) colors;
 }
 
-// Defaulting to not set any values.  Not sure how this is used or what the effect will be.
-void gui_query_window(int *width, int32_t *height, int32_t *upper, int32_t *lower,
-                      int32_t *left, int32_t *right)
+//------------------------------------------------------------------------------
+// Name:        gui_query_window
+// Description: Get window properties. There is no window: nothing is set.
+// Input:       int32_t *width:     Out: width, not set.
+//              int32_t *height:    Out: height, not set.
+//              int32_t *upper:     Out: upper border, not set.
+//              int32_t *lower:     Out: lower border, not set.
+//              int32_t *left:      Out: left border, not set.
+//              int32_t *right:     Out: right border, not set.
+// Return:      -
+//------------------------------------------------------------------------------
+void gui_query_window(int32_t *width, int32_t *height, int32_t *upper,
+                      int32_t *lower, int32_t *left, int32_t *right)
 {
-    (void)width;
-    (void)height;
-    (void)upper;
-    (void)lower;
-    (void)left;
-    (void)right;
+    (void) width;
+    (void) height;
+    (void) upper;
+    (void) lower;
+    (void) left;
+    (void) right;
 }
