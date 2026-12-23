@@ -2083,8 +2083,11 @@ entry_p n_getversion(entry_p contxt)
     // Arguments are optional.
     C_SANE(0, NULL);
 
-    // Any arguments / options given?
-    if(contxt->children)
+    // A file given? The values come before the options, so without one the
+    // first child is an option, as in (getversion (resident)), which gives
+    // what (getversion) gives.
+    if(contxt->children && exists(contxt->children[0]) &&
+       contxt->children[0]->type != OPTION)
     {
         // If so, they must be valid and >= 1.
         C_SANE(1, contxt);

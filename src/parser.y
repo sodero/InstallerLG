@@ -740,12 +740,7 @@ getdiskspace:   '(' GETDISKSPACE vs ')'          { $$ = h_cmd(scanner, "getdisks
 getenv:         '(' GETENV vs ')'                { $$ = h_cmd(scanner, "getenv", LINE, n_getenv, $3, 1, 1, STRING, O_NONE | CBM); };
 getsize:        '(' GETSIZE vs ')'               { $$ = h_cmd(scanner, "getsize", LINE, n_getsize, $3, 1, 1, NUMBER, O_NONE | CBM); };
 getsum:         '(' GETSUM vs ')'                { $$ = h_cmd(scanner, "getsum", LINE, n_getsum, $3, 1, 1, NUMBER, O_NONE | CBM); };
-getversion:     '(' GETVERSION ')'               { $$ = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, NULL, NUMBER); } |
-                '(' GETVERSION p ')'             { $$ = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, hoist(push(new_contxt(), $3), false), NUMBER); } |
-                '(' GETVERSION p resident ')'    { $$ = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, hoist(push(push(new_contxt(), $3), $4), false), NUMBER); } |
-                '(' GETVERSION resident p ')'    { $$ = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, hoist(push(push(new_contxt(), $4), $3), false), NUMBER); } |
-                '(' GETVERSION resident ')'      { del($3); $$ = new_native(DBG_ALLOC(strdup("getversion")), LINE, n_getversion, NULL, NUMBER); } |
-                '(' GETVERSION p ps ')'          { $$ = h_count(scanner, "getversion", LINE, merge(push(new_contxt(), $3), $4), 0, 1, true); };
+getversion:     '(' GETVERSION vos ')'           { $$ = h_only(h_cmd(scanner, "getversion", LINE, n_getversion, $3, 0, 1, NUMBER, O_MERGE | CBM), OPT_RESIDENT); };
 iconinfo:       '(' ICONINFO oos ')'             { $$ = h_cmd(scanner, "iconinfo", LINE, n_iconinfo, $3, 1, -1, NUMBER, O_LIFT); };
 querydisplay:   '(' QUERYDISPLAY pp ')'          { $$ = new_native(DBG_ALLOC(strdup("querydisplay")), LINE, n_querydisplay, $3, NUMBER); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
