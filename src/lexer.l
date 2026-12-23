@@ -173,6 +173,7 @@ static char *strduptr(const char *str);
 "run"                   { return RUN;            }
 "safe"                  { return SAFE;           }
 "select"                { return SELECT;         }
+"sendrexx"              { return SENDREXX;       }
 "set"                   { return SET;            }
 "setdefaulttool"        { return SETDEFAULTTOOL; }
 "setmedia"              { return SETMEDIA;       }
