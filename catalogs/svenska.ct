@@ -313,3 +313,7 @@ MUI...
 MSG_LIBRARYVERSION
 %s, version %d eller senare
 ; %s, version %d or newer
+;
+MSG_SENT
+'%s' skickades till '%s'.\n
+; Sent '%s' to '%s'.\n

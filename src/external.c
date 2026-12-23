@@ -25,7 +25,27 @@
 #include <proto/dos.h>
 #endif
 
+#if defined(AMIGA) && !defined(LG_TEST)
+# include <exec/ports.h>
+# include <proto/exec.h>
+# include <proto/rexxsyslib.h>
+# include <rexx/storage.h>
+// The base of rexxsyslib.library, opened by h_sendrexx() when a script sends
+// a command. Elsewhere the start-up code opens it.
+# ifdef __amigaos3__
+   struct RxsLib *RexxSysBase;
+# endif
+# ifdef __amigaos4__
+   struct Library *RexxSysBase;
+   struct RexxSysIFace *IRexxSys;
+# endif
+#endif
+
 #include <string.h>
+
+// The return code of (sendrexx) when there is no such port, or when the
+// command can't be sent, as ARexx gives for a failure (RC_FATAL).
+#define LG_REXX_FAIL 20
 
 //------------------------------------------------------------------------------
 // h_run - n_run / n_execute / n_rexx helper
@@ -264,4 +284,174 @@ entry_p n_rexx(entry_p contxt)
 entry_p n_run(entry_p contxt)
 {
     return h_run(contxt, NULL, get_str(contxt, "@execute-dir"));
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_sendrexx
+// Description: n_sendrexx helper. Send a command to an ARexx port and wait for
+//              the reply.
+// Input:       const char *port:   The name of the public port.
+//              const char *cmd:    The command.
+//              char **res:         The result, allocated, or NULL if the
+//                                  host gave none.
+// Return:      int32_t:            The return code of the host, or 20 if
+//                                  there is no such port or the command
+//                                  couldn't be sent.
+//------------------------------------------------------------------------------
+static int32_t h_sendrexx(const char *port, const char *cmd, char **res)
+{
+    *res = NULL;
+
+#if defined(AMIGA) && !defined(LG_TEST)
+    int32_t rc = LG_REXX_FAIL;
+
+# if defined(__amigaos3__) || defined(__amigaos4__)
+    RexxSysBase = (void *) OpenLibrary((CONST_STRPTR) "rexxsyslib.library", 36);
+
+    if(!RexxSysBase)
+    {
+        return rc;
+    }
+
+#  ifdef __amigaos4__
+    IRexxSys = (struct RexxSysIFace *) GetInterface(RexxSysBase, "main", 1,
+                                                    NULL);
+
+    if(!IRexxSys)
+    {
+        CloseLibrary(RexxSysBase);
+        return rc;
+    }
+#  endif /* __amigaos4__ */
+# endif /* __amigaos3__ || __amigaos4__ */
+
+    // The reply comes back to a port of our own.
+    struct MsgPort *rpl = CreateMsgPort();
+    struct RexxMsg *msg = rpl ? CreateRexxMsg(rpl, NULL, NULL) : NULL;
+    void *arg = msg ? CreateArgstring((CONST_STRPTR) cmd, (ULONG) strlen(cmd))
+                    : NULL;
+
+    if(arg)
+    {
+        // A command, with a result string if the host has one.
+# ifdef __AROS__
+        msg->rm_Args[0] = (IPTR) arg;
+# else
+        msg->rm_Args[0] = arg;
+# endif
+        msg->rm_Action = RXCOMM | RXFF_RESULT;
+
+        // The port may go away at any time, so find it and send the command
+        // while nothing else runs.
+        Forbid();
+        struct MsgPort *dst = FindPort((CONST_STRPTR) port);
+
+        if(dst)
+        {
+            PutMsg(dst, (struct Message *) msg);
+        }
+
+        Permit();
+
+        if(dst)
+        {
+            // Wait for the reply. The result, if any, is ours to free.
+            WaitPort(rpl);
+            (void) GetMsg(rpl);
+            rc = (int32_t) msg->rm_Result1;
+
+            if(!rc && msg->rm_Result2)
+            {
+                void *val = (void *) (IPTR) msg->rm_Result2;
+                *res = DBG_ALLOC(strdup((const char *) val));
+                DeleteArgstring(val);
+            }
+        }
+
+        DeleteArgstring(arg);
+    }
+
+    if(msg)
+    {
+        DeleteRexxMsg(msg);
+    }
+
+    if(rpl)
+    {
+        DeleteMsgPort(rpl);
+    }
+
+# if defined(__amigaos3__) || defined(__amigaos4__)
+#  ifdef __amigaos4__
+    DropInterface((struct Interface *) IRexxSys);
+#  endif /* __amigaos4__ */
+    CloseLibrary((struct Library *) RexxSysBase);
+# endif /* __amigaos3__ || __amigaos4__ */
+
+    return rc;
+#else
+    // Elsewhere, and in the tests, a host named ECHO gives the command back,
+    // one named FAIL fails (RC_ERROR) and there are no other ports.
+    if(!strcmp(port, "ECHO"))
+    {
+        *res = DBG_ALLOC(strdup(cmd));
+        return 0;
+    }
+
+    return strcmp(port, "FAIL") ? LG_REXX_FAIL : 10;
+#endif /* AMIGA && !LG_TEST */
+}
+
+//------------------------------------------------------------------------------
+// (sendrexx <port> <command> (help..) (prompt..) (confirm..) (safe))
+//     send a command to an ARexx port, return the result
+//
+// An InstallerLG extension, refer to InstallerLG.guide. The return code goes
+// in @rexx-rc: the host's, 20 if there is no such port, and 0 if nothing is
+// sent. Only with @strict set is a return code other than 0 an error.
+//------------------------------------------------------------------------------
+entry_p n_sendrexx(entry_p contxt)
+{
+    // Two arguments and options.
+    C_SANE(2, contxt);
+
+    // Nothing sent so far.
+    set_num(contxt, "@rexx-rc", 0);
+
+    // Return on abort or if the user doesn't confirm when (confirm) is set.
+    if(opt(contxt, OPT_CONFIRM) && !h_confirm(contxt,
+       str(opt(contxt, OPT_HELP)), str(opt(contxt, OPT_PROMPT))))
+    {
+        R_EST;
+    }
+
+    // Nothing is sent in pretend mode unless it's safe.
+    if(!opt(contxt, OPT_SAFE) && get_num(contxt, "@pretend"))
+    {
+        R_EST;
+    }
+
+    const char *port = str(C_ARG(1)), *cmd = str(C_ARG(2));
+    char *res = NULL;
+    int32_t rc = h_sendrexx(port, cmd, &res);
+
+    // Tell the script how it went, and write it to the log file.
+    set_num(contxt, "@rexx-rc", rc);
+    h_log(contxt, tr(S_RXSN), cmd, port);
+
+    // Only an error when the script wants it to be.
+    if(rc && get_num(contxt, "@strict"))
+    {
+        free(res);
+        ERR(ERR_EXEC, cmd);
+        R_EST;
+    }
+
+    // The result, or nothing.
+    if(res)
+    {
+        R_STR(res);
+    }
+
+    R_EST;
 }
