@@ -2247,10 +2247,13 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     on[i] = FX_NONE;
                 }
 
-                // Colors of the bands, two rows of runs of the radial effect
-                // (each x0, x1, pen index, top: a row has gw at most) and its
-                // table from distance to band.
-                ULONG *cv = on ? malloc(s * 3 * sizeof(ULONG) + 8 * gw *
+                // Colors of the bands, the pens' colors for LoadRGB32() (a
+                // count and first pen, then RGB, for each; 0 at the end), two
+                // rows of runs of the radial effect (each x0, x1, pen index,
+                // top: a row has gw at most) and its table from distance to
+                // band.
+                ULONG *cv = on ? malloc((s * 3 + FX_COLORS * 4 + 1) *
+                                        sizeof(ULONG) + 8 * gw *
                                         sizeof(UWORD) + FX_LUT + 4) : NULL;
 
                 // Release pen and bail on OOM.
@@ -2261,7 +2264,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     return G_ERR;
                 }
 
-                UWORD *rn = (UWORD *) (cv + s * 3);
+                ULONG *tb = cv + s * 3;
+                UWORD *rn = (UWORD *) (tb + FX_COLORS * 4 + 1);
                 UBYTE *lut = (UBYTE *) (rn + 8 * gw);
 
                 // Compute gradient, first to last color, in integers: on m68k
@@ -2339,13 +2343,21 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                     np++;
                 }
 
-                // Each pen the color of the middle of its bands.
+                // Each pen the color of the middle of its bands, all of them
+                // with one call: the display is updated once, not once a pen.
+                ULONG *t = tb;
+
                 for(int k = 0; k < np; k++)
                 {
                     int c = (2 * k + 1) * s / (2 * np) * 3;
-                    SetRGB32(&my->Scr->ViewPort, pv[k], cv[c], cv[c + 1],
-                             cv[c + 2]);
+                    *t++ = 1UL << 16 | (ULONG) pv[k];
+                    *t++ = cv[c];
+                    *t++ = cv[c + 1];
+                    *t++ = cv[c + 2];
                 }
+
+                *t = 0;
+                LoadRGB32(&my->Scr->ViewPort, tb);
 
                 // The radial effect's table. The first color (the script's
                 // second) in the middle, the last at the power of two above
