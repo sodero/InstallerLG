@@ -108,7 +108,8 @@ Return is pressed, and at once while files are copied.
 
 The answers can come from a file too, one line per page, e.g.
 'Installer MyScript NOGUI <Answers'. They are shown as if typed, and an
-empty line picks the button in brackets.
+empty line picks the button in brackets. If the file ends first, the
+installation stops there, as with Ctrl-C.
 
 Pictures, effects and other media are not shown. NOGUI is a Shell
 switch only; started from Workbench, there is no Shell to talk to.
