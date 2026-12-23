@@ -13,6 +13,7 @@
 //------------------------------------------------------------------------------
 
 #include "cli.h"
+#include "file.h"
 #include "resource.h"
 
 #include <ctype.h>
@@ -887,30 +888,107 @@ inp_t cli_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
 
 //------------------------------------------------------------------------------
 // Name:        cli_copyfiles_start
-// Description: Start a file copy. There is no confirmation: every file in the
-//              list is copied.
+// Description: Start a file copy. With confirmation, as in MUI, the files to
+//              copy are listed first, all marked [x]: numbers, one or more,
+//              toggle them, and the ones left unmarked aren't copied.
 // Input:       const char *msg:    Message to be shown.
-//              const char *hlp:    Help text, not used.
-//              pnode_p lst:        List of files / directories, not used.
-//              bool cnf:           Confirmation, not used.
-//              bool bck:           Enable back mode, not used.
-// Return:      inp_t:              G_TRUE.
+//              const char *hlp:    Help text.
+//              pnode_p lst:        List of files / directories.
+//              bool cnf:           Confirmation.
+//              bool bck:           Enable back mode.
+// Return:      inp_t:              G_TRUE / G_FALSE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t cli_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
                           bool cnf, bool bck)
 {
-    (void) hlp;
-    (void) lst;
-    (void) cnf;
-    (void) bck;
+    int32_t cnt = 0;
 
-    // The message of the copy page, if any.
-    if(msg && *msg)
+    // Count the files.
+    for(pnode_p cur = lst; cur; cur = cur->next)
     {
-        printf("%s\n", msg);
+        cnt += cur->type == 1 ? 1 : 0;
     }
 
-    return G_TRUE;
+    // Without confirmation, the message of the copy page, if any.
+    if(!cnf || !cnt)
+    {
+        if(msg && *msg)
+        {
+            printf("%s\n", msg);
+        }
+
+        return G_TRUE;
+    }
+
+    const char *btn[] = { tr(S_PRCD), tr(S_SKIP), tr(bck ? S_BACK : S_ABRT),
+                          NULL };
+    int32_t ans = 0;
+
+    h_page(msg);
+
+    // Files are marked by their type while the page is shown, 1 to copy and
+    // -1 not to.
+    for(;;)
+    {
+        int32_t num = 0;
+
+        for(pnode_p cur = lst; cur; cur = cur->next)
+        {
+            if(cur->type == 1 || cur->type == -1)
+            {
+                printf("  %d %s %s\n", (int) ++num, cur->type == 1 ? "[x]" :
+                       "[ ]", cur->name);
+            }
+        }
+
+        const char *val = NULL;
+        ans = h_answer(hlp, btn, LG_ANS_NUM, &val);
+
+        // Buttons and the end of the input.
+        if(ans != LG_ANS_VALUE)
+        {
+            break;
+        }
+
+        // Toggle the files of the numbers, apart by spaces or commas. What
+        // isn't the number of a file is left out.
+        char *str = (char *) val;
+
+        while(*str)
+        {
+            size_t len = strcspn(str, " ,");
+            char end = str[len];
+
+            str[len] = '\0';
+
+            if(h_number(str, &num) && num > 0)
+            {
+                for(pnode_p cur = lst; cur; cur = cur->next)
+                {
+                    if((cur->type == 1 || cur->type == -1) && --num == 0)
+                    {
+                        cur->type = -cur->type;
+                        break;
+                    }
+                }
+            }
+
+            str += len + (end ? 1 : 0);
+        }
+    }
+
+    // Like MUI, on 'Proceed' the files not marked get type 0 and aren't
+    // copied. Otherwise they're all left as they were.
+    for(pnode_p cur = lst; cur; cur = cur->next)
+    {
+        if(cur->type == -1)
+        {
+            cur->type = ans ? 1 : 0;
+        }
+    }
+
+    return ans == LG_ANS_END ? G_EXIT : ans == 1 ? G_FALSE :
+           ans == 2 ? G_ABORT : G_TRUE;
 }
 
 //------------------------------------------------------------------------------
