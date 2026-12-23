@@ -31,8 +31,11 @@
 # include <proto/rexxsyslib.h>
 # include <rexx/storage.h>
 // The base of rexxsyslib.library, opened by h_sendrexx() when a script sends
-// a command. Elsewhere the start-up code opens it.
-# ifdef __amigaos3__
+// a command. On MorphOS the start-up code opens it.
+# if defined(__amigaos3__) || defined(__amigaos4__) || defined(__AROS__)
+#  define LG_REXX_OPEN
+# endif
+# if defined(__amigaos3__) || defined(__AROS__)
    struct RxsLib *RexxSysBase;
 # endif
 # ifdef __amigaos4__
@@ -308,7 +311,7 @@ static int32_t h_sendrexx(const char *port, const char *cmd, char **res,
 #if defined(AMIGA) && !defined(LG_TEST)
     int32_t rc = LG_REXX_FAIL;
 
-# if defined(__amigaos3__) || defined(__amigaos4__)
+# ifdef LG_REXX_OPEN
     RexxSysBase = (void *) OpenLibrary((CONST_STRPTR) "rexxsyslib.library", 36);
 
     if(!RexxSysBase)
@@ -326,7 +329,7 @@ static int32_t h_sendrexx(const char *port, const char *cmd, char **res,
         return rc;
     }
 #  endif /* __amigaos4__ */
-# endif /* __amigaos3__ || __amigaos4__ */
+# endif /* LG_REXX_OPEN */
 
     // The reply comes back to a port of our own.
     struct MsgPort *rpl = CreateMsgPort();
@@ -391,12 +394,12 @@ static int32_t h_sendrexx(const char *port, const char *cmd, char **res,
         DeleteMsgPort(rpl);
     }
 
-# if defined(__amigaos3__) || defined(__amigaos4__)
+# ifdef LG_REXX_OPEN
 #  ifdef __amigaos4__
     DropInterface((struct Interface *) IRexxSys);
 #  endif /* __amigaos4__ */
     CloseLibrary((struct Library *) RexxSysBase);
-# endif /* __amigaos3__ || __amigaos4__ */
+# endif /* LG_REXX_OPEN */
 
     return rc;
 #else
@@ -466,11 +469,6 @@ entry_p n_sendrexx(entry_p contxt)
         R_EST;
     }
 
-    // The result, or nothing.
-    if(res)
-    {
-        R_STR(res);
-    }
-
-    R_EST;
+    // The result, or "" if there is none.
+    R_STR(res ? res : DBG_ALLOC(strdup("")));
 }
