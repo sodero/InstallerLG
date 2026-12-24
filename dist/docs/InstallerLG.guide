@@ -9,6 +9,7 @@
 @{" Introduction     " LINK "Introduction"} What's InstallerLG?
 @{" Compatibility    " LINK "Compatibility"} Notes on compatibility with the CBM implementation
 @{" Extras           " LINK "Extras"} Features beyond those of the original
+@{" ARexx            " LINK "ARexx"} Controlling InstallerLG with ARexx
 @{" Contributions    " LINK "Contributions"} List of contributors
 @{" Changelog        " LINK "Changelog"} The complete changelog
 @{" License          " LINK "License"} InstallerLG software license
@@ -105,7 +106,8 @@ such port. A failure doesn't stop the script unless \@strict is set.
 The options are those of (rexx): (prompt), (help), (confirm) and
 (safe). In pretend mode nothing is sent unless (safe) is given; the
 result is then "" and \@rexx-rc 0. (rexx) itself runs an ARexx script,
-as in the original.
+as in the original. InstallerLG has an ARexx port of its own too,
+refer to @{"ARexx" LINK "ARexx"}.
 
 The (database) function supports a new attribute, 'os', that makes it
 possible for scripts to get the host OS without the guesswork used by
@@ -122,6 +124,65 @@ Since InstallerLG is compatible with the latest Installer for AmigaOS
 3, it has features not present in the AmigaOS 4 Installer (which must
 be an older implementation, despite being labeled V53.x), for example
 (effect), (reboot), (back), (trace), (retrace) and many more.
+
+@ENDNODE
+
+@NODE "ARexx" "Controlling InstallerLG with ARexx, and other programs from it"
+@TOC "Main"
+
+@{B}ARexx@{UB}
+@{B}-----------------------------------------------------------------------@{UB}
+
+@{B}From a script@{UB}
+
+(sendrexx <port> <command>) sends a command to another program's ARexx
+port and returns its result, refer to @{"Extras" LINK "Extras"}. (rexx)
+runs an ARexx script, as in the original. A script can't send to the
+port of the InstallerLG that runs it, which can't answer while it waits
+for the reply: that is the same as no such port, \@rexx-rc 20.
+
+@{B}InstallerLG's own port@{UB}
+
+While InstallerLG shows its window, it has an ARexx port of its own,
+INSTALLERLG.1 (INSTALLERLG.2 for a second one running at the same
+time). Besides the commands every MUI program has, such as INFO, HELP,
+SHOW, HIDE and QUIT (the same as closing the window), it answers these:
+
+  PAGE     The page that is up and its number, e.g. 'ASKCHOICE 3'. The
+           number counts the pages shown so far, from 1. Between pages
+           the kind is NONE, with the number of the last page.
+  TEXT     The text of the page, as the script gave it, '' if it has
+           none.
+  SCRIPT   The path of the script.
+  APPNAME  The script's \@app-name.
+
+The kinds of pages are WELCOME, SETTINGS (pretend and log, after the
+welcome), MESSAGE, ASKCHOICE, ASKOPTIONS, ASKBOOL, ASKSTRING,
+ASKNUMBER, ASKFILE, ASKDIR, CONFIRM, COPYFILES (from its list to the
+end of the copying), WORKING, FINISH and ABORT. The commands take no
+arguments: given any, RC is 10.
+
+InstallerLG answers a command when it waits for the user: on a page,
+or between blocks while it copies files. While a script runs a
+program, a command waits until InstallerLG is back. A command can't
+wait for the next page itself, so a program that waits for one asks
+PAGE until the number has grown:
+
+    /* Wait for the page after page N of InstallerLG. */
+    PARSE ARG n
+    IF ~SHOW('L', 'rexxsupport.library') THEN
+        CALL ADDLIB('rexxsupport.library', 0, -30, 0)
+    IF ~SHOW('P', 'INSTALLERLG.1') THEN EXIT 20
+    ADDRESS 'INSTALLERLG.1'
+    OPTIONS RESULTS
+    DO FOREVER
+        'PAGE'
+        PARSE VAR RESULT kind num
+        IF kind ~= 'NONE' & num > n THEN LEAVE
+        CALL Delay(10)
+    END
+    'TEXT'
+    SAY kind num RESULT
 
 @ENDNODE
 
