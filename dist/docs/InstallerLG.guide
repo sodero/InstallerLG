@@ -195,7 +195,8 @@ The kinds of pages are WELCOME, SETTINGS (pretend and log, after the
 welcome), MESSAGE, ASKCHOICE, ASKOPTIONS, ASKBOOL, ASKSTRING,
 ASKNUMBER, ASKFILE, ASKDIR, CONFIRM, COPYFILES (from its list to the
 end of the copying), WORKING, FINISH and ABORT. The commands but GET
-take no arguments: given any, RC is 10.
+take no arguments: given any, RC is 10, as it is for a GET without a
+variable.
 
 InstallerLG answers a command when it waits for the user: on a page,
 or between blocks while it copies files. While a script runs a

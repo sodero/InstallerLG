@@ -6102,8 +6102,8 @@ static const char *h_rexx_items(void)
 //          hook (in a0, the application in a2, the arguments in a1), as a
 //          dispatcher is.
 // Return:  RC 0, the answer in MUIA_Application_RexxString; 10 when a
-//          command other than GET is given arguments, they take none; 5 when
-//          GET names no variable of the script.
+//          command other than GET is given arguments, they take none, or GET
+//          none; 5 when GET names no variable of the script.
 //------------------------------------------------------------------------------
 // cppcheck-suppress constParameterCallback
 static IPTR h_rexx(DISPATCH_ARGS)
@@ -6151,8 +6151,14 @@ static IPTR h_rexx(DISPATCH_ARGS)
             break;
 
         case R_GET:
-            // VAR/A: MUI answers a GET without one itself. RC 5 if there is
-            // no such variable.
+            // A variable: RC 10 without one, like a command given the wrong
+            // arguments (MUI's own answer to a VAR/A missing is -4); RC 5 if
+            // there is no such variable.
+            if(!arg || !arg[0])
+            {
+                return 10;
+            }
+
             ans = h_rexx_var((const char *) arg[0], res, sizeof(res));
 
             if(!ans)
@@ -6176,7 +6182,7 @@ static struct MUI_Command h_rexx_cmd[] =
     { "SCRIPT", "ARGS/M", 1, &h_rexx_hook[R_SCRIPT], { 0 } },
     { "APPNAME", "ARGS/M", 1, &h_rexx_hook[R_APPNAME], { 0 } },
     { "ITEMS", "ARGS/M", 1, &h_rexx_hook[R_ITEMS], { 0 } },
-    { "GET", "VAR/A", 1, &h_rexx_hook[R_GET], { 0 } },
+    { "GET", "VAR", 1, &h_rexx_hook[R_GET], { 0 } },
     { NULL, NULL, 0, NULL, { 0 } }
 };
 
