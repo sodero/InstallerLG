@@ -1496,7 +1496,8 @@ MUIDSP IGWelcome(Class *cls, Object *obj, struct MUIP_IG_Welcome *msg)
     // Don't show logging and pretend mode settings to 'Novice' users.
     if(*((int32_t *) msg->Level))
     {
-        // Show pretend / log page.
+        // Show pretend / log page, a page of its own for the ARexx port.
+        IGPageBegin("SETTINGS");
         if(!DoMethod(obj, MUIM_IG_PageSet, NULL, NULL, P_PRETEND_LOG,
            B_PROCEED_ABORT))
         {
@@ -6068,17 +6069,22 @@ static const struct EmulLibEntry h_rexx_gate =
 // h_rexx - [PRIVATE] Answer an ARexx command, refer to h_rexx_cmd. Called as a
 //          hook (in a0, the application in a2, the arguments in a1), as a
 //          dispatcher is.
-// Return:  RC 0, the answer in MUIA_Application_RexxString.
+// Return:  RC 0, the answer in MUIA_Application_RexxString; 10 when the
+//          command is given arguments, it takes none.
 //------------------------------------------------------------------------------
 static IPTR h_rexx(DISPATCH_ARGS)
 {
     DISPATCH_HEAD;
     struct Hook *hook = (struct Hook *) cls;
+    IPTR *arg = (IPTR *) msg;
     static char res[32];
     const char *ans = "";
 
-    // No arguments.
-    (void) msg;
+    // No arguments: anything after the command is in ARGS/M.
+    if(arg && arg[0] && *((STRPTR *) arg[0]))
+    {
+        return 10;
+    }
 
     switch((IPTR) hook->h_Data)
     {
@@ -6112,10 +6118,10 @@ static struct Hook h_rexx_hook[R_LAST];
 
 static struct MUI_Command h_rexx_cmd[] =
 {
-    { "PAGE", "", 0, &h_rexx_hook[R_PAGE], { 0 } },
-    { "TEXT", "", 0, &h_rexx_hook[R_TEXT], { 0 } },
-    { "SCRIPT", "", 0, &h_rexx_hook[R_SCRIPT], { 0 } },
-    { "APPNAME", "", 0, &h_rexx_hook[R_APPNAME], { 0 } },
+    { "PAGE", "ARGS/M", 1, &h_rexx_hook[R_PAGE], { 0 } },
+    { "TEXT", "ARGS/M", 1, &h_rexx_hook[R_TEXT], { 0 } },
+    { "SCRIPT", "ARGS/M", 1, &h_rexx_hook[R_SCRIPT], { 0 } },
+    { "APPNAME", "ARGS/M", 1, &h_rexx_hook[R_APPNAME], { 0 } },
     { NULL, NULL, 0, NULL, { 0 } }
 };
 #endif /* AMIGA && !LG_TEST */
