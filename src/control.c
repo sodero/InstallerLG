@@ -231,7 +231,7 @@ entry_p n_retrace(entry_p contxt)
     }
 
     // Expect failure.
-    entry_p ret = end();
+    entry_p ret = end(), list = (*top)->parent;
 
     // Resolve children and save return values.
     while(exists(*top) && NOT_ERR)
@@ -242,6 +242,14 @@ entry_p n_retrace(entry_p contxt)
 
     // Leaving stack frame.
     dep--;
+
+    // The rest of the list has run. In the CBM installer (retrace) is a jump
+    // (44.10, 0x13c12): what comes after it, up to that list, must not run
+    // again when we return. Refer to retraced().
+    if(NOT_ERR && list && (list->type == CONTXT || list->type == CUSTOM))
+    {
+        retraced(list, ret);
+    }
 
     // Return the last value.
     return ret;
