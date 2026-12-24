@@ -40,5 +40,8 @@ jobs:
       - name: Push to SourceForge
         run: |
           git remote add sf ssh://${{ secrets.SF_USERNAME }}@git.code.sf.net/p/${{ secrets.SF_REPO }}/code || true
+          # Temporary: the old 'experimental' branch, renamed to experimental/cli on
+          # GitHub, blocks every experimental/* branch here. Remove once it's gone.
+          git push sf --delete experimental || true
           git push sf ${{ github.ref_name }} --force
           git push sf --tags --force

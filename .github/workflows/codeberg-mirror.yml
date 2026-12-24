@@ -43,5 +43,8 @@ jobs:
       - name: Push to Codeberg
         run: |
           git remote add codeberg git@codeberg.org:${{ secrets.CB_USERNAME }}/${{ secrets.CB_REPO }}.git || true
+          # Temporary: the old 'experimental' branch, renamed to experimental/cli on
+          # GitHub, blocks every experimental/* branch here. Remove once it's gone.
+          git push codeberg --delete experimental || true
           git push codeberg ${{ github.ref_name }} --force
           git push codeberg --tags --force
