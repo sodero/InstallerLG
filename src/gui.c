@@ -6003,6 +6003,7 @@ static const struct EmulLibEntry h_rexx_gate =
 // Return:  RC 0, the answer in MUIA_Application_RexxString; 10 when the
 //          command is given arguments, it takes none.
 //------------------------------------------------------------------------------
+// cppcheck-suppress constParameterCallback
 static IPTR h_rexx(DISPATCH_ARGS)
 {
     DISPATCH_HEAD;
