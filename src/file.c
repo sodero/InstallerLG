@@ -1663,6 +1663,12 @@ static FILE *h_copybuf(FILE *file)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_delete_perm
+// Description: Decl. needed by h_copyfile(). See description further down.
+//------------------------------------------------------------------------------
+static bool h_delete_perm(const char *name);
+
+//------------------------------------------------------------------------------
 // Name:        h_copyfile
 // Description: Copy file. Helper used by n_copyfiles and n_copylib.
 // Input:       entry_p contxt:     The execution context.
@@ -1725,8 +1731,12 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
         return G_TRUE;
     }
 
-    // Is there an existing destination file that is write protected?
-    if(!DBG_ZERO(access(dst, F_OK)) && DBG_ZERO(access(dst, W_OK)))
+    // Is there an existing destination file that is protected from writing or
+    // deletion? Like (delete), look at the protection bits: on the Amiga,
+    // access() passes such a file, and (force) and (askuser) never got a say.
+    // The CBM installer asks "The file ... is protected from deletion. Can the
+    // file be deleted and/or overwritten?" there (issue #265).
+    if(!DBG_ZERO(access(dst, F_OK)) && !h_delete_perm(dst))
     {
         // No need to ask if only (force).
         if(opt(contxt, OPT_FORCE) && !opt(contxt, OPT_ASKUSER))
