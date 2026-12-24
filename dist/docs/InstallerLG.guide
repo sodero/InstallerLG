@@ -176,11 +176,13 @@ SHOW, HIDE and QUIT (the same as closing the window), it answers these:
 
   PAGE     The page that is up and its number, e.g. 'ASKCHOICE 3'. The
            number counts the pages shown so far, from 1. Between pages
-           the kind is NONE, with the number of the last page.
+           the kind is NONE, with the number of the last page. After a
+           page shown during the copying, such as a CONFIRM to overwrite
+           a file, it is COPYFILES again, with a new number.
   TEXT     The text of the page, as the script gave it, '' if it has
            none.
   SCRIPT   The path of the script.
-  APPNAME  The script's \@app-name.
+  APPNAME  The script's \@app-name, as the welcome page shows it.
 
 The kinds of pages are WELCOME, SETTINGS (pretend and log, after the
 welcome), MESSAGE, ASKCHOICE, ASKOPTIONS, ASKBOOL, ASKSTRING,
@@ -202,6 +204,7 @@ PAGE until the number has grown:
     ADDRESS 'INSTALLERLG.1'
     OPTIONS RESULTS
     DO FOREVER
+        IF ~SHOW('P', 'INSTALLERLG.1') THEN EXIT 5
         'PAGE'
         PARSE VAR RESULT kind num
         IF kind ~= 'NONE' & num > n THEN LEAVE
@@ -209,6 +212,9 @@ PAGE until the number has grown:
     END
     'TEXT'
     SAY kind num RESULT
+
+It ends with 20 if InstallerLG isn't running, and with 5 if the
+installation ends before there is a new page.
 
 @ENDNODE
 
