@@ -92,7 +92,18 @@ tst=$2
 nfl=0
 nok=0
 
-for f in `ls -t $tst/test.*`;
+# LG_SHARD=k/n runs part k of n of the suites, for CI's parallel jobs. Each
+# file goes, the largest first, to the part with the fewest tests so far, so
+# that the parts take about as long.
+files=`ls -t $tst/test.*`
+if [ -n "${LG_SHARD}" ]; then
+    files=$(for f in $tst/test.*; do
+        printf '%s %s\n' "$(awk -F';' '$1 ~ /[^ \t]/' "$f" | wc -l)" "$f"
+    done | sort -k1,1nr -k2,2 | awk -v s="${LG_SHARD}" '
+        BEGIN { split(s, a, "/"); k = a[1]; n = a[2] }
+        { m = 1; for(i = 2; i <= n; i++) if(b[i] < b[m]) m = i; b[m] += $1; if(m == k) print $2 }')
+fi
+for f in $files;
 do
     tno=0
     echo "-> $f"
