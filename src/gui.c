@@ -691,6 +691,38 @@ struct MUIP_IG_GetWindowProp
 #define B_NONE                   5
 
 //------------------------------------------------------------------------------
+// The page that is up, for InstallerLG's ARexx port (h_rexx): its kind, the
+// number of pages shown so far and its text. Set by the methods that show a
+// page, while they run (IGPageBegin), and IGPageSet.
+//------------------------------------------------------------------------------
+static const char *h_page_kind = "NONE", *h_page_text;
+static unsigned long h_page_num;
+
+//------------------------------------------------------------------------------
+// IGPageBegin - [PRIVATE] A page of this kind is up, the next one.
+// Input:        kind - ASKCHOICE, MESSAGE...
+// Return:       -
+//------------------------------------------------------------------------------
+static void IGPageBegin(const char *kind)
+{
+    h_page_kind = kind;
+    h_page_text = NULL;
+    h_page_num++;
+}
+
+//------------------------------------------------------------------------------
+// IGPageEnd - [PRIVATE] The page is gone. Its number stays the last one.
+// Input:      ret - What the method that showed it returns.
+// Return:     ret
+//------------------------------------------------------------------------------
+static IPTR IGPageEnd(IPTR ret)
+{
+    h_page_kind = "NONE";
+    h_page_text = NULL;
+    return ret;
+}
+
+//------------------------------------------------------------------------------
 // IGTrans - [PRIVATE] Translate button input to GUI response value
 // Input:    IPTR signal: -
 // Return:   GUI response value
@@ -1321,6 +1353,9 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
     {
         set(my->Top, MUIA_Group_ActivePage, msg->Top);
     }
+
+    // The text as the script gave it, for the ARexx port's TEXT.
+    h_page_text = (const char *) msg->Message;
 
     // Show message. Wrap at 53 characters like the CBM installer.
     IGSetText(my, (const char *) IGWrapString(msg->Message ? (const char *)
@@ -5744,22 +5779,28 @@ DISPATCH(IG)
                                   (struct MUIP_IG_GetWindowProp *) msg);
 
         case MUIM_IG_Welcome:
-            return IGWelcome(cls, obj, (struct MUIP_IG_Welcome *) msg);
+            IGPageBegin("WELCOME");
+            return IGPageEnd(IGWelcome(cls, obj, (struct MUIP_IG_Welcome *) msg));
 
         case MUIM_IG_AskFile:
-            return IGAskFile(cls, obj, (struct MUIP_IG_AskFile *) msg);
+            IGPageBegin(((struct MUIP_IG_AskFile *) msg)->Dir ? "ASKDIR" :
+                        "ASKFILE");
+            return IGPageEnd(IGAskFile(cls, obj, (struct MUIP_IG_AskFile *)
+                             msg));
 
         case MUIM_IG_PageSet:
             return IGPageSet(cls, obj, (struct MUIP_IG_PageSet *) msg);
 
         case MUIM_IG_CopyFilesStart:
+            // Up until MUIM_IG_CopyFilesEnd, the copying included.
+            IGPageBegin("COPYFILES");
             return IGCopyFilesStart(cls, obj, (struct MUIP_IG_CopyFilesStart *) msg);
 
         case MUIM_IG_CopyFilesSetCur:
             return IGCopyFilesSetCur(cls, obj, (struct MUIP_IG_CopyFilesSetCur *) msg);
 
         case MUIM_IG_CopyFilesEnd:
-            return IGCopyFilesEnd(cls, obj);
+            return IGPageEnd(IGCopyFilesEnd(cls, obj));
 
         case MUIM_IG_CopyFilesAdd:
             return IGCopyFilesAdd(cls, obj, (struct MUIP_IG_CopyFilesAdd *) msg);
@@ -5768,13 +5809,16 @@ DISPATCH(IG)
             return IGExit(cls, obj, (struct MUIP_IG_Exit *) msg);
 
         case MUIM_IG_Message:
-            return IGMessage(cls, obj, (struct MUIP_IG_Message *) msg);
+            IGPageBegin("MESSAGE");
+            return IGPageEnd(IGMessage(cls, obj, (struct MUIP_IG_Message *) msg));
 
         case MUIM_IG_Finish:
-            return IGFinish(cls, obj, (struct MUIP_IG_Finish *) msg);
+            IGPageBegin("FINISH");
+            return IGPageEnd(IGFinish(cls, obj, (struct MUIP_IG_Finish *) msg));
 
         case MUIM_IG_Working:
-            return IGWorking(cls, obj, (struct MUIP_IG_Working *) msg);
+            IGPageBegin("WORKING");
+            return IGPageEnd(IGWorking(cls, obj, (struct MUIP_IG_Working *) msg));
 
         case MUIM_IG_Effect:
             return IGEffect(cls, obj, (struct MUIP_IG_Effect *) msg);
@@ -5798,22 +5842,28 @@ DISPATCH(IG)
             return IGCloseAllMedia(cls, obj);
 
         case MUIM_IG_Abort:
-            return IGAbort(cls, obj, (struct MUIP_IG_Abort *) msg);
+            IGPageBegin("ABORT");
+            return IGPageEnd(IGAbort(cls, obj, (struct MUIP_IG_Abort *) msg));
 
         case MUIM_IG_Radio:
-            return IGRadio(cls, obj, (struct MUIP_IG_Radio *) msg);
+            IGPageBegin("ASKCHOICE");
+            return IGPageEnd(IGRadio(cls, obj, (struct MUIP_IG_Radio *) msg));
 
         case MUIM_IG_Bool:
-            return IGBool(cls, obj, (struct MUIP_IG_Bool *) msg);
+            IGPageBegin("ASKBOOL");
+            return IGPageEnd(IGBool(cls, obj, (struct MUIP_IG_Bool *) msg));
 
         case MUIM_IG_String:
-            return IGString(cls, obj, (struct MUIP_IG_String *) msg);
+            IGPageBegin("ASKSTRING");
+            return IGPageEnd(IGString(cls, obj, (struct MUIP_IG_String *) msg));
 
         case MUIM_IG_Number:
-            return IGNumber(cls, obj, (struct MUIP_IG_Number *) msg);
+            IGPageBegin("ASKNUMBER");
+            return IGPageEnd(IGNumber(cls, obj, (struct MUIP_IG_Number *) msg));
 
         case MUIM_IG_CheckBoxes:
-            return IGCheckBoxes(cls, obj, (struct MUIP_IG_CheckBoxes *) msg);
+            IGPageBegin("ASKOPTIONS");
+            return IGPageEnd(IGCheckBoxes(cls, obj, (struct MUIP_IG_CheckBoxes *) msg));
 
         case MUIM_IG_Complete:
             return IGComplete(cls, obj, (struct MUIP_IG_Complete *) msg);
@@ -5822,7 +5872,8 @@ DISPATCH(IG)
             return DoMethod(_app(obj), MUIM_Application_ReturnID, MUIV_IG_Tick);
 
         case MUIM_IG_Confirm:
-            return IGConfirm(cls, obj, (struct MUIP_IG_Confirm *) msg);
+            IGPageBegin("CONFIRM");
+            return IGPageEnd(IGConfirm(cls, obj, (struct MUIP_IG_Confirm *) msg));
     }
 
     // Unknown method, promote to parent.
@@ -5926,6 +5977,79 @@ static inp_t h_init_fail(const char *why, const char *what, long line)
 }
 
 //------------------------------------------------------------------------------
+// InstallerLG's ARexx port, INSTALLERLG.1 (.2 for a second one): the commands
+// below, besides MUI's own (QUIT, HIDE, SHOW, INFO, HELP...). MUI answers one
+// when InstallerLG is back in its input loop, on a page or between blocks of a
+// copy, and replies as soon as its hook returns: no command can wait for the
+// next page (issue #252); a client asks PAGE until its number has grown.
+//------------------------------------------------------------------------------
+enum { R_PAGE, R_TEXT, R_SCRIPT, R_APPNAME, R_LAST };
+
+#ifdef __MORPHOS__
+static IPTR h_rexx(void);
+static const struct EmulLibEntry h_rexx_gate =
+{ TRAP_LIB, 0, (void (*) (void)) h_rexx };
+# define H_REXX ((HOOKFUNC) &h_rexx_gate)
+#else
+# define H_REXX ((HOOKFUNC) h_rexx)
+#endif
+
+//------------------------------------------------------------------------------
+// h_rexx - [PRIVATE] Answer an ARexx command, refer to h_rexx_cmd. Called as a
+//          hook (in a0, the application in a2, the arguments in a1), as a
+//          dispatcher is.
+// Return:  RC 0, the answer in MUIA_Application_RexxString.
+//------------------------------------------------------------------------------
+static IPTR h_rexx(DISPATCH_ARGS)
+{
+    DISPATCH_HEAD;
+    struct Hook *hook = (struct Hook *) cls;
+    static char res[32];
+    const char *ans = "";
+
+    // No arguments.
+    (void) msg;
+
+    switch((IPTR) hook->h_Data)
+    {
+        case R_PAGE:
+            // KIND N: the page that is up and its number, NONE between pages
+            // with the number of the last one.
+            (void) snprintf(res, sizeof(res), "%s %lu", h_page_kind,
+                            h_page_num);
+            ans = res;
+            break;
+
+        case R_TEXT:
+            // The text of the page as the script gave it.
+            ans = h_page_text;
+            break;
+
+        case R_SCRIPT:
+            ans = arg_get(ARG_SCRIPT);
+            break;
+
+        case R_APPNAME:
+            ans = arg_get(ARG_APPNAME);
+            break;
+    }
+
+    set(obj, MUIA_Application_RexxString, ans ? ans : "");
+    return 0;
+}
+
+static struct Hook h_rexx_hook[R_LAST];
+
+static struct MUI_Command h_rexx_cmd[] =
+{
+    { "PAGE", "", 0, &h_rexx_hook[R_PAGE], { 0 } },
+    { "TEXT", "", 0, &h_rexx_hook[R_TEXT], { 0 } },
+    { "SCRIPT", "", 0, &h_rexx_hook[R_SCRIPT], { 0 } },
+    { "APPNAME", "", 0, &h_rexx_hook[R_APPNAME], { 0 } },
+    { NULL, NULL, 0, NULL, { 0 } }
+};
+
+//------------------------------------------------------------------------------
 // Name:        gui_init
 // Description: Initialize and show GUI.
 // Input:       bool scr: Use custom screen.
@@ -5999,6 +6123,13 @@ inp_t gui_init(bool scr)
         return h_init_fail(tr(S_FMCC), "", __LINE__);
     }
 
+    // The ARexx commands, refer to h_rexx.
+    for(int i = 0; i < R_LAST; i++)
+    {
+        h_rexx_hook[i].h_Entry = H_REXX;
+        h_rexx_hook[i].h_Data = (APTR) (IPTR) i;
+    }
+
     // Create application using our newly created class. The base name names
     // the ARexx port and the settings file in ENV:MUI/; without one MUI uses
     // UNNAMED, as for any other application without a name (issue #94).
@@ -6009,6 +6140,7 @@ inp_t gui_init(bool scr)
         MUIA_Application_Version, version + 1,
         MUIA_Application_Description, "App installation utility",
         MUIA_Application_HelpFile, "InstallerLG.guide",
+        MUIA_Application_Commands, h_rexx_cmd,
         MUIA_Application_Window, Win = (Object *) NewObject(
             IGClass->mcc_Class, NULL,
             MUIA_IG_UseCustomScreen, scr ? TRUE : FALSE,
