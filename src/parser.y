@@ -807,7 +807,7 @@ symbolval:      '(' SYMBOLVAL vs ')'             { $$ = h_cmd(scanner, "symbolva
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* wb.c|h                                                                                                                                                                               */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-openwbobject:   '(' OPENWBOBJECT vos ')'         { $$ = h_cmd(scanner, "openwbobject", LINE, n_openwbobject, $3, 1, 1, NUMBER, O_MERGE); };
+openwbobject:   '(' OPENWBOBJECT vos ')'         { $$ = h_cmd(scanner, "openwbobject", LINE, n_openwbobject, $3, 1, -1, NUMBER, O_MERGE); };
 showwbobject:   '(' SHOWWBOBJECT p ')'           { $$ = new_native(DBG_ALLOC(strdup("showwbobject")), LINE, n_showwbobject, push(new_contxt(), $3), NUMBER); };
 closewbobject:  '(' CLOSEWBOBJECT p ')'          { $$ = new_native(DBG_ALLOC(strdup("closewbobject")), LINE, n_closewbobject, push(new_contxt(), $3), NUMBER); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/

@@ -5444,7 +5444,7 @@ yyreduce:
 
   case 384: /* openwbobject: '(' OPENWBOBJECT vos ')'  */
 #line 810 "../src/parser.y"
-                                                 { (yyval.e) = h_cmd(scanner, "openwbobject", LINE, n_openwbobject, (yyvsp[-1].e), 1, 1, NUMBER, O_MERGE); }
+                                                 { (yyval.e) = h_cmd(scanner, "openwbobject", LINE, n_openwbobject, (yyvsp[-1].e), 1, -1, NUMBER, O_MERGE); }
 #line 5449 "parser.c"
     break;
 
