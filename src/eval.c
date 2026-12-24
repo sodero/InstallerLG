@@ -533,6 +533,10 @@ entry_p invoke(entry_p entry)
         // Reesolve children and save the last return value.
         while(exists(*cur) && NOT_ERR)
         {
+            // No HALT is pending, so a (retrace)'s mark is from a HALT that
+            // something cleared before it got back: drop it, or a later
+            // (exit) in that list would be taken for it, refer to retraced().
+            h_retraced = NULL;
             ret = resolve(*cur);
             cur++;
         }
