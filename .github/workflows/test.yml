@@ -1,7 +1,10 @@
 name: Test
 
+# A push runs it on master and the experimental/ branches; any other branch
+# is tested through its pull request, not twice.
 on:
   push:
+    branches: [ master, 'experimental/**' ]
   pull_request:
   workflow_dispatch:
 
