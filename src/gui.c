@@ -1328,6 +1328,10 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
 {
     struct IGData *my = INST_DATA(cls, obj);
 
+    // The text as the script gave it, for the ARexx port's TEXT. First: the
+    // layout below (IGSettle) runs MUI's input loop, which may answer a TEXT.
+    h_page_text = (const char *) msg->Message;
+
     // Select top and buttons, only if they change: a page group may be drawn
     // again when set to the page it shows, and (working) and (copyfiles) ask
     // for the same pages again and again.
@@ -1353,9 +1357,6 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
     {
         set(my->Top, MUIA_Group_ActivePage, msg->Top);
     }
-
-    // The text as the script gave it, for the ARexx port's TEXT.
-    h_page_text = (const char *) msg->Message;
 
     // Show message. Wrap at 53 characters like the CBM installer.
     IGSetText(my, (const char *) IGWrapString(msg->Message ? (const char *)
@@ -6005,8 +6006,8 @@ static const struct EmulLibEntry h_rexx_gate =
 static IPTR h_rexx(DISPATCH_ARGS)
 {
     DISPATCH_HEAD;
-    struct Hook *hook = (struct Hook *) cls;
-    IPTR *arg = (IPTR *) msg;
+    const struct Hook *hook = (const struct Hook *) cls;
+    const IPTR *arg = (const IPTR *) msg;
     static char res[32];
     const char *ans = "";
 
