@@ -692,10 +692,11 @@ struct MUIP_IG_GetWindowProp
 //------------------------------------------------------------------------------
 static const char h_page_none[] = "NONE";
 static const char *h_page_kind = h_page_none, *h_page_text;
+static const char *const *h_page_items;
 static unsigned long h_page_num;
 
-// A page's kind and text, the one a page was shown over.
-typedef struct { const char *kind, *text; } h_page_t;
+// A page's kind, text and items, the one a page was shown over.
+typedef struct { const char *kind, *text; const char *const *items; } h_page_t;
 
 //------------------------------------------------------------------------------
 // IGPageBegin - [PRIVATE] A page of this kind is up, the next one.
@@ -705,9 +706,10 @@ typedef struct { const char *kind, *text; } h_page_t;
 //------------------------------------------------------------------------------
 static h_page_t IGPageBegin(const char *kind)
 {
-    h_page_t old = { h_page_kind, h_page_text };
+    h_page_t old = { h_page_kind, h_page_text, h_page_items };
     h_page_kind = kind;
     h_page_text = NULL;
+    h_page_items = NULL;
     h_page_num++;
     return old;
 }
@@ -723,6 +725,7 @@ static IPTR IGPageEnd(h_page_t old, IPTR ret)
 {
     h_page_kind = old.kind;
     h_page_text = old.text;
+    h_page_items = old.items;
     h_page_num += old.kind != h_page_none;
     return ret;
 }
@@ -5827,6 +5830,7 @@ DISPATCH(IG)
 {
     DISPATCH_HEAD;
     h_page_t old;
+    static const char *yesno[3];
 
     // Dispatch according to MethodID
     switch (msg->MethodID)
@@ -5884,6 +5888,7 @@ DISPATCH(IG)
         case MUIM_IG_CopyFilesEnd:
             old.kind = h_page_none;
             old.text = NULL;
+            old.items = NULL;
             return IGPageEnd(old, IGCopyFilesEnd(cls, obj));
 
         case MUIM_IG_CopyFilesAdd:
@@ -5931,10 +5936,15 @@ DISPATCH(IG)
 
         case MUIM_IG_Radio:
             old = IGPageBegin("ASKCHOICE");
+            h_page_items = (const char *const *)
+                           ((struct MUIP_IG_Radio *) msg)->Names;
             return IGPageEnd(old, IGRadio(cls, obj, (struct MUIP_IG_Radio *) msg));
 
         case MUIM_IG_Bool:
             old = IGPageBegin("ASKBOOL");
+            yesno[0] = (const char *) ((struct MUIP_IG_Bool *) msg)->Yes;
+            yesno[1] = (const char *) ((struct MUIP_IG_Bool *) msg)->No;
+            h_page_items = yesno;
             return IGPageEnd(old, IGBool(cls, obj, (struct MUIP_IG_Bool *) msg));
 
         case MUIM_IG_String:
@@ -5947,6 +5957,8 @@ DISPATCH(IG)
 
         case MUIM_IG_CheckBoxes:
             old = IGPageBegin("ASKOPTIONS");
+            h_page_items = (const char *const *)
+                           ((struct MUIP_IG_CheckBoxes *) msg)->Names;
             return IGPageEnd(old, IGCheckBoxes(cls, obj, (struct MUIP_IG_CheckBoxes *) msg));
 
         case MUIM_IG_Complete:
@@ -6068,7 +6080,7 @@ static inp_t h_init_fail(const char *why, const char *what, long line)
 // copy, and replies as soon as its hook returns: no command can wait for the
 // next page (issue #252); a client asks PAGE until its number has grown.
 //------------------------------------------------------------------------------
-enum { R_PAGE, R_TEXT, R_SCRIPT, R_APPNAME, R_LAST };
+enum { R_PAGE, R_TEXT, R_SCRIPT, R_APPNAME, R_ITEMS, R_GET, R_LAST };
 
 #ifdef __MORPHOS__
 static IPTR h_rexx(void);
@@ -6124,11 +6136,44 @@ static const char *h_rexx_var(const char *name, char *buf, size_t len)
 }
 
 //------------------------------------------------------------------------------
+// h_rexx_items - [PRIVATE] The items of the page that is up, for ITEMS: the
+//                choices of an ASKCHOICE or ASKOPTIONS, as they are shown, or
+//                the two buttons of an ASKBOOL. One per line.
+// Return:        The items, "" if there are none. Valid until the next call.
+//------------------------------------------------------------------------------
+static char *h_rexx_buf;
+
+static const char *h_rexx_items(void)
+{
+    size_t len = 1;
+
+    free(h_rexx_buf);
+    h_rexx_buf = NULL;
+
+    for(const char *const *itm = h_page_items; itm && *itm; itm++)
+    {
+        len += strlen(*itm) + 1;
+    }
+
+    h_rexx_buf = calloc(len, 1);
+
+    for(const char *const *itm = h_page_items; h_rexx_buf && itm && *itm;
+        itm++)
+    {
+        (void) strcat(h_rexx_buf, *itm);
+        (void) strcat(h_rexx_buf, itm[1] ? "\n" : "");
+    }
+
+    return h_rexx_buf ? h_rexx_buf : "";
+}
+
+//------------------------------------------------------------------------------
 // h_rexx - [PRIVATE] Answer an ARexx command, refer to h_rexx_cmd. Called as a
 //          hook (in a0, the application in a2, the arguments in a1), as a
 //          dispatcher is.
-// Return:  RC 0, the answer in MUIA_Application_RexxString; 10 when the
-//          command is given arguments, it takes none.
+// Return:  RC 0, the answer in MUIA_Application_RexxString; 10 when a
+//          command other than GET is given arguments, they take none; 5 when
+//          GET names no variable of the script.
 //------------------------------------------------------------------------------
 // cppcheck-suppress constParameterCallback
 static IPTR h_rexx(DISPATCH_ARGS)
@@ -6138,14 +6183,15 @@ static IPTR h_rexx(DISPATCH_ARGS)
     const IPTR *arg = (const IPTR *) msg;
     static char res[32];
     const char *ans = "";
+    IPTR cmd = (IPTR) hook->h_Data;
 
-    // No arguments: anything after the command is in ARGS/M.
-    if(arg && arg[0] && *((STRPTR *) arg[0]))
+    // No arguments but GET's: anything after the command is in ARGS/M.
+    if(cmd != R_GET && arg && arg[0] && *((STRPTR *) arg[0]))
     {
         return 10;
     }
 
-    switch((IPTR) hook->h_Data)
+    switch(cmd)
     {
         case R_PAGE:
             // KIND N: the page that is up and its number, NONE between pages
@@ -6168,6 +6214,23 @@ static IPTR h_rexx(DISPATCH_ARGS)
             // As the welcome page has it: (set @app-name) included.
             ans = h_rexx_var("@app-name", res, sizeof(res));
             break;
+
+        case R_ITEMS:
+            // The choices of the page, one per line.
+            ans = h_rexx_items();
+            break;
+
+        case R_GET:
+            // VAR/A: MUI answers a GET without one itself. RC 5 if there is
+            // no such variable.
+            ans = h_rexx_var((const char *) arg[0], res, sizeof(res));
+
+            if(!ans)
+            {
+                set(obj, MUIA_Application_RexxString, "");
+                return 5;
+            }
+            break;
     }
 
     set(obj, MUIA_Application_RexxString, ans ? ans : "");
@@ -6182,6 +6245,8 @@ static struct MUI_Command h_rexx_cmd[] =
     { "TEXT", "ARGS/M", 1, &h_rexx_hook[R_TEXT], { 0 } },
     { "SCRIPT", "ARGS/M", 1, &h_rexx_hook[R_SCRIPT], { 0 } },
     { "APPNAME", "ARGS/M", 1, &h_rexx_hook[R_APPNAME], { 0 } },
+    { "ITEMS", "ARGS/M", 1, &h_rexx_hook[R_ITEMS], { 0 } },
+    { "GET", "VAR/A", 1, &h_rexx_hook[R_GET], { 0 } },
     { NULL, NULL, 0, NULL, { 0 } }
 };
 #endif /* AMIGA && !LG_TEST */
@@ -6343,6 +6408,10 @@ void gui_exit(void)
 
         // Destroy application.
         MUI_DisposeObject(_app(Win));
+
+        // The last ITEMS answer of the ARexx port.
+        free(h_rexx_buf);
+        h_rexx_buf = NULL;
 
         // Destroy custom class.
         MUI_DeleteCustomClass(IGClass);
