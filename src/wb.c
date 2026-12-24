@@ -90,7 +90,7 @@ entry_p n_openwbobject(entry_p contxt)
 
     // Get confirmation if necessary.
     if(!opt(contxt, OPT_CONFIRM) || h_confirm(contxt,
-        str(opt(contxt, OPT_HELP)), str(opt(contxt, OPT_PROMPT))))
+        str(opt(contxt, OPT_HELP)), "%s", str(opt(contxt, OPT_PROMPT))))
     {
         #if defined(AMIGA) && !defined(LG_TEST)
         if(!h_wb_v44())

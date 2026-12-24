@@ -1,19 +1,30 @@
 name: Test
 
+# A push runs it on master and the experimental/ branches; any other branch
+# is tested through its pull request, not twice.
 on:
   push:
+    branches: [ master, 'experimental/**' ]
   pull_request:
   workflow_dispatch:
 
 jobs:
   test:
-    name: ${{ matrix.suite }} (${{ matrix.os }})
+    name: ${{ matrix.suite }}${{ matrix.part && format(' {0}/8', matrix.part) || '' }} (${{ matrix.os }})
     runs-on: ${{ matrix.os }}
 
+    # The valgrind suite runs in 8 parts at once, refer to LG_SHARD in
+    # test/run.sh; smoke (part 0) runs whole.
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest]
-        suite: [smoke, test]
+        suite: [test]
+        part: [1, 2, 3, 4, 5, 6, 7, 8]
+        include:
+          - os: ubuntu-latest
+            suite: smoke
+            part: 0
 
     steps:
     - name: Checkout code
@@ -27,4 +38,6 @@ jobs:
       run: sudo apt-get update && sudo apt-get install -y valgrind
 
     - name: Run ${{ matrix.suite }}
+      env:
+        LG_SHARD: ${{ matrix.part && format('{0}/8', matrix.part) || '' }}
       run: make -C build ${{ matrix.suite }} || (cat build/*.tmp.* 2> /dev/null && false)

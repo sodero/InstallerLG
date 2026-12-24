@@ -487,6 +487,29 @@ char *str(entry_p entry)
 }
 
 //------------------------------------------------------------------------------
+// The list a (retrace) has run to its end and the value of its last statement,
+// refer to n_retrace().
+//------------------------------------------------------------------------------
+static entry_p h_retraced, h_retval;
+
+//------------------------------------------------------------------------------
+// Name:        retraced
+// Description: Leave what is being executed up to a list whose statements a
+//              (retrace) has run to the end: HALT stops each list on the way,
+//              until invoke() gets back to that one, which is then done and
+//              gives the value of the last statement that ran.
+// Input:       entry_p list:   The list, a CONTXT or a procedure.
+//              entry_p val:    The value of the last statement.
+// Return:      -
+//------------------------------------------------------------------------------
+void retraced(entry_p list, entry_p val)
+{
+    h_retraced = list;
+    h_retval = val;
+    HALT;
+}
+
+//------------------------------------------------------------------------------
 // Name:        invoke
 // Description: Evaluate all children of an entry. In most cases this implies
 //              executing all executable children and return the return value of
@@ -510,9 +533,21 @@ entry_p invoke(entry_p entry)
         // Reesolve children and save the last return value.
         while(exists(*cur) && NOT_ERR)
         {
+            // No HALT is pending, so a (retrace)'s mark is from a HALT that
+            // something cleared before it got back: drop it, or a later
+            // (exit) in that list would be taken for it, refer to retraced().
+            h_retraced = NULL;
             ret = resolve(*cur);
             cur++;
         }
+    }
+
+    // Back at the list a (retrace) ran to its end? It's done, go on after it.
+    if(h_retraced == entry && DID_HALT)
+    {
+        h_retraced = NULL;
+        ret = h_retval;
+        RESET;
     }
 
     // Return the last value.
