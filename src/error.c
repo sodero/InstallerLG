@@ -71,10 +71,11 @@ static const char *h_error_str(err_t err)
         "Too few arguments",                     // ERR_MIN_ARGS
         "Empty clause not allowed",              // ERR_EMPTY_CLAUSE
         "Invalid parameter for statement",       // ERR_BAD_OPTION
-        "Invalid value"                          // ERR_VAL_INVALID
+        "Invalid value",                         // ERR_VAL_INVALID
+        "Could not send to ARexx port"           // ERR_REXX_SEND
     };
 
-    return des[err < ERR_VAL_INVALID ? err : ERR_VAL_INVALID];
+    return des[err <= ERR_REXX_SEND ? err : ERR_VAL_INVALID];
 }
 
 //------------------------------------------------------------------------------
@@ -127,6 +128,7 @@ int32_t error_code(err_t err)
     case ERR_GET_PERM:
     case ERR_SET_PERM:
     case ERR_EXEC:
+    case ERR_REXX_SEND:
     case ERR_ASSIGN:
     case ERR_INVALID_VOLUME:
     case ERR_INVALID_ASSIGN:
@@ -318,8 +320,9 @@ err_t error(entry_p contxt, int32_t line, err_t type, const char *info)
     }
 
     // Like the CBM Installer, a DOS error sets @ioerr. (run) and (execute) set
-    // it themselves.
-    if(contxt && error_code(type) == 4 && type != ERR_EXEC)
+    // it themselves, and (sendrexx) has @rexx-rc instead.
+    if(contxt && error_code(type) == 4 && type != ERR_EXEC &&
+       type != ERR_REXX_SEND)
     {
         int32_t ioe = h_ioerr(type);
 
