@@ -617,8 +617,9 @@ until:          '(' UNTIL p vps ')'              { $$ = new_native(DBG_ALLOC(str
 while:          '(' WHILE p vps ')'              { $$ = new_native(DBG_ALLOC(strdup("while")), LINE, n_while, push(push(new_contxt(), $3), $4), DANGLE); } |
                 '(' WHILE p lpb ')'              { $$ = new_native(DBG_ALLOC(strdup("while")), LINE, n_while, push(push(new_contxt(), $3), $4), DANGLE); } |
                 '(' WHILE p ')'                  { $$ = new_native(DBG_ALLOC(strdup("while")), LINE, n_while, push(new_contxt(), $3), DANGLE); };
-trace:          '(' TRACE ')'                    { $$ = new_native(DBG_ALLOC(strdup("trace")), LINE, n_trace, NULL, NUMBER); };
-retrace:        '(' RETRACE ')'                  { $$ = new_native(DBG_ALLOC(strdup("retrace")), LINE, n_retrace, NULL, NUMBER); };
+/* 44.10 parses any values in (trace), (retrace), (reboot) and (closemedia) (cbmparse.py); the first three ignore them, a (procedure reboot) gets them, refer to n_reboot().            */
+trace:          '(' TRACE vs ')'                 { $$ = h_cmd(scanner, "trace", LINE, n_trace, $3, 0, -1, NUMBER, O_NONE); };
+retrace:        '(' RETRACE vs ')'               { $$ = h_cmd(scanner, "retrace", LINE, n_retrace, $3, 0, -1, NUMBER, O_NONE); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* debug.c|h                                                                                                                                                                          */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
@@ -651,7 +652,7 @@ onerror:        '(' ONERROR vps ')'              { $$ = new_native(DBG_ALLOC(str
                 '(' ONERROR nps ')'              { yywarn(scanner, $3->children[0], "warning, value in (onerror) is ignored"); del($3);
                                                    $$ = new_native(DBG_ALLOC(strdup("onerror")), LINE, n_procedure, push(new_contxt(),
                                                         new_custom(DBG_ALLOC(strdup("@onerror")), LINE, NULL, NULL)), NUMBER); };
-reboot:         '(' REBOOT ')'                   { $$ = new_native(DBG_ALLOC(strdup("reboot")), LINE, n_reboot, NULL, NUMBER); };
+reboot:         '(' REBOOT vs ')'                { $$ = h_cmd(scanner, "reboot", LINE, n_reboot, $3, 0, -1, NUMBER, O_NONE); };
 trap:           '(' TRAP nps vps ')'             { $$ = new_native(DBG_ALLOC(strdup("trap")), LINE, n_trap, push(push(new_contxt(), $3), $4), NUMBER); } |
                 '(' TRAP nps ')'                 { $$ = new_native(DBG_ALLOC(strdup("trap")), LINE, n_trap, push(new_contxt(), $3), NUMBER); } |
                 /* The CBM Installer 43.3 doesn't read the trap flags, so they can be left out: (trap ((...) (...))). All errors are trapped.                                         */
@@ -724,7 +725,8 @@ xor:            '(' XOR vs ')'                   { $$ = h_cmd(scanner, "XOR", LI
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* media.c|h                                                                                                                                                                            */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-closemedia:     '(' CLOSEMEDIA p ')'             { $$ = new_native(DBG_ALLOC(strdup("closemedia")), LINE, n_closemedia, push(new_contxt(), $3), STRING); };
+/* (closemedia) without a value is a count error when it runs, as in 44.10 (which names it SETMEDIA there): too few values is an error then, more are ignored.                          */
+closemedia:     '(' CLOSEMEDIA vs ')'            { $$ = h_cmd(scanner, "closemedia", LINE, n_closemedia, $3, 1, -1, STRING, O_NONE | CBM); };
 effect:         '(' EFFECT pp pp ')'   	         { $$ = new_native(DBG_ALLOC(strdup("effect")), LINE, n_effect, merge($3, $4), NUMBER); };
 setmedia:       '(' SETMEDIA pp ')'              { $$ = new_native(DBG_ALLOC(strdup("setmedia")), LINE, n_setmedia, $3, NUMBER); } |
                 '(' SETMEDIA pp p ')'            { $$ = new_native(DBG_ALLOC(strdup("setmedia")), LINE, n_setmedia, push($3, $4), NUMBER); };

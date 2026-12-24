@@ -1,4 +1,4 @@
-(closemedia) ; "","Line 1: syntax error, unexpected ')' ')'",""
+(closemedia) ; "","Line 1: Too few arguments 'closemedia' 0",""
 (closemedia media) ; "","Line 1: Undefined variable 'media' 0 0",""
 (debug (closemedia media)) ; "","Line 1: Undefined variable 'media' 0 0",""
 (set @strict 0) (closemedia media) ; "","0",""
@@ -6,4 +6,5 @@
 (closemedia 2) ; "","2",""
 (cat "[" (closemedia 3) "]") ; "","3 []",""
 (if (closemedia 4) "y" "n") ; "","4 n",""
-(closemedia 2 err) ; "","Line 1: syntax error, unexpected SYM, expecting ')' 'err'",""
+(closemedia 2 err) ; "","2",""
+(cat "[" (closemedia 2 3) "]") ; "","2 []",""
