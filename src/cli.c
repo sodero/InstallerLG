@@ -22,9 +22,10 @@
 // Initialisation is hard coded to user level expert, no pretend.
 //
 
-inp_t gui_init(bool scr)
+inp_t gui_init(bool scr, entry_p contxt)
 {
     (void)scr;
+    (void)contxt;
 
     printf("Initialising\n");
 

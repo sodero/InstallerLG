@@ -543,7 +543,7 @@ void run(entry_p entry)
     locale_init();
 
     // Initialize GUI. Use a custom screen if (effect) statement exists.
-    if(gui_init(status != false))
+    if(gui_init(status != false, entry))
     {
         // If an 'effect' statement exists, execute this first of all.
         if(status)
