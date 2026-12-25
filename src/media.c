@@ -271,6 +271,29 @@ static int32_t h_extra(const char *atr)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_known_pos
+// Description: Is this a (showmedia) position of the CBM installer?
+// Input:       const char *atr:    Attribute name.
+// Return:      bool:               'true' if it is, 'false' otherwise.
+//------------------------------------------------------------------------------
+static bool h_known_pos(const char *atr)
+{
+    static const char *pos[] = { "upper_left", "upper_center", "upper_right",
+                                 "center_left", "center", "center_right",
+                                 "lower_left", "lower_center", "lower_right" };
+
+    for(size_t i = 0; i < sizeof(pos) / sizeof(pos[0]); i++)
+    {
+        if(strcasecmp(atr, pos[i]) == 0)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+//------------------------------------------------------------------------------
 // (showmedia <medianame> <filename> <position> <size> <borderflag> ...)
 //      open datatype and present it to the user.
 //
@@ -281,15 +304,33 @@ entry_p n_showmedia(entry_p contxt)
     // We need at least 5 arguments.
     C_SANE(5, NULL); S_SANE(0);
 
-    // Set size bitmask.
-    int32_t msk = h_pos(str(C_ARG(3))) | (num(C_ARG(5)) ? G_BORDER : 0) |
-                  h_size(str(C_ARG(4)));
+    // Set size bitmask: position, border and size.
+    const char *pos = str(C_ARG(3));
+    int32_t msk = h_pos(pos) | (num(C_ARG(5)) ? G_BORDER : 0);
+    const char *siz = str(C_ARG(4));
+    msk |= h_size(siz);
+
+    // The first unknown position, size or flag, if any.
+    const char *bad = !h_known_pos(pos) ? pos :
+                      !h_size(siz) && strcasecmp(siz, "none") ? siz : NULL;
 
     // Get the rest of the flags.
     for(size_t i = 6; exists(C_ARG(i)); i++)
     {
         // Translate flag to bitmask.
-        msk |= h_extra(str(C_ARG(i)));
+        const char *ext = str(C_ARG(i));
+        int32_t flg = h_extra(ext);
+        bad = bad || flg ? bad : ext;
+        msk |= flg;
+    }
+
+    // The CBM installer stops at an unknown position ("Unknown window
+    // position"), size ("Unknown window size") or flag ("Illegal parameter").
+    // Only fail if we're in 'strict' mode. Otherwise, they're ignored.
+    if(bad && NOT_ERR && get_num(contxt, "@strict"))
+    {
+        ERR(ERR_VAL_INVALID, bad);
+        R_NUM(LG_FALSE);
     }
 
     // Invalid media ID.
