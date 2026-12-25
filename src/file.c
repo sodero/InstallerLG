@@ -4846,13 +4846,17 @@ FILE *h_fopen(entry_p contxt, const char *name, const char *mode, bool force)
     // Validate input.
     LG_ASSERT(contxt && name && mode, NULL);
 
-    if(h_exists(name) == LG_DIR)
+    // One look is enough: each one is a Lock() and an Examine() on the Amiga,
+    // and every copied file is opened twice, the log once a line (#274).
+    int32_t type = h_exists(name);
+
+    if(type == LG_DIR)
     {
         // Don't open directories.
         return NULL;
     }
 
-    if(h_exists(name) == LG_NONE)
+    if(type == LG_NONE)
     {
         // Create file if it doesn't exist.
         return DBG_FOPEN(fopen(name, mode));
