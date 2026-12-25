@@ -1,0 +1,6 @@
+(complete 1) ; "","","Progress: 1% 1",""
+(complete 100) ; "","","Progress: 100% 100",""
+(complete 99 %) ; "","","Progress: 99% 99",""
+(complete (+ 1 1)) ; "","","Progress: 2% 2",""
+(complete) ; "","","Line 1: Too few arguments 'complete' 0",""
+(complete 1 nada) ; "","","Progress: 1% 1",""

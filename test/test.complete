@@ -1,6 +1,0 @@
-(complete 1) ; "","1 1",""
-(complete 100) ; "","100 100",""
-(complete 99 %) ; "","99 99",""
-(complete (+ 1 1)) ; "","2 2",""
-(complete) ; "","Line 1: Too few arguments 'complete' 0",""
-(complete 1 nada) ; "","1 1",""
