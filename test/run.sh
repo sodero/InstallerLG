@@ -38,7 +38,16 @@ run()
     rm $instfile $ansfile
     o=`echo $o | tr -d '\r\n'`
     if [ "$OSTYPE" = "msys" ]; then o=`echo $o | xargs`; fi
-    if [ "$o" = "$2" ]; then
+    # An expected output that starts with '~' is compared as a sorted list of
+    # words: for output whose order is the file system's, such as the files
+    # (copyfiles) lists, which come in the order the directory is read.
+    exp=$2
+    case $exp in
+        \~*)
+            exp=`printf '%s' "${exp#\~}" | tr ' ' '\n' | LC_ALL=C sort | tr '\n' ' '`
+            o=`printf '%s' "$o" | tr ' ' '\n' | LC_ALL=C sort | tr '\n' ' '` ;;
+    esac
+    if [ "$o" = "$exp" ]; then
         return 1
     else
         l=`mktemp err.tmp.XXXXXX`
