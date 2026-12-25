@@ -76,6 +76,30 @@ static int32_t h_pos(const char *atr)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_known_pos
+// Description: Is this an (effect) / (showmedia) position of the CBM
+//              installer?
+// Input:       const char *atr:    Attribute name.
+// Return:      bool:               'true' if it is, 'false' otherwise.
+//------------------------------------------------------------------------------
+static bool h_known_pos(const char *atr)
+{
+    static const char *pos[] = { "upper_left", "upper_center", "upper_right",
+                                 "center_left", "center", "center_right",
+                                 "lower_left", "lower_center", "lower_right" };
+
+    for(size_t i = 0; i < sizeof(pos) / sizeof(pos[0]); i++)
+    {
+        if(strcasecmp(atr, pos[i]) == 0)
+        {
+            return true;
+        }
+    }
+
+    return false;
+}
+
+//------------------------------------------------------------------------------
 // (effect <position> <effect> <color 1> <color 2>)
 //      open the installer on its own screen
 //
@@ -94,13 +118,20 @@ entry_p n_effect(entry_p contxt)
             ief = h_pos(eps) | (strcasecmp(est, "radial") == 0 ? G_RADIAL :
             strcasecmp(est, "horizontal") == 0 ? G_HORIZONTAL : 0);
 
-    // Effect type.
-    bool effect = ief & G_EFFECT;
-
-    if(!effect)
+    // Effect type: radial, horizontal or none (no gradient), as in the CBM
+    // installer.
+    if(!(ief & G_EFFECT) && strcasecmp(est, "none"))
     {
         // Unknown effect type.
         ERR(ERR_VAL_INVALID, est);
+        R_NUM(LG_FALSE);
+    }
+
+    // The CBM installer refuses an unknown position as it parses the script.
+    // Only fail if we're in 'strict' mode. Otherwise, it's ignored.
+    if(!h_known_pos(eps) && NOT_ERR && get_num(contxt, "@strict"))
+    {
+        ERR(ERR_VAL_INVALID, eps);
         R_NUM(LG_FALSE);
     }
 
@@ -268,29 +299,6 @@ static int32_t h_extra(const char *atr)
            strcasecmp(atr, "panel") == 0 ? G_PANEL :
            strcasecmp(atr, "play") == 0 ? G_PLAY :
            strcasecmp(atr, "repeat") == 0 ? G_REPEAT : 0;
-}
-
-//------------------------------------------------------------------------------
-// Name:        h_known_pos
-// Description: Is this a (showmedia) position of the CBM installer?
-// Input:       const char *atr:    Attribute name.
-// Return:      bool:               'true' if it is, 'false' otherwise.
-//------------------------------------------------------------------------------
-static bool h_known_pos(const char *atr)
-{
-    static const char *pos[] = { "upper_left", "upper_center", "upper_right",
-                                 "center_left", "center", "center_right",
-                                 "lower_left", "lower_center", "lower_right" };
-
-    for(size_t i = 0; i < sizeof(pos) / sizeof(pos[0]); i++)
-    {
-        if(strcasecmp(atr, pos[i]) == 0)
-        {
-            return true;
-        }
-    }
-
-    return false;
 }
 
 //------------------------------------------------------------------------------
