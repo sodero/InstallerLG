@@ -1,8 +1,8 @@
 //------------------------------------------------------------------------------
 // gui.c:
 //
-// MUI based GUI. On non Amiga systems this is, except for some stdout prints
-// to aid testing, a stub.
+// MUI based GUI. The host and test builds use the gui_* functions in stub.c
+// instead.
 //------------------------------------------------------------------------------
 // Copyright (C) 2018-2026 The InstallerLG contributors
 // Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1
@@ -5822,8 +5822,8 @@ DISPATCH(IG)
 //.   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .
 //
 // The gui_* functions below serve as glue between the platform independent
-// parts of InstallerLG and the Amiga specific Zune / MUI parts. On non Amiga
-// systems, arguments are written to stdout to facilitate testing.
+// parts of InstallerLG and the Amiga specific Zune / MUI parts. The host and
+// test builds have theirs in stub.c.
 
 // Amiga style version string.
 static char version[] __attribute__((used)) = VERSION_STRING;
@@ -5901,7 +5901,6 @@ static inp_t h_init_fail(const char *why, const char *what, long line)
     gui_error(0, why, what);
     return G_ERR;
 }
-#endif /* AMIGA && !LG_TEST */
 
 //------------------------------------------------------------------------------
 // Name:        gui_init
@@ -5917,7 +5916,6 @@ inp_t gui_init(bool scr)
         return cli_init(scr);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
 # if defined(__amigaos3__) || defined(__amigaos4__)
     MUIMasterBase = OpenLibrary("muimaster.library", LG_MUI_VMIN);
 # endif /* __amigaos3__ || __amigaos4__ */
@@ -6021,10 +6019,6 @@ inp_t gui_init(bool scr)
     DoMethod(Win, MUIM_Show);
 
     return G_TRUE;
-#else
-    OUT("%s\n", scr ? "e" : "");
-    return strlen(version + 1) ? G_TRUE : G_ERR;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6042,7 +6036,6 @@ void gui_exit(void)
         return;
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     // Must check for NULL. Class creation might have failed.
     if(IGClass)
     {
@@ -6093,7 +6086,6 @@ void gui_exit(void)
     }
 # endif /* __amigaos3__ || __amigaos4__ */
 
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6111,12 +6103,7 @@ inp_t gui_message(const char *msg, bool bck)
         return cli_message(msg, bck);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     return (inp_t) DoMethod(Win, MUIM_IG_Message, msg, bck);
-#else
-    OUT("%s%d", msg, !!bck);
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6133,12 +6120,7 @@ inp_t gui_finish(const char *msg)
         return cli_finish(msg);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     return (inp_t) DoMethod(Win, MUIM_IG_Finish, msg);
-#else
-    OUT("%s", msg);
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6155,12 +6137,7 @@ inp_t gui_working(const char *msg)
         return cli_working(msg);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     return (inp_t) DoMethod(Win, MUIM_IG_Working, msg);
-#else
-    OUT("%s", msg);
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6178,11 +6155,7 @@ void gui_abort(const char *msg)
         return;
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     DoMethod(Win, MUIM_IG_Abort, msg);
-#else
-    OUT("%s", msg);
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6205,13 +6178,7 @@ inp_t gui_choice(const char *msg, const char *hlp, const char **nms,
         return cli_choice(msg, hlp, nms, def, bck, ret);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     return (inp_t) DoMethod(Win, MUIM_IG_Radio, msg, hlp, nms, def, bck, ret);
-#else
-    OUT("%s%s%s%d%d\n", msg, hlp, *nms, def, !!bck);
-    *ret = def;
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6235,14 +6202,8 @@ inp_t gui_options(const char *msg, const char *hlp, const char **nms,
         return cli_options(msg, hlp, nms, def, bck, ret);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     return (inp_t) DoMethod(Win, MUIM_IG_CheckBoxes, msg, hlp, nms, def, bck,
         ret);
-#else
-    OUT("%s%s%s%d%d%d\n", msg, hlp, *nms, def, *ret, !!bck);
-    *ret = def;
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6264,12 +6225,7 @@ inp_t gui_bool(const char *msg, const char *hlp, const char *yes,
         return cli_bool(msg, hlp, yes, nay, bck);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     return (inp_t) DoMethod(Win, MUIM_IG_Bool, msg, hlp, yes, nay, bck);
-#else
-    OUT("%s%s%s%s%d\n", msg, hlp, yes, nay, !!bck);
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6291,13 +6247,7 @@ inp_t gui_string(const char *msg, const char *hlp, const char *def,
         return cli_string(msg, hlp, def, bck, ret);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     return (inp_t) DoMethod(Win, MUIM_IG_String, msg, hlp, def, bck, ret);
-#else
-    OUT("%s%s%s%d\n", msg, hlp, def, !!bck);
-    *ret = def;
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6321,14 +6271,8 @@ inp_t gui_number(const char *msg, const char *hlp, int32_t min, int32_t max,
         return cli_number(msg, hlp, min, max, def, bck, ret);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     return (inp_t) DoMethod(Win, MUIM_IG_Number, msg, hlp, min, max, def, bck,
         ret);
-#else
-    OUT("%s%s%d%d%d\n", msg, hlp, min, max, !!bck);
-    *ret = def;
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6354,14 +6298,8 @@ inp_t gui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
         return cli_welcome(msg, lvl, lgf, prt, min, npr, nlg);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     return (inp_t) DoMethod(Win, MUIM_IG_Welcome, msg, lvl, lgf, prt, min, npr,
         nlg);
-#else
-    OUT("%s%d%d%d%d%d%d\n", msg, *lvl, *lgf, *prt, min, !!npr, !!nlg);
-    *lvl = *lgf = *prt = 0;
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6386,18 +6324,8 @@ inp_t gui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
         return cli_askdir(msg, hlp, pth, dsk, asn, def, bck, ret);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     return (inp_t) DoMethod(Win, MUIM_IG_AskFile, msg, hlp, pth, dsk, asn, def,
         TRUE, bck, ret);
-#else
-    if(msg && hlp && def && ret)
-    {
-        *ret = def;
-        OUT("%s%s%d%d%d%s%d\n", msg, hlp, !!pth, !!dsk, !!asn, def, !!bck);
-        return G_TRUE;
-    }
-    return G_FALSE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6421,18 +6349,8 @@ inp_t gui_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
         return cli_askfile(msg, hlp, pth, dsk, def, bck, ret);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     return (inp_t) DoMethod(Win, MUIM_IG_AskFile, msg, hlp, pth, dsk, FALSE,
         def, FALSE, bck, ret);
-#else
-    if(msg && hlp && def && ret)
-    {
-        *ret = def;
-        OUT("%s%s%s%d%d%d\n", msg, hlp, def, !!pth, !!dsk, !!bck);
-        return G_TRUE;
-    }
-    return G_FALSE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6455,24 +6373,8 @@ inp_t gui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
         return cli_copyfiles_start(msg, hlp, lst, cnf, bck);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     return (inp_t) DoMethod(Win, MUIM_IG_CopyFilesStart, msg, hlp, lst, cnf,
         bck);
-#else
-    if(lst)
-    {
-        // Start copy.
-        OUT("%s\n", "sc");
-
-        if(cnf)
-        {
-            OUT("%s%s%d\n", msg ? msg : "", hlp ? hlp : "", !!bck);
-            return G_FALSE;
-        }
-        return G_TRUE;
-    }
-    return G_ERR;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6491,21 +6393,7 @@ inp_t gui_copyfiles_setcur(const char *cur, bool nga, bool bck)
         return cli_copyfiles_setcur(cur, nga, bck);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     return (inp_t) DoMethod(Win, MUIM_IG_CopyFilesSetCur, cur, nga, bck);
-#else
-    (void) cur;
-    static bool done;
-
-    // We can't do this more than once. If we do, tests will depend on the
-    // order of files and directories on the host system.
-    if(!done)
-    {
-        OUT("N%dB%d\n", !!nga, !!bck);
-        done = true;
-    }
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6523,11 +6411,7 @@ void gui_copyfiles_end(void)
         return;
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     DoMethod(Win, MUIM_IG_CopyFilesEnd);
-#else
-    OUT("%s\n", "ec");
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6545,11 +6429,7 @@ void gui_complete(int32_t com)
         return;
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     DoMethod(Win, MUIM_IG_Complete, com);
-#else
-    OUT("%d\n", com);
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6568,12 +6448,7 @@ inp_t gui_confirm(const char *msg, const char *hlp, bool bck)
         return cli_confirm(msg, hlp, bck);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     return (inp_t) DoMethod(Win, MUIM_IG_Confirm, msg, hlp, bck);
-#else
-    OUT("%s%s%d\n", msg, hlp, !!bck);
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6594,7 +6469,6 @@ void gui_error(int32_t line, const char *type, const char *info)
         return;
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     static char err[BUFSIZ];
     static struct EasyStruct es = { .es_TextFormat = (UBYTE *) &err,
                                     .es_StructSize = sizeof(struct EasyStruct)};
@@ -6615,9 +6489,6 @@ void gui_error(int32_t line, const char *type, const char *info)
 
     // We don't have any way of knowing whether this really works.
     EasyRequest(NULL, &es, NULL);
-#else
-    OUT(tr(S_LERR), line, type, info);
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6637,11 +6508,7 @@ void gui_effect(int32_t eff, int32_t cl1, int32_t cl2)
         return;
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     DoMethod(Win, MUIM_IG_Effect, eff, cl1, cl2);
-#else
-    OUT("%d:%d:%d\n", eff, cl1, cl2);
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6658,11 +6525,7 @@ inp_t gui_closemedia(int32_t mid)
         return cli_closemedia(mid);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     DoMethod(Win, MUIM_IG_CloseMedia, mid);
-#else
-    OUT("%d\n", mid);
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
     return G_TRUE;
 }
 
@@ -6684,19 +6547,8 @@ inp_t gui_setmedia(int32_t mid, int32_t act, const char *par,
         return cli_setmedia(mid, act, par, val);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     DoMethod(Win, MUIM_IG_SetMedia, mid, act,
              par ? (IPTR) par : val ? (IPTR) *val : 0);
-#else
-    if(val)
-    {
-        OUT("%d:%d:%d\n", mid, act, *val);
-    }
-    else
-    {
-        OUT("%d:%d:%s\n", mid, act, par ? par : "_");
-    }
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
     return G_TRUE;
 }
 
@@ -6716,14 +6568,7 @@ inp_t gui_showmedia(int32_t *mid, const char* mda, int32_t act)
         return cli_showmedia(mid, mda, act);
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     return (inp_t) DoMethod(Win, MUIM_IG_ShowMedia, mid, mda, act);
-#else
-    static int32_t num;
-    *mid = num++;
-    OUT("%d:%d:%s\n", *mid, act, mda ? mda : "_");
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6742,14 +6587,7 @@ void gui_query_screen(int32_t *width, int32_t *height, int32_t *depth,
         return;
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     DoMethod(Win, MUIM_IG_GetScreenProp, width, height, depth, colors);
-#else
-    *width = 640;
-    *height = 256;
-    *colors = 4;
-    *depth = 2;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6768,12 +6606,8 @@ void gui_query_window(int32_t *width, int32_t *height, int32_t *upper,
         return;
     }
 
-#if defined(AMIGA) && !defined(LG_TEST)
     DoMethod(Win, MUIM_IG_GetWindowProp, width, height, upper, lower, left,
              right);
-#else
-    *width = *right = 320;
-    *height = *lower = 128;
-    *upper = *left = 0;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
+
+#endif /* defined(AMIGA) && !defined(LG_TEST) */
