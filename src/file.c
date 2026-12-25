@@ -128,29 +128,21 @@ bool h_confirm(entry_p contxt, const char *hlp, const char *msg, ...)
     // Validate input.
     LG_ASSERT(contxt, false);
 
-    // By setting @yes, @skip or @abort user behaviour can be simulated.
-    inp_t grc = get_num(contxt, "@abort") ? G_ABORT :
-                get_num(contxt, "@skip") ? G_FALSE :
-                get_num(contxt, "@yes") ? G_TRUE : G_EXIT;
+    va_list ap;
 
-    // Get confirmation unless @yes, @skip or @abort are set.
-    if(grc == G_EXIT)
+    // Format message string.
+    va_start(ap, msg);
+    vsnprintf(buf_get(B_KEY), buf_len(), msg, ap);
+    va_end(ap);
+
+    // Get confirmation.
+    entry_p back = opt(contxt, OPT_BACK);
+    inp_t grc = gui_confirm(buf_put(B_KEY), hlp, back != false);
+
+    // If (back) exists, execute body on abort.
+    if(back && grc == G_ABORT)
     {
-        va_list ap;
-
-        // Format message string.
-        va_start(ap, msg);
-        vsnprintf(buf_get(B_KEY), buf_len(), msg, ap);
-        va_end(ap);
-
-        entry_p back = opt(contxt, OPT_BACK);
-        grc = gui_confirm(buf_put(B_KEY), hlp, back != false);
-
-        // If (back) exists, execute body on user / fake abort.
-        if(back && (grc == G_ABORT || get_num(contxt, "@back")))
-        {
-            grc = resolve(back) ? G_TRUE : G_ERR;
-        }
+        grc = resolve(back) ? G_TRUE : G_ERR;
     }
 
     // Translate response.
@@ -2765,12 +2757,6 @@ entry_p n_copyfiles(entry_p contxt)
         // Is the back option available?
         if(back)
         {
-            // Fake input?
-            if(get_num(contxt, "@back"))
-            {
-                grc = G_ABORT;
-            }
-
             // On abort execute.
             if(grc == G_ABORT)
             {

@@ -53,12 +53,6 @@ static entry_p h_run(entry_p contxt, const char *pre, const char *dir)
         // Is the back option available?
         if(back)
         {
-            // Fake input?
-            if(get_num(contxt, "@back"))
-            {
-                grc = G_ABORT;
-            }
-
             // On abort execute.
             if(grc == G_ABORT)
             {

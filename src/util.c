@@ -272,8 +272,8 @@ static void prune_opt(entry_p contxt, entry_p *cache)
             thres = num(cache[OPT_CONFIRM]);
         }
 
-        // Clear cache[OPT_CONFIRM] if below threshold or fake 'yes' is set.
-        if(level < thres || get_num(contxt, "@yes"))
+        // Clear cache[OPT_CONFIRM] if below threshold.
+        if(level < thres)
         {
             cache[OPT_CONFIRM] = NULL;
         }

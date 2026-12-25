@@ -167,10 +167,6 @@ static void init_misc_num(entry_p contxt)
     init_num(contxt, "@installer-version", (int32_t) (MAJOR << 16) | MINOR);
     init_num(contxt, "@ioerr", LG_FALSE);
     init_num(contxt, "@log", LG_FALSE);
-    init_num(contxt, "@yes", LG_FALSE);
-    init_num(contxt, "@skip", LG_FALSE);
-    init_num(contxt, "@abort", LG_FALSE);
-    init_num(contxt, "@back", LG_FALSE);
     init_num(contxt, "@each-type", LG_FALSE);
     init_num(contxt, "@debug", LG_FALSE);
     init_num(contxt, "@trap", LG_FALSE);
