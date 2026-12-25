@@ -1663,6 +1663,12 @@ static FILE *h_copybuf(FILE *file)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_delete_perm
+// Description: Decl. needed by h_copyfile(). See description further down.
+//------------------------------------------------------------------------------
+static bool h_delete_perm(const char *name);
+
+//------------------------------------------------------------------------------
 // Name:        h_copyfile
 // Description: Copy file. Helper used by n_copyfiles and n_copylib.
 // Input:       entry_p contxt:     The execution context.
@@ -1725,8 +1731,12 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
         return G_TRUE;
     }
 
-    // Is there an existing destination file that is write protected?
-    if(!DBG_ZERO(access(dst, F_OK)) && DBG_ZERO(access(dst, W_OK)))
+    // Is there an existing destination file that is protected from writing or
+    // deletion? Like (delete), look at the protection bits: on the Amiga,
+    // access() passes such a file, and (force) and (askuser) never got a say.
+    // The CBM installer asks "The file ... is protected from deletion. Can the
+    // file be deleted and/or overwritten?" there (issue #265).
+    if(!DBG_ZERO(access(dst, F_OK)) && !h_delete_perm(dst))
     {
         // No need to ask if only (force).
         if(opt(contxt, OPT_FORCE) && !opt(contxt, OPT_ASKUSER))
@@ -4821,6 +4831,42 @@ static void h_textfile_include(entry_p contxt, entry_p *all, FILE *dst)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_textfile_put
+// Description: h_textfile helper. Write the temp file to the destination in
+//              place, as the CBM installer does (Open MODE_NEWFILE).
+// Input:       const char *src:    The temp file.
+//              const char *dst:    The destination file.
+// Return:      bool:               true if all of it was written.
+//------------------------------------------------------------------------------
+static bool h_textfile_put(const char *src, const char *dst)
+{
+    FILE *in = DBG_FOPEN(fopen(src, "r"));
+
+    if(!in)
+    {
+        return false;
+    }
+
+    FILE *out = DBG_FOPEN(fopen(dst, "w"));
+
+    if(!out)
+    {
+        h_fclose(&in);
+        return false;
+    }
+
+    for(int chr = fgetc(in); chr != EOF; chr = fgetc(in))
+    {
+        (void) fputc(chr, out);
+    }
+
+    bool res = !ferror(in) && !ferror(out);
+    h_fclose(&in);
+    res = !fclose(out) && res;
+    return res;
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_textfile
 // Description: Include / append n_textfile helper.
 // Input:       entry_p contxt:     The execution context.
@@ -4945,14 +4991,27 @@ static int32_t h_textfile(entry_p contxt)
     (void) chmod(dst, POSIX_RWX_MASK);
     (void) remove(dst);
 
-    // Rename temp file to its proper (output) name. If that fails, nothing is
-    // written, so say so (see above).
+    // Rename temp file to its proper (output) name. If that fails, write it in
+    // place instead: on AmigaOS 3.2, ENV: brings a file that's in ENVARC: back
+    // when it's looked up, so the rename finds it there again (issue #269).
+    // If that fails too, nothing is written, so say so (see above).
     if(rename(tnm, dst))
     {
+        bool put = h_textfile_put(tnm, dst);
+
+        if(put && old)
+        {
+            (void) h_copy_comment(contxt, tnm, dst);
+        }
+
         (void) remove(tnm);
-        free(tnm);
-        ERR(ERR_WRITE_FILE, dst);
-        return LG_FALSE;
+
+        if(!put)
+        {
+            free(tnm);
+            ERR(ERR_WRITE_FILE, dst);
+            return LG_FALSE;
+        }
     }
 
     if(old)

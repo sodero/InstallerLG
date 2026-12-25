@@ -674,14 +674,7 @@ expandpath:     '(' EXPANDPATH vos ')'           { $$ = h_cmd(scanner, "expandpa
 fileonly:       '(' FILEONLY vs ')'              { $$ = h_cmd(scanner, "fileonly", LINE, n_fileonly, $3, 1, 1, STRING, O_NONE | CBM); };
 foreach:        '(' FOREACH pp vps ')'           { $$ = new_native(DBG_ALLOC(strdup("foreach")), LINE, n_foreach, push($3, $4), STRING); } |
                 '(' FOREACH pp ')'               { $$ = new_native(DBG_ALLOC(strdup("foreach")), LINE, n_foreach, push($3, new_contxt()), STRING); };
-makeassign:     '(' MAKEASSIGN pp safe ')'       { $$ = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push($3, $4), false), NUMBER); } |
-                '(' MAKEASSIGN pp '(' safe ')' ')' { $$ = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push($3, $5), false), NUMBER); } |
-                '(' MAKEASSIGN pp ')'            { $$ = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist($3, false), NUMBER); } |
-                '(' MAKEASSIGN p safe ')'        { $$ = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push(push(new_contxt(), $3), $4), false), NUMBER); } |
-                '(' MAKEASSIGN p '(' safe ')' ')' { $$ = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push(push(new_contxt(), $3), $5), false), NUMBER); } |
-                '(' MAKEASSIGN p ')'             { $$ = new_native(DBG_ALLOC(strdup("makeassign")), LINE, n_makeassign, hoist(push(new_contxt(), $3), false), NUMBER); } |
-                '(' MAKEASSIGN ')'               { $$ = h_count(scanner, "makeassign", LINE, NULL, 1, 2, true); } |
-                '(' MAKEASSIGN pp ps ')'         { $$ = h_count(scanner, "makeassign", LINE, merge($3, $4), 1, 2, true); };
+makeassign:     '(' MAKEASSIGN vos ')'           { $$ = h_only(h_cmd(scanner, "makeassign", LINE, n_makeassign, $3, 1, 2, NUMBER, O_MERGE | CBM), OPT_SAFE); };
 makedir:        '(' MAKEDIR vos ')'              { $$ = h_cmd(scanner, "makedir", LINE, n_makedir, $3, 1, 1, NUMBER, O_MERGE | CBM); };
 protect:        '(' PROTECT vos ')'              { $$ = h_cmd(scanner, "protect", LINE, n_protect, $3, 1, 2, NUMBER, O_MERGE | CBM); };
 /* The CBM Installer uses the first value of (startup) as the name of the application, and evaluates the other values and ignores them, (startup @app-name "" (command "c")).           */
@@ -810,10 +803,7 @@ symbolval:      '(' SYMBOLVAL vs ')'             { $$ = h_cmd(scanner, "symbolva
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* wb.c|h                                                                                                                                                                               */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-openwbobject:   '(' OPENWBOBJECT p ')'           { $$ = new_native(DBG_ALLOC(strdup("openwbobject")), LINE, n_openwbobject, hoist(push(new_contxt(), $3), false), NUMBER); } |
-                '(' OPENWBOBJECT p opts ')'      { $$ = new_native(DBG_ALLOC(strdup("openwbobject")), LINE, n_openwbobject, hoist(merge(push(new_contxt(), $3), $4), false), NUMBER); } |
-                '(' OPENWBOBJECT opts p ')'      { $$ = new_native(DBG_ALLOC(strdup("openwbobject")), LINE, n_openwbobject, hoist(merge(push(new_contxt(), $4), $3), false), NUMBER); } |
-                '(' OPENWBOBJECT opts p opts ')' { $$ = new_native(DBG_ALLOC(strdup("openwbobject")), LINE, n_openwbobject, hoist(merge(push(new_contxt(), $4), merge($3, $5)), false), NUMBER); };
+openwbobject:   '(' OPENWBOBJECT vos ')'         { $$ = h_cmd(scanner, "openwbobject", LINE, n_openwbobject, $3, 1, -1, NUMBER, O_MERGE); };
 showwbobject:   '(' SHOWWBOBJECT p ')'           { $$ = new_native(DBG_ALLOC(strdup("showwbobject")), LINE, n_showwbobject, push(new_contxt(), $3), NUMBER); };
 closewbobject:  '(' CLOSEWBOBJECT p ')'          { $$ = new_native(DBG_ALLOC(strdup("closewbobject")), LINE, n_closewbobject, push(new_contxt(), $3), NUMBER); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/

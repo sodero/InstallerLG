@@ -4949,6 +4949,18 @@ MUIDSP IGCheckBoxes(Class *cls, Object *obj, struct MUIP_IG_CheckBoxes *msg)
 }
 
 //------------------------------------------------------------------------------
+// IGTitle - [PRIVATE] The window's title: the APPNAME argument or tool type,
+//           else the script's path, as in the CBM installer (44.10's title
+//           without APPNAME, the test machine's run, 2026-12-24).
+// Return:   The title.
+//------------------------------------------------------------------------------
+static const char *IGTitle(void)
+{
+    const char *app = arg_get(ARG_APPNAME), *scr = arg_get(ARG_SCRIPT);
+    return app && *app ? app : (scr ? scr : "");
+}
+
+//------------------------------------------------------------------------------
 // IGComplete - Show progress
 // Input:       Progress - Installer progress in %
 // Return:      G_TRUE / G_FALSE.
@@ -4962,7 +4974,7 @@ MUIDSP IGComplete(Class *cls, Object *obj, const struct MUIP_IG_Complete *msg)
     if(my->Complete != msg->Progress + 1)
     {
         my->Complete = msg->Progress + 1;
-        snprintf(my->Buf, sizeof(my->Buf), "%s (%lu%%)", arg_get(ARG_APPNAME),
+        snprintf(my->Buf, sizeof(my->Buf), "%s (%lu%%)", IGTitle(),
             msg->Progress);
         set(Win, MUIA_Window_Title, my->Buf);
     }
@@ -5178,7 +5190,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
     obj = (Object *) DoSuperNew
     (
         cls, obj,
-        MUIA_Window_Title, arg_get(ARG_APPNAME),
+        MUIA_Window_Title, IGTitle(),
         MUIA_Window_AppWindow, TRUE,
         MUIA_Window_ID, MAKE_ID('W','D','L','A'),
         wxs ? MUIA_Window_LeftEdge : TAG_IGNORE, wxp,
@@ -5464,7 +5476,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
     obj = (Object *) DoSuperNew
     (
         cls, obj,
-        MUIA_Window_Title, arg_get(ARG_APPNAME),
+        MUIA_Window_Title, IGTitle(),
         MUIA_Window_AppWindow, TRUE,
         MUIA_Window_ID, MAKE_ID('W','D','L','A'),
         wxs ? MUIA_Window_LeftEdge : TAG_IGNORE, wxp,
