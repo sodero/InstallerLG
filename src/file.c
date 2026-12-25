@@ -4832,6 +4832,66 @@ void h_fclose(FILE **file)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_fopen_type
+// Description: h_exists() and h_protect_get() in one look, for h_fopen(): one
+//              Lock() and Examine() on the Amiga, one stat() elsewhere. Every
+//              copied file is opened twice and the log once a line, so each
+//              look saved counts (#274).
+// Input:       const char *name:   File name.
+//              int32_t *prm:       The protection bits, set if it's a file or a
+//                                  drawer.
+// Return:      int32_t:            LG_NONE/LG_FILE/LG_DIR, as h_exists().
+//------------------------------------------------------------------------------
+static int32_t h_fopen_type(const char *name, int32_t *prm)
+{
+    // Empty string = current dir, as h_exists().
+    if(!(*name))
+    {
+        return LG_DIR;
+    }
+
+    #if defined(AMIGA)
+    struct FileInfoBlock *fib = (struct FileInfoBlock *)
+           AllocDosObject(DOS_FIB, NULL);
+
+    // Exit on OOM.
+    LG_ASSERT(fib, LG_NONE);
+
+    BPTR lock = (BPTR) Lock(name, ACCESS_READ);
+    int32_t type = LG_NONE;
+
+    if(lock && Examine(lock, fib))
+    {
+        // Files are < 0, directories > 0, see h_exists_amiga_type().
+        type = fib->fib_DirEntryType < 0 ? LG_FILE :
+               fib->fib_DirEntryType > 0 ? LG_DIR : LG_NONE;
+
+        *prm = fib->fib_Protection;
+    }
+
+    UnLock(lock);
+    FreeDosObject(DOS_FIB, fib);
+
+    return type;
+    #else
+    struct stat fst;
+
+    if(DBG_ZERO(stat(name, &fst)))
+    {
+        // No such file or directory.
+        return LG_NONE;
+    }
+
+    // Standard permissions only, as h_protect_get_posix().
+    *prm = h_perm_posix_to_amiga(fst.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO));
+
+    // A file, a directory or something else.
+    return S_ISREG(fst.st_mode) ? LG_FILE : S_ISDIR(fst.st_mode) ? LG_DIR :
+           LG_NONE;
+    #endif
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_fopen
 // Description: Open file after checking permissions. If necessary, permissions
 //              are modified to enable 'mode' if 'force' us used.
@@ -4846,9 +4906,8 @@ FILE *h_fopen(entry_p contxt, const char *name, const char *mode, bool force)
     // Validate input.
     LG_ASSERT(contxt && name && mode, NULL);
 
-    // One look is enough: each one is a Lock() and an Examine() on the Amiga,
-    // and every copied file is opened twice, the log once a line (#274).
-    int32_t type = h_exists(name);
+    // Type and permissions in one look (#274).
+    int32_t prm = 0, type = h_fopen_type(name, &prm);
 
     if(type == LG_DIR)
     {
@@ -4860,14 +4919,6 @@ FILE *h_fopen(entry_p contxt, const char *name, const char *mode, bool force)
     {
         // Create file if it doesn't exist.
         return DBG_FOPEN(fopen(name, mode));
-    }
-
-    int32_t prm = 0;
-
-    if(!h_protect_get(contxt, name, &prm))
-    {
-        // Couldn't get file permissions.
-        return NULL;
     }
 
     // If mode isn't 'read*', it's 'write*' or 'append*'.
