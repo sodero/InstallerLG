@@ -6085,7 +6085,6 @@ void gui_exit(void)
         CloseLibrary((struct Library *) MUIMasterBase);
     }
 # endif /* __amigaos3__ || __amigaos4__ */
-
 }
 
 //------------------------------------------------------------------------------
