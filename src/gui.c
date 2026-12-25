@@ -731,6 +731,11 @@ static bool Asleep;
 // The button pager (IGData's Bottom), for IGWait: an answer hides the buttons.
 static Object *Buttons;
 
+// Is (copyfiles) copying (IGCopyFilesStart to IGCopyFilesEnd)? A confirmation
+// it asks for meanwhile, such as whether to overwrite a file, interrupts its
+// progress page, which IGConfirm puts back afterwards.
+static bool Copying;
+
 // Where (effect) put the installer window (G_POSITION), kept there by
 // h_window_keep as pages make it larger, and the size it was placed with.
 static IPTR Place;
@@ -1701,6 +1706,7 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
 
     // Install timer to give the user a chance to abort.
     DoMethod(_app(obj), MUIM_Application_AddInputHandler, &my->Ticker);
+    Copying = true;
 
     if(msg->Confirm && n)
     {
@@ -1929,6 +1935,7 @@ MUIDSP IGCopyFilesEnd(Class *cls, Object *obj)
     // Uninstall timer created to establish a time slice where the user has a
     // chance to abort file copy operations.
     DoMethod(_app (obj), MUIM_Application_RemInputHandler, &my->Ticker);
+    Copying = false;
 
     // Leave the file list the way we found it (empty).
     DoMethod(my->List, MUIM_List_Clear);
@@ -4894,12 +4901,19 @@ MUIDSP IGConfirm(Class *cls, Object *obj, struct MUIP_IG_Confirm *msg)
             rc = IGTrans(IGWait(obj, MUIV_IG_ProceedRun, 3));
         }
 
-        // Restore everything so that things look the way they did
-        // before the confirmation dialog was shown.
-        set(my->Top, MUIA_Group_ActivePage, top);
-        set(my->Bottom, MUIA_Group_ActivePage, btm);
-        set(my->Bottom, MUIA_Disabled, FALSE);
-        set(my->Text, MUIA_Text_Contents, ost);
+        // Asked while (copyfiles) copies: put its progress page back, as it
+        // goes on. Otherwise, the page stays up, its buttons ghosted (IGWait),
+        // until the next one is shown, as in the CBM installer. Putting the
+        // page before it back showed its text, without its gadgets, and live
+        // looking buttons that did nothing, while a (run) after a (startup)
+        // page ran (xpkDisk37_8c at expert, #296).
+        if(Copying)
+        {
+            set(my->Top, MUIA_Group_ActivePage, top);
+            set(my->Bottom, MUIA_Group_ActivePage, btm);
+            set(my->Bottom, MUIA_Disabled, FALSE);
+            set(my->Text, MUIA_Text_Contents, ost);
+        }
 
         // We no longer need the old message.
         free(ost);
