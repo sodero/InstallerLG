@@ -2,7 +2,7 @@ AMIGA = true
 VPATH := ../src
 EXE := Installer
 DATE := $(shell date +%d.%m.%Y || echo Unknown)
-OBJ := $(filter-out cli.o,$(subst .c,.o,$(notdir $(wildcard $(VPATH)/*.c))))
+OBJ := $(subst .c,.o,$(notdir $(wildcard $(VPATH)/*.c)))
 YACC = bison
 LEX = flex
 

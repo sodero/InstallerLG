@@ -1,0 +1,3 @@
+(askdir (prompt "p") (help "h") (default "dir")) ; "|","p "dir" [Proceed] / Abort / ? > dir",""
+(askdir (prompt "p") (help "h") (default "dir")) ; "other|","p "dir" [Proceed] / Abort / ? > other other",""
+(askdir (prompt "p") (help "h") (default "dir") (back (set x 9))) ; ""Back"|","p "dir" [Proceed] / Back / ? > "Back" Back",""

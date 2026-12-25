@@ -254,6 +254,135 @@ int32_t h_exists(const char *name)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_dirpart
+// Description: Return a default of (askdir) and (askfile) as the CBM
+//              installer's requester gives it back when the user leaves it as
+//              it is. Used by both user interfaces.
+// Input:       const char *path:   The default.
+//              bool dir:           'true' for (askdir), 'false' for (askfile).
+//              bool *vol:          Out: 'true' if the volume of the path
+//                                  doesn't exist.
+// Return:      const char *:       A file that exists: for (askfile) the path
+//                                  itself, for (askdir) its dir. Else the
+//                                  nearest existing dir of the path: the path
+//                                  itself if it's a dir, else its nearest
+//                                  existing parent; for (askfile), that dir
+//                                  ending with '/' (unless it ends with ':'),
+//                                  followed by the file part of a path that
+//                                  doesn't exist. The path itself if no part
+//                                  of it exists, and on other systems than
+//                                  AmigaOS. Valid until the next call.
+//------------------------------------------------------------------------------
+const char *h_dirpart(const char *path, bool dir, bool *vol)
+{
+    *vol = false;
+
+    #if defined(AMIGA) && !defined(LG_TEST)
+    // The default, cut down in place.
+    static char buf[1 << 10];
+
+    // Copy path string.
+    strncpy(buf, path, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+
+    struct Process *prc = (struct Process *) FindTask(NULL);
+
+    // Save current window ptr.
+    APTR win = prc->pr_WindowPtr;
+
+    // Disable auto request.
+    prc->pr_WindowPtr = (APTR) -1L;
+
+    // Like the CBM installer (44.10 0x1641c, 43.3 0x1444), cut a path that
+    // doesn't exist down to its nearest existing parent.
+    BPTR lock = (BPTR) Lock(buf, ACCESS_READ);
+    bool found = lock != 0;
+
+    while(*buf && !lock)
+    {
+        // Find path tail.
+        char *tail = PathPart(buf);
+
+        if(*tail == '\0')
+        {
+            // We've reached the end of the road, the volume, device or
+            // assign doesn't exist.
+            *buf = '\0';
+            *vol = true;
+        }
+        else
+        {
+            // Cut of the tail and repeat.
+            *tail = '\0';
+            lock = (BPTR) Lock(buf, ACCESS_READ);
+        }
+    }
+
+    // Is it a file that exists?
+    bool file = false;
+
+    if(found)
+    {
+        struct FileInfoBlock *fib = (struct FileInfoBlock *)
+               AllocDosObject(DOS_FIB, NULL);
+
+        if(fib)
+        {
+            // ST_FILE (-3) ST_LINKFILE (-4)
+            file = Examine(lock, fib) && fib->fib_DirEntryType < 0;
+            FreeDosObject(DOS_FIB, fib);
+        }
+    }
+
+    // The CBM installer 44.10's (askdir) gives back the dir of a file that
+    // exists ("SYS:S/Startup-Sequence" gives "SYS:S", "S:Startup-Sequence"
+    // "S:"), its (askfile) the file as it is (the test machine's probes,
+    // 2026-12-16).
+    if(file && dir)
+    {
+        *(PathPart(buf)) = '\0';
+    }
+
+    // Release lock to file or directory.
+    UnLock(lock);
+
+    // Restore auto request.
+    prc->pr_WindowPtr = win;
+
+    // If no part of the path exists, it's kept as it is, like in the CBM
+    // installer. Emptying it would turn a missing volume into the current
+    // directory.
+    if(!*buf)
+    {
+        return path;
+    }
+
+    // The CBM installer's (askfile) gives back a dir with a '/' at the end
+    // and, if the path doesn't exist, the path's file part after it, in the
+    // nearest dir that exists: "SYS:Libs" gives "SYS:Libs/",
+    // "SYS:Libs/Charsets/" (missing) "SYS:Libs/", "SYS:Nosuch/file.txt"
+    // "SYS:file.txt", and "SYS:Libs/nosuch.library" stays as it is. Its
+    // (askdir) gives back the dir as it is (the test machine's probes with
+    // 44.10, 2026-12-16).
+    if(!dir && !file)
+    {
+        size_t len = strlen(buf);
+        const char *name = found ? "" : (const char *) FilePart((STRPTR) path);
+        const char *sep = buf[len - 1] == ':' ||
+                          buf[len - 1] == '/' ? "" : "/";
+
+        snprintf(buf + len, sizeof(buf) - len, "%s%s", sep, name);
+    }
+
+    return buf;
+    #else
+    // Elsewhere the path as it is.
+    (void) dir;
+    return path;
+    #endif
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_vol_gone
 // Description: Tell, without requesters, whether the device, volume or assign
 //              of a path is missing. Every DOS call on a path whose volume is
