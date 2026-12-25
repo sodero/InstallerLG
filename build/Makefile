@@ -47,12 +47,13 @@ ifeq ($(OS),AmigaOS)
 ifeq ($(CPU),m68k)
 CDEF = -D__amigaos3__
 CWRN += -Wno-incompatible-pointer-types
-CGEN += -noixemul
+# Link time optimization: about 13 KB less code.
+CGEN += -noixemul -flto
 # No -lm: libnix's libm brings printf and scanf with floating point, and with
 # them mathieeedoubbas.library, opened at start-up. InstallerLG has no floating
 # point, and the FPU versions of that library don't open on a CPU without an
 # FPU, where the CBM installer runs (#215).
-LDLIBS += -noixemul -lmui -Wl,-u,___stkinit
+LDLIBS += -noixemul -lmui -Wl,-u,___stkinit -flto=auto -Os
 else
 CDEF = -D__USE_INLINE__ -DUSE_OLD_ANCHORPATH
 CWRN += -Wno-deprecated-declarations
