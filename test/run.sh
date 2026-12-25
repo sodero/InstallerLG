@@ -1,6 +1,5 @@
-# The answers of a test.cli.* suite on standard input, each one ending with a
-# '|' that becomes a newline: "2|" is '2' and Enter, "|" Enter alone. Empty for
-# other suites.
+# The answers on standard input, each one ending with a '|' that becomes a
+# newline: "2|" is '2' and Enter, "|" Enter alone.
 answers()
 {
     printf '%s' "$inp" | tr '|' '\n'
@@ -64,28 +63,19 @@ run()
 evl()
 {
     ret=1
-    pre=`echo "$2" | sed -e 's/.*\"\(.*\)\",\".*\",\".*\".*$/\1/'`
-    inf=`echo "$2" | sed -e 's/.*\".*\",\"\(.*\)\",\".*\".*$/\1/'`
-    pst=`echo "$2" | sed -e 's/.*\".*\",\".*\",\"\(.*\)\".*$/\1/'`
-    # In test.cli.* suites there are four fields: the command before, the
-    # answers, the output and the command after. The installer runs with the
-    # NOGUI switch, the text based user interface. The output may have quotes
-    # of its own: the command before and the answers end at the first '","',
-    # the output at the last.
-    inp=
-    nogui=
-    case `basename "$4"` in
-        test.cli.*)
-            fld=${2#*\"}
-            pre=${fld%%\",\"*}
-            fld=${fld#*\",\"}
-            inp=${fld%%\",\"*}
-            fld=${fld#*\",\"}
-            inf=${fld%\",\"*}
-            pst=${fld##*\",\"}
-            pst=${pst%\"*}
-            nogui=NOGUI ;;
-    esac
+    # Four fields: the command before, the answers, the output and the
+    # command after. The installer runs with the NOGUI switch, the text based
+    # user interface. The output may have quotes of its own: the command
+    # before and the answers end at the first '","', the output at the last.
+    fld=${2#*\"}
+    pre=${fld%%\",\"*}
+    fld=${fld#*\",\"}
+    inp=${fld%%\",\"*}
+    fld=${fld#*\",\"}
+    inf=${fld%\",\"*}
+    pst=${fld##*\",\"}
+    pst=${pst%\"*}
+    nogui=NOGUI
     if [ -n "$pre" ]; then
         eval "$pre"
         if [ $? -ne 0 ]; then
