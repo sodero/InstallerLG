@@ -2381,7 +2381,7 @@ entry_p n_querydisplay(entry_p contxt)
     // An unknown object, or an option the object doesn't have, stops the CBM
     // installer ("Unknown display object / position"). Only fail if we're in
     // 'strict' mode. Otherwise, the result is 0.
-    if(!(both || (scr && sopt) || (win && wopt)))
+    if(!(((scr || win) && both) || (scr && sopt) || (win && wopt)))
     {
         if(get_num(contxt, "@strict"))
         {
