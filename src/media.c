@@ -155,6 +155,24 @@ entry_p n_effect(entry_p contxt)
 }
 
 //------------------------------------------------------------------------------
+// Name:        effect_none
+// Description: Is this (effect) of the type none, written as such? The CBM
+//              installer opens no screen of its own for it: its window stays on
+//              the Workbench screen, placed where the position says.
+// Input:       entry_p effect:     The NATIVE (effect) entry.
+// Return:      bool:               'true' if it is, 'false' otherwise.
+//------------------------------------------------------------------------------
+bool effect_none(entry_p effect)
+{
+    // The type, if it's a string as it is, without evaluating anything.
+    entry_p type = effect && effect->children && exists(effect->children[0]) ?
+                   effect->children[1] : NULL;
+
+    return exists(type) && type->type == STRING && type->name &&
+           strcasecmp(type->name, "none") == 0;
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_action
 // Description: Get (setmedia) action as a DTM_TRIGGER function (STM_*). The
 //              names are those of the CBM Installer 44.10; browser_prev and

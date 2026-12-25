@@ -2623,7 +2623,18 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
     // Do we have anything to do?
     if(!(msg->Effect & G_EFFECT))
     {
-        // No effect.
+        // No gradient (the type none) and no screen of its own (refer to
+        // run()): the window goes where the position says, as in 44.10.
+        struct Window *iwn = NULL;
+        Place = msg->Effect & G_POSITION;
+        h_window_place(obj, Place);
+
+        if(get(obj, MUIA_Window_Window, &iwn) && iwn)
+        {
+            PlaceW = iwn->Width;
+            PlaceH = iwn->Height;
+        }
+
         return G_FALSE;
     }
 

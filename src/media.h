@@ -14,6 +14,7 @@
 
 entry_p n_closemedia(entry_p contxt);
 entry_p n_effect(entry_p contxt);
+bool effect_none(entry_p effect);
 entry_p n_setmedia(entry_p contxt);
 entry_p n_showmedia(entry_p contxt);
 
