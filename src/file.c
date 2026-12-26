@@ -1010,7 +1010,8 @@ static bool h_dir_open(hdir_t *hdr, const char *src)
 //                                  LG_NONE if the entry must be looked at: a
 //                                  soft link, or anything but on the Amiga.
 //              struct pnode_t *fnd: Gets the protection bits and date of a
-//                                  file without a comment (met), see pnode_t.
+//                                  plain file without a comment (met), see
+//                                  pnode_t.
 // Return:      const char *:       Its name, valid until the next call, or
 //                                  NULL when there are no more.
 //------------------------------------------------------------------------------
@@ -1034,7 +1035,9 @@ static const char *h_dir_next(hdir_t *hdr, int32_t *type, struct pnode_t *fnd)
             fib->fib_DirEntryType > 0 && fib->fib_DirEntryType != ST_SOFTLINK ?
             LG_DIR : LG_NONE;
 
-    if(*type == LG_FILE && !*fib->fib_Comment)
+    // The bits and date of a plain file. A hard link (ST_LINKFILE) has those of
+    // its entry here, while h_fopen() looks at the file it links to.
+    if(fib->fib_DirEntryType == ST_FILE && !*fib->fib_Comment)
     {
         fnd->met = true;
         fnd->prm = fib->fib_Protection;
@@ -3327,8 +3330,8 @@ static inp_t h_copylib_file(entry_p contxt, const char *src,
     if(!opt(contxt, OPT_CONFIRM))
     {
         // No confirmation. Copy file if it's newer than the destination.
-        return nnm > onm ? h_copyfile(contxt, src, dst, false, true, true, NULL) :
-               G_FALSE;
+        return nnm > onm ?
+               h_copyfile(contxt, src, dst, false, true, true, NULL) : G_FALSE;
     }
 
     if(new == LG_NOVER)
