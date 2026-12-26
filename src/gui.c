@@ -6102,7 +6102,9 @@ static const char *h_rexx_var(const char *name, char *buf, size_t len)
 //------------------------------------------------------------------------------
 // h_rexx_items - [PRIVATE] The items of the page that is up, for ITEMS: the
 //                choices of an ASKCHOICE or ASKOPTIONS, as they are shown, or
-//                the two buttons of an ASKBOOL. One per line.
+//                the two buttons of an ASKBOOL. One per line. A choice hidden
+//                by an empty name isn't there: an ASKCHOICE gets only those
+//                shown, an ASKOPTIONS all of them, the hidden ones too.
 // Return:        The items, "" if there are none. Valid until the next call.
 //------------------------------------------------------------------------------
 static char *h_rexx_buf;
@@ -6124,8 +6126,11 @@ static const char *h_rexx_items(void)
     for(const char *const *itm = h_page_items; h_rexx_buf && itm && *itm;
         itm++)
     {
-        (void) strcat(h_rexx_buf, *itm);
-        (void) strcat(h_rexx_buf, itm[1] ? "\n" : "");
+        if(**itm)
+        {
+            (void) strcat(h_rexx_buf, *h_rexx_buf ? "\n" : "");
+            (void) strcat(h_rexx_buf, *itm);
+        }
     }
 
     return h_rexx_buf ? h_rexx_buf : "";
