@@ -223,3 +223,4 @@
 (if 0 (delete (dest "_dl_"))) ; "","","","printf '(if 0 (delete (infos)))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
 (delopts "force") (delopts "nofail") (delete "_dl_") ; "touch _dl_ && chmod a-w _dl_","","0","test -f _dl_ && rm -f _dl_"
 (delopts "force") (delopts) (delete "_dl_") ; "touch _dl_ && chmod a-w _dl_","","1","test ! -f _dl_"
+(user 2) (delete "_df_" (confirm) (prompt "p") (help "h")) (+ 7) ; "touch _df_","abort|","p [Proceed] / Skip / Abort / ? > abort 0","test -e _df_ && rm _df_"
