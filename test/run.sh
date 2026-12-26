@@ -1,8 +1,17 @@
+# The answers on standard input, each one ending with a '|' that becomes a
+# newline: "2|" is '2' and Enter, "|" Enter alone.
+answers()
+{
+    printf '%s' "$inp" | tr '|' '\n'
+}
+
 run()
 {
     export _INSTALLER_LG_=yes
     instfile=`mktemp Installer.tmp.XXXXXX`
     printf '%b\n' "$1" > $instfile
+    ansfile=`mktemp Installer.tmp.XXXXXX`
+    answers > $ansfile
 
     which gstat > /dev/null 2>&1
     if [ $? -eq 0 ]; then
@@ -12,25 +21,32 @@ run()
     which valgrind > /dev/null 2>&1
     if [ $? -eq 0 ] && [ -z "${LG_SMOKE}" ] && [ -z "${LG_MASSIF}" ]; then
         l=`mktemp leak.tmp.XXXXXX`
-        o=`valgrind --track-fds=yes --errors-for-leak-kinds=all --leak-check=full --show-leak-kinds=all --track-origins=yes --error-exitcode=1 $prg $instfile 2>$l`
+        # Valgrind writes to its own file, so that standard error, where
+        # errors go, is in the output where it was written, as without it.
+        o=`valgrind --log-file=$l --track-fds=yes --errors-for-leak-kinds=all --leak-check=full --show-leak-kinds=all --track-origins=yes --error-exitcode=1 $prg $instfile $nogui 2>&1 < $ansfile`
         if [ $? -ne 0 ]; then
             s=`mktemp leak.tmp.XXXXXX`
             cat $l | sed -r 's/==[0-9]+/;==/g' >> $s
             cat $instfile >> $s
             return 2
         fi
-        e=`cat $l | grep -v "^==[0-9]\+=="`
-        if [ -n "$e" ]; then
-            o="$e $o"
-        fi
         rm $l
     else
-        o=`$prg $instfile 2>&1`
+        o=`$prg $instfile $nogui 2>&1 < $ansfile`
     fi
-    rm $instfile
+    rm $instfile $ansfile
     o=`echo $o | tr -d '\r\n'`
     if [ "$OSTYPE" = "msys" ]; then o=`echo $o | xargs`; fi
-    if [ "$o" = "$2" ]; then
+    # An expected output that starts with '~' is compared as a sorted list of
+    # words: for output whose order is the file system's, such as the files
+    # (copyfiles) lists, which come in the order the directory is read.
+    exp=$2
+    case $exp in
+        \~*)
+            exp=`printf '%s' "${exp#\~}" | tr ' ' '\n' | LC_ALL=C sort | tr '\n' ' '`
+            o=`printf '%s' "$o" | tr ' ' '\n' | LC_ALL=C sort | tr '\n' ' '` ;;
+    esac
+    if [ "$o" = "$exp" ]; then
         return 1
     else
         l=`mktemp err.tmp.XXXXXX`
@@ -47,9 +63,19 @@ run()
 evl()
 {
     ret=1
-    pre=`echo "$2" | sed -e 's/.*\"\(.*\)\",\".*\",\".*\".*$/\1/'`
-    inf=`echo "$2" | sed -e 's/.*\".*\",\"\(.*\)\",\".*\".*$/\1/'`
-    pst=`echo "$2" | sed -e 's/.*\".*\",\".*\",\"\(.*\)\".*$/\1/'`
+    # Four fields: the command before, the answers, the output and the
+    # command after. The installer runs with the NOGUI switch, the text based
+    # user interface. The output may have quotes of its own: the command
+    # before and the answers end at the first '","', the output at the last.
+    fld=${2#*\"}
+    pre=${fld%%\",\"*}
+    fld=${fld#*\",\"}
+    inp=${fld%%\",\"*}
+    fld=${fld#*\",\"}
+    inf=${fld%\",\"*}
+    pst=${fld##*\",\"}
+    pst=${pst%\"*}
+    nogui=NOGUI
     if [ -n "$pre" ]; then
         eval "$pre"
         if [ $? -ne 0 ]; then
@@ -76,7 +102,7 @@ evl()
         instfile=`mktemp Installer.tmp.XXXXXX`
         massfile=`mktemp massif.out.XXXXXX`
         echo "$1 ; [$pre ; $pst]" > $instfile
-        valgrind --tool=massif --massif-out-file=$massfile --stacks=yes $prg $instfile > /dev/null 2>&1
+        answers | valgrind --tool=massif --massif-out-file=$massfile --stacks=yes $prg $instfile $nogui > /dev/null 2>&1
         snip=$(echo $1 | tr -d '.' | tr '/' '_' | tr -d '"' | tr -d '\r\n')
         sed -i "s/mem_stacks_B=/$snip mem_stacks_B=/g" $massfile
         sed -i "s/mem_heap_B=/$snip mem_heap_B=/g" $massfile

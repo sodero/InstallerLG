@@ -42,7 +42,8 @@ static char *args[ARG_NUMBER_OF];
 //------------------------------------------------------------------------------
 static bool arg_switch(size_t arg)
 {
-    return arg == ARG_NOLOG || arg == ARG_NOPRETEND || arg == ARG_SYNTAX;
+    return arg == ARG_NOLOG || arg == ARG_NOPRETEND || arg == ARG_SYNTAX ||
+           arg == ARG_NOGUI;
 }
 
 //------------------------------------------------------------------------------
@@ -143,7 +144,7 @@ static bool arg_cli(int argc, char **argv)
     (void) argv;
 
     const char *tpl = "SCRIPT/A,APPNAME/K,MINUSER/K,DEFUSER/K,LANGUAGE/K,"
-        "LOGFILE/K,APPBANNER/K,NOLOG/S,NOPRETEND/S,SYNTAX/S";
+        "LOGFILE/K,APPBANNER/K,NOLOG/S,NOPRETEND/S,SYNTAX/S,NOGUI/S";
 
     // Use the builtin commandline parser.
     struct RDArgs *rda = (struct RDArgs *) ReadArgs(tpl, (IPTR *) args, NULL);
@@ -164,14 +165,20 @@ static bool arg_cli(int argc, char **argv)
     // Return the result of arg_post().
     return ret;
 #else
-    // On non-AMIGA systems, the script name and the SYNTAX switch are the only
-    // arguments supported. Like ReadArgs(), accept the switch in any position.
+    // On non-AMIGA systems, the script name and the SYNTAX and NOGUI switches
+    // are the only arguments supported. Like ReadArgs(), accept the switches
+    // in any position.
     for(int arg = 1; arg < argc; arg++)
     {
         if(!strcasecmp(argv[arg], "SYNTAX"))
         {
             // Any non-NULL value means set. Refer to arg_switch().
             args[ARG_SYNTAX] = argv[arg];
+        }
+        else if(!strcasecmp(argv[arg], "NOGUI"))
+        {
+            // The text based user interface, refer to cli.c.
+            args[ARG_NOGUI] = argv[arg];
         }
         else if(!args[ARG_SCRIPT])
         {
@@ -215,6 +222,9 @@ static void arg_find_tts(STRPTR *tts)
     args[ARG_APPBANNER] = (char *) FindToolType((STRPTR *) tts, "APPBANNER");
     args[ARG_NOLOG] = (char *) FindToolType((STRPTR *) tts, "NOLOG");
     args[ARG_NOPRETEND] = (char *) FindToolType((STRPTR *) tts, "NOPRETEND");
+
+    // NOGUI is a Shell switch only. Started from Workbench, there's no
+    // console to talk to.
 }
 #endif
 

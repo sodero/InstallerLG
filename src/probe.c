@@ -711,7 +711,22 @@ entry_p n_getdiskspace(entry_p contxt)
 #ifdef AMIGA
     // The path, evaluated before the requesters are turned off.
     const char *n = str(C_ARG(1));
+#endif /* AMIGA */
 
+    // The unit, if any. The CBM installer takes "B", "K", "M" or "G", in upper
+    // or lower case, and stops at anything else ("Illegal space unit.") before
+    // it looks at the disk. Only fail if we're in 'strict' mode. Otherwise, the
+    // first letter counts, and one that isn't K, M or G means bytes.
+    const char *u = exists(C_ARG(2)) ? str(C_ARG(2)) : "B";
+
+    if(get_num(contxt, "@strict") && strcasecmp(u, "B") && strcasecmp(u, "K") &&
+       strcasecmp(u, "M") && strcasecmp(u, "G"))
+    {
+        ERR(ERR_VAL_INVALID, u);
+        R_NUM(LG_FALSE);
+    }
+
+#ifdef AMIGA
     // Like the CBM installer, no requesters and no error. A bad path, or one
     // that the file system can't tell about, gives 0 like CBM Installer 43.3
     // (0x86b0), not the -1 of the Installer.guide: scripts compare the result
@@ -742,25 +757,22 @@ entry_p n_getdiskspace(entry_p contxt)
         // The parameter <unit> is optional and defines the unit for the
         // returned disk space: "B" (or omitted) is "Bytes", "K" is
         // "Kilobytes", "M" is "Megabytes" and "G" is "Gigabytes".
-        if(exists(C_ARG(2)))
+        switch(*u)
         {
-            switch(*str(C_ARG(2)))
-            {
-                case 'K':
-                case 'k':
-                    free >>= 10;
-                    break;
+            case 'K':
+            case 'k':
+                free >>= 10;
+                break;
 
-                case 'M':
-                case 'm':
-                    free >>= 20;
-                    break;
+            case 'M':
+            case 'm':
+                free >>= 20;
+                break;
 
-                case 'G':
-                case 'g':
-                    free >>= 30;
-                    break;
-            }
+            case 'G':
+            case 'g':
+                free >>= 30;
+                break;
         }
 
         // Cap the return value.
@@ -2354,16 +2366,41 @@ entry_p n_querydisplay(entry_p contxt)
     char *obj = str(C_ARG(1)), *option = str(C_ARG(2));
     int32_t width = 0, height = 0, depth = 0, colors = 0, upper = 0, lower = 0,
             left = 0, right = 0;
+    bool scr = strcasecmp(obj, "screen") == 0,
+         win = !scr && strcasecmp(obj, "window") == 0;
 
     // Object 'screen'
-    if(strcasecmp(obj, "screen") == 0)
+    if(scr)
     {
         gui_query_screen(&width, &height, &depth, &colors);
     }
     // Object 'window'
-    else if(strcasecmp(obj, "window") == 0)
+    else if(win)
     {
         gui_query_window(&width, &height, &upper, &lower, &left, &right);
+    }
+
+    // Options of both objects, of the screen only and of the window only.
+    bool both = strcasecmp(option, "width") == 0 ||
+                strcasecmp(option, "height") == 0,
+         sopt = strcasecmp(option, "depth") == 0 ||
+                strcasecmp(option, "colors") == 0,
+         wopt = strcasecmp(option, "upper") == 0 ||
+                strcasecmp(option, "lower") == 0 ||
+                strcasecmp(option, "left") == 0 ||
+                strcasecmp(option, "right") == 0;
+
+    // An unknown object, or an option the object doesn't have, stops the CBM
+    // installer ("Unknown display object / position"). Only fail if we're in
+    // 'strict' mode. Otherwise, the result is 0.
+    if(!(((scr || win) && both) || (scr && sopt) || (win && wopt)))
+    {
+        if(get_num(contxt, "@strict"))
+        {
+            ERR(ERR_VAL_INVALID, scr || win ? option : obj);
+        }
+
+        R_NUM(LG_FALSE);
     }
 
     // Return translated option.

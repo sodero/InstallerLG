@@ -128,29 +128,21 @@ bool h_confirm(entry_p contxt, const char *hlp, const char *msg, ...)
     // Validate input.
     LG_ASSERT(contxt, false);
 
-    // By setting @yes, @skip or @abort user behaviour can be simulated.
-    inp_t grc = get_num(contxt, "@abort") ? G_ABORT :
-                get_num(contxt, "@skip") ? G_FALSE :
-                get_num(contxt, "@yes") ? G_TRUE : G_EXIT;
+    va_list ap;
 
-    // Get confirmation unless @yes, @skip or @abort are set.
-    if(grc == G_EXIT)
+    // Format message string.
+    va_start(ap, msg);
+    vsnprintf(buf_get(B_KEY), buf_len(), msg, ap);
+    va_end(ap);
+
+    // Get confirmation.
+    entry_p back = opt(contxt, OPT_BACK);
+    inp_t grc = gui_confirm(buf_put(B_KEY), hlp, back != false);
+
+    // If (back) exists, execute body on abort.
+    if(back && grc == G_ABORT)
     {
-        va_list ap;
-
-        // Format message string.
-        va_start(ap, msg);
-        vsnprintf(buf_get(B_KEY), buf_len(), msg, ap);
-        va_end(ap);
-
-        entry_p back = opt(contxt, OPT_BACK);
-        grc = gui_confirm(buf_put(B_KEY), hlp, back != false);
-
-        // If (back) exists, execute body on user / fake abort.
-        if(back && (grc == G_ABORT || get_num(contxt, "@back")))
-        {
-            grc = resolve(back) ? G_TRUE : G_ERR;
-        }
+        grc = resolve(back) ? G_TRUE : G_ERR;
     }
 
     // Translate response.
@@ -250,6 +242,135 @@ int32_t h_exists(const char *name)
     return h_exists_amiga_type(name);
     #else
     return h_exists_posix_type(name);
+    #endif
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_dirpart
+// Description: Return a default of (askdir) and (askfile) as the CBM
+//              installer's requester gives it back when the user leaves it as
+//              it is. Used by both user interfaces.
+// Input:       const char *path:   The default.
+//              bool dir:           'true' for (askdir), 'false' for (askfile).
+//              bool *vol:          Out: 'true' if the volume of the path
+//                                  doesn't exist.
+// Return:      const char *:       A file that exists: for (askfile) the path
+//                                  itself, for (askdir) its dir. Else the
+//                                  nearest existing dir of the path: the path
+//                                  itself if it's a dir, else its nearest
+//                                  existing parent; for (askfile), that dir
+//                                  ending with '/' (unless it ends with ':'),
+//                                  followed by the file part of a path that
+//                                  doesn't exist. The path itself if no part
+//                                  of it exists, and on other systems than
+//                                  AmigaOS. Valid until the next call.
+//------------------------------------------------------------------------------
+const char *h_dirpart(const char *path, bool dir, bool *vol)
+{
+    *vol = false;
+
+    #if defined(AMIGA) && !defined(LG_TEST)
+    // The default, cut down in place.
+    static char buf[1 << 10];
+
+    // Copy path string.
+    strncpy(buf, path, sizeof(buf) - 1);
+    buf[sizeof(buf) - 1] = '\0';
+
+    struct Process *prc = (struct Process *) FindTask(NULL);
+
+    // Save current window ptr.
+    APTR win = prc->pr_WindowPtr;
+
+    // Disable auto request.
+    prc->pr_WindowPtr = (APTR) -1L;
+
+    // Like the CBM installer (44.10 0x1641c, 43.3 0x1444), cut a path that
+    // doesn't exist down to its nearest existing parent.
+    BPTR lock = (BPTR) Lock(buf, ACCESS_READ);
+    bool found = lock != 0;
+
+    while(*buf && !lock)
+    {
+        // Find path tail.
+        char *tail = PathPart(buf);
+
+        if(*tail == '\0')
+        {
+            // We've reached the end of the road, the volume, device or
+            // assign doesn't exist.
+            *buf = '\0';
+            *vol = true;
+        }
+        else
+        {
+            // Cut of the tail and repeat.
+            *tail = '\0';
+            lock = (BPTR) Lock(buf, ACCESS_READ);
+        }
+    }
+
+    // Is it a file that exists?
+    bool file = false;
+
+    if(found)
+    {
+        struct FileInfoBlock *fib = (struct FileInfoBlock *)
+               AllocDosObject(DOS_FIB, NULL);
+
+        if(fib)
+        {
+            // ST_FILE (-3) ST_LINKFILE (-4)
+            file = Examine(lock, fib) && fib->fib_DirEntryType < 0;
+            FreeDosObject(DOS_FIB, fib);
+        }
+    }
+
+    // The CBM installer 44.10's (askdir) gives back the dir of a file that
+    // exists ("SYS:S/Startup-Sequence" gives "SYS:S", "S:Startup-Sequence"
+    // "S:"), its (askfile) the file as it is (the test machine's probes,
+    // 2026-12-16).
+    if(file && dir)
+    {
+        *(PathPart(buf)) = '\0';
+    }
+
+    // Release lock to file or directory.
+    UnLock(lock);
+
+    // Restore auto request.
+    prc->pr_WindowPtr = win;
+
+    // If no part of the path exists, it's kept as it is, like in the CBM
+    // installer. Emptying it would turn a missing volume into the current
+    // directory.
+    if(!*buf)
+    {
+        return path;
+    }
+
+    // The CBM installer's (askfile) gives back a dir with a '/' at the end
+    // and, if the path doesn't exist, the path's file part after it, in the
+    // nearest dir that exists: "SYS:Libs" gives "SYS:Libs/",
+    // "SYS:Libs/Charsets/" (missing) "SYS:Libs/", "SYS:Nosuch/file.txt"
+    // "SYS:file.txt", and "SYS:Libs/nosuch.library" stays as it is. Its
+    // (askdir) gives back the dir as it is (the test machine's probes with
+    // 44.10, 2026-12-16).
+    if(!dir && !file)
+    {
+        size_t len = strlen(buf);
+        const char *name = found ? "" : (const char *) FilePart((STRPTR) path);
+        const char *sep = buf[len - 1] == ':' ||
+                          buf[len - 1] == '/' ? "" : "/";
+
+        snprintf(buf + len, sizeof(buf) - len, "%s%s", sep, name);
+    }
+
+    return buf;
+    #else
+    // Elsewhere the path as it is.
+    (void) dir;
+    return path;
     #endif
 }
 
@@ -2636,12 +2757,6 @@ entry_p n_copyfiles(entry_p contxt)
         // Is the back option available?
         if(back)
         {
-            // Fake input?
-            if(get_num(contxt, "@back"))
-            {
-                grc = G_ABORT;
-            }
-
             // On abort execute.
             if(grc == G_ABORT)
             {
@@ -3564,7 +3679,8 @@ entry_p n_delete(entry_p contxt)
         #if defined(AMIGA) && !defined(LG_TEST)
         int wild = ParsePatternNoCase(file, buf_raw(), buf_len());
         #else
-        int wild = get_num(contxt, "@alfa");
+        // No patterns on other systems.
+        int wild = 0;
         #endif
 
         // 0 == no pattern, 1 == pattern, -1 == buffer overflow.
@@ -3833,7 +3949,6 @@ entry_p n_foreach(entry_p contxt)
                     #else
                     cur->type = h_exists(name);
                     cur->name = DBG_ALLOC(strdup(name));
-                    err = get_num(contxt, "@alfa") == LG_TRUE;
                     #endif
 
                     // Empty name indicates a PANIC if the locking failed.
@@ -4025,10 +4140,10 @@ entry_p n_makeassign(entry_p contxt)
             }
         }
 #else /* !AMIGA */
-        // Test mode: the destination is there, and @beta is the outcome of
-        // AssignLock().
+        // No assigns on other systems: the destination is there, and the
+        // assign is made.
         got = true;
-        res = get_num(contxt, "@beta");
+        res = LG_TRUE;
 #endif /* AMIGA */
 
         // Log the outcome.
@@ -4068,7 +4183,8 @@ entry_p n_makeassign(entry_p contxt)
         // Restore auto request.
         p->pr_WindowPtr = w;
 #else /* !AMIGA */
-        res = get_num(contxt, "@gamma");
+        // No assigns on other systems: it's removed.
+        res = LG_TRUE;
 #endif /* AMIGA */
 
         // Log the outcome.
@@ -4703,6 +4819,66 @@ void h_fclose(FILE **file)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_fopen_type
+// Description: h_exists() and h_protect_get() in one look, for h_fopen(): one
+//              Lock() and Examine() on the Amiga, one stat() elsewhere. Every
+//              copied file is opened twice and the log once a line, so each
+//              look saved counts (#274).
+// Input:       const char *name:   File name.
+//              int32_t *prm:       The protection bits, set if it's a file or a
+//                                  drawer.
+// Return:      int32_t:            LG_NONE/LG_FILE/LG_DIR, as h_exists().
+//------------------------------------------------------------------------------
+static int32_t h_fopen_type(const char *name, int32_t *prm)
+{
+    // Empty string = current dir, as h_exists().
+    if(!(*name))
+    {
+        return LG_DIR;
+    }
+
+    #if defined(AMIGA)
+    struct FileInfoBlock *fib = (struct FileInfoBlock *)
+           AllocDosObject(DOS_FIB, NULL);
+
+    // Exit on OOM.
+    LG_ASSERT(fib, LG_NONE);
+
+    BPTR lock = (BPTR) Lock(name, ACCESS_READ);
+    int32_t type = LG_NONE;
+
+    if(lock && Examine(lock, fib))
+    {
+        // Files are < 0, directories > 0, see h_exists_amiga_type().
+        type = fib->fib_DirEntryType < 0 ? LG_FILE :
+               fib->fib_DirEntryType > 0 ? LG_DIR : LG_NONE;
+
+        *prm = fib->fib_Protection;
+    }
+
+    UnLock(lock);
+    FreeDosObject(DOS_FIB, fib);
+
+    return type;
+    #else
+    struct stat fst;
+
+    if(DBG_ZERO(stat(name, &fst)))
+    {
+        // No such file or directory.
+        return LG_NONE;
+    }
+
+    // Standard permissions only, as h_protect_get_posix().
+    *prm = h_perm_posix_to_amiga(fst.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO));
+
+    // A file, a directory or something else.
+    return S_ISREG(fst.st_mode) ? LG_FILE : S_ISDIR(fst.st_mode) ? LG_DIR :
+           LG_NONE;
+    #endif
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_fopen
 // Description: Open file after checking permissions. If necessary, permissions
 //              are modified to enable 'mode' if 'force' us used.
@@ -4717,24 +4893,19 @@ FILE *h_fopen(entry_p contxt, const char *name, const char *mode, bool force)
     // Validate input.
     LG_ASSERT(contxt && name && mode, NULL);
 
-    if(h_exists(name) == LG_DIR)
+    // Type and permissions in one look (#274).
+    int32_t prm = 0, type = h_fopen_type(name, &prm);
+
+    if(type == LG_DIR)
     {
         // Don't open directories.
         return NULL;
     }
 
-    if(h_exists(name) == LG_NONE)
+    if(type == LG_NONE)
     {
         // Create file if it doesn't exist.
         return DBG_FOPEN(fopen(name, mode));
-    }
-
-    int32_t prm = 0;
-
-    if(!h_protect_get(contxt, name, &prm))
-    {
-        // Couldn't get file permissions.
-        return NULL;
     }
 
     // If mode isn't 'read*', it's 'write*' or 'append*'.

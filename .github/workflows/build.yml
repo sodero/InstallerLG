@@ -40,7 +40,8 @@ jobs:
             short: m68k-amigaos
             image: stefanreinauer/amiga-gcc:gcc-v16.2
             mount: /opt/code
-            args: UNM=AmigaOS OS=AmigaOS CPU=m68k CC=m68k-amigaos-gcc DD=.. LHAFLAGS=ao5
+            strip: m68k-amigaos-strip
+            args: UNM=AmigaOS OS=AmigaOS CPU=m68k CC=m68k-amigaos-gcc DD=.. LHAFLAGS=ao5 STRIPFLAGS=--strip-all
 
     steps:
     - name: Checkout code

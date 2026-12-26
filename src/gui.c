@@ -1,14 +1,15 @@
 //------------------------------------------------------------------------------
 // gui.c:
 //
-// MUI based GUI. On non Amiga systems this is, except for some stdout prints
-// to aid testing, a stub.
+// MUI based GUI. The host and test builds use the gui_* functions in stub.c
+// instead.
 //------------------------------------------------------------------------------
 // Copyright (C) 2018-2026 The InstallerLG contributors
 // Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1
 //------------------------------------------------------------------------------
 
 #include "args.h"
+#include "cli.h"
 #include "debug.h"
 #include "gui.h"
 #include "resource.h"
@@ -46,9 +47,14 @@
 # include <proto/intuition.h>
 # include <proto/muimaster.h>
 # include <proto/utility.h>
+// The base of muimaster.library, opened by gui_init(), not by the start-up
+// code, which on AmigaOS 3 would stop with an error if there were no MUI, also
+// when it isn't used (NOGUI).
+# if defined(__amigaos3__) || defined(__amigaos4__)
+   struct Library *MUIMasterBase;
+# endif
 # ifdef __amigaos4__
 #  include <dos/obsolete.h>
-   struct Library *MUIMasterBase;
    struct MUIMasterIFace *IMUIMaster;
 # endif
 // (effect) in true color on an RTG screen of more than 256 colors, with
@@ -769,6 +775,11 @@ static bool Asleep;
 
 // The button pager (IGData's Bottom), for IGWait: an answer hides the buttons.
 static Object *Buttons;
+
+// Is (copyfiles) copying (IGCopyFilesStart to IGCopyFilesEnd)? A confirmation
+// it asks for meanwhile, such as whether to overwrite a file, interrupts its
+// progress page, which IGConfirm puts back afterwards.
+static bool Copying;
 
 // Where (effect) put the installer window (G_POSITION), kept there by
 // h_window_keep as pages make it larger, and the size it was placed with.
@@ -1537,120 +1548,6 @@ MUIDSP IGWelcome(Class *cls, Object *obj, struct MUIP_IG_Welcome *msg)
 }
 
 //------------------------------------------------------------------------------
-// IGDirPart - [PRIVATE] - Return a default as the CBM installer's requester
-//                         gives it back when the user leaves it as it is
-// Input:      IPTR Path: Random path.
-//             BOOL Dir:  TRUE for (askdir), FALSE for (askfile).
-//             BOOL *Vol: Set to TRUE if the volume of the path doesn't exist.
-// Return:     IPTR:      A file that exists: for (askfile) the path itself,
-//                        for (askdir) its dir. Else the nearest existing dir
-//                        of the path: the path itself if it's a dir, else its
-//                        nearest existing parent; for (askfile), that dir
-//                        ending with '/' (unless it ends with ':'), followed
-//                        by the file part of a path that doesn't exist. The
-//                        path itself if no part of it exists.
-//------------------------------------------------------------------------------
-static IPTR IGDirPart(Class *cls, Object *obj, IPTR Path, BOOL Dir, BOOL *Vol)
-{
-    struct IGData *my = INST_DATA(cls, obj);
-
-    // Copy path string.
-    strncpy(my->Buf, (const char *) Path, sizeof(my->Buf) - 1);
-    my->Buf[sizeof(my->Buf) - 1] = '\0';
-
-    struct Process *p = (struct Process *) FindTask(NULL);
-
-    // Save current window ptr.
-    APTR w = p->pr_WindowPtr;
-
-    // Disable auto request.
-    p->pr_WindowPtr = (APTR) -1L;
-
-    // Like the CBM installer (44.10 0x1641c, 43.3 0x1444), cut a path that
-    // doesn't exist down to its nearest existing parent.
-    BPTR lock = (BPTR) Lock(my->Buf, ACCESS_READ);
-    BOOL found = lock ? TRUE : FALSE;
-
-    while(*(my->Buf) && !lock)
-    {
-        // Find path tail.
-        char *tail = PathPart(my->Buf);
-
-        if(*tail == '\0')
-        {
-            // We've reached the end of the road, the volume, device or
-            // assign doesn't exist.
-            *(my->Buf) = '\0';
-            *Vol = TRUE;
-        }
-        else
-        {
-            // Cut of the tail and repeat.
-            *tail = '\0';
-            lock = (BPTR) Lock(my->Buf, ACCESS_READ);
-        }
-    }
-
-    // Is it a file that exists?
-    BOOL file = FALSE;
-
-    if(found)
-    {
-        struct FileInfoBlock *fib = (struct FileInfoBlock *)
-               AllocDosObject(DOS_FIB, NULL);
-
-        if(fib)
-        {
-            // ST_FILE (-3) ST_LINKFILE (-4)
-            file = Examine(lock, fib) && fib->fib_DirEntryType < 0;
-            FreeDosObject(DOS_FIB, fib);
-        }
-    }
-
-    // The CBM installer 44.10's (askdir) gives back the dir of a file that
-    // exists ("SYS:S/Startup-Sequence" gives "SYS:S", "S:Startup-Sequence"
-    // "S:"), its (askfile) the file as it is (the test machine's probes,
-    // 2026-12-16).
-    if(file && Dir)
-    {
-        *(PathPart(my->Buf)) = '\0';
-    }
-
-    // Release lock to file or directory.
-    UnLock(lock);
-
-    // Restore auto request.
-    p->pr_WindowPtr = w;
-
-    // If no part of the path exists, it's kept as it is, like in the CBM
-    // installer. Emptying it would turn a missing volume into the current
-    // directory.
-    if(!*(my->Buf))
-    {
-        return Path;
-    }
-
-    // The CBM installer's (askfile) gives back a dir with a '/' at the end
-    // and, if the path doesn't exist, the path's file part after it, in the
-    // nearest dir that exists: "SYS:Libs" gives "SYS:Libs/",
-    // "SYS:Libs/Charsets/" (missing) "SYS:Libs/", "SYS:Nosuch/file.txt"
-    // "SYS:file.txt", and "SYS:Libs/nosuch.library" stays as it is. Its
-    // (askdir) gives back the dir as it is (the test machine's probes with
-    // 44.10, 2026-12-16).
-    if(!Dir && !file)
-    {
-        size_t len = strlen(my->Buf);
-        const char *name = found ? "" : (const char *) FilePart((STRPTR) Path);
-        const char *sep = my->Buf[len - 1] == ':' ||
-                          my->Buf[len - 1] == '/' ? "" : "/";
-
-        snprintf(my->Buf + len, sizeof(my->Buf) - len, "%s%s", sep, name);
-    }
-
-    return (IPTR) my->Buf;
-}
-
-//------------------------------------------------------------------------------
 // IGAskFile - Show file / directory requester
 // Input:      Message - The prompt
 //             Help - Help text
@@ -1684,8 +1581,11 @@ MUIDSP IGAskFile(Class *cls, Object *obj, struct MUIP_IG_AskFile *msg)
     // 44.10 0x16bc2, 43.3 0x1a72).
     if(!msg->Disk)
     {
-        IPTR dir = IGDirPart(cls, obj, msg->Default, msg->Dir ? TRUE : FALSE,
-                             &vol);
+        bool gon = false;
+        IPTR dir = (IPTR) h_dirpart((const char *) msg->Default,
+                                    msg->Dir ? true : false, &gon);
+
+        vol = gon ? TRUE : FALSE;
 
         if(!msg->NewPath)
         {
@@ -1856,6 +1756,7 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
 
     // Install timer to give the user a chance to abort.
     DoMethod(_app(obj), MUIM_Application_AddInputHandler, &my->Ticker);
+    Copying = true;
 
     if(msg->Confirm && n)
     {
@@ -2084,6 +1985,7 @@ MUIDSP IGCopyFilesEnd(Class *cls, Object *obj)
     // Uninstall timer created to establish a time slice where the user has a
     // chance to abort file copy operations.
     DoMethod(_app (obj), MUIM_Application_RemInputHandler, &my->Ticker);
+    Copying = false;
 
     // Leave the file list the way we found it (empty).
     DoMethod(my->List, MUIM_List_Clear);
@@ -2771,7 +2673,18 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
     // Do we have anything to do?
     if(!(msg->Effect & G_EFFECT))
     {
-        // No effect.
+        // No gradient (the type none) and no screen of its own (refer to
+        // run()): the window goes where the position says, as in 44.10.
+        struct Window *iwn = NULL;
+        Place = msg->Effect & G_POSITION;
+        h_window_place(obj, Place);
+
+        if(get(obj, MUIA_Window_Window, &iwn) && iwn)
+        {
+            PlaceW = iwn->Width;
+            PlaceH = iwn->Height;
+        }
+
         return G_FALSE;
     }
 
@@ -5049,12 +4962,19 @@ MUIDSP IGConfirm(Class *cls, Object *obj, struct MUIP_IG_Confirm *msg)
             rc = IGTrans(IGWait(obj, MUIV_IG_ProceedRun, 3));
         }
 
-        // Restore everything so that things look the way they did
-        // before the confirmation dialog was shown.
-        set(my->Top, MUIA_Group_ActivePage, top);
-        set(my->Bottom, MUIA_Group_ActivePage, btm);
-        set(my->Bottom, MUIA_Disabled, FALSE);
-        set(my->Text, MUIA_Text_Contents, ost);
+        // Asked while (copyfiles) copies: put its progress page back, as it
+        // goes on. Otherwise, the page stays up, its buttons ghosted (IGWait),
+        // until the next one is shown, as in the CBM installer. Putting the
+        // page before it back showed its text, without its gadgets, and live
+        // looking buttons that did nothing, while a (run) after a (startup)
+        // page ran (xpkDisk37_8c at expert, #296).
+        if(Copying)
+        {
+            set(my->Top, MUIA_Group_ActivePage, top);
+            set(my->Bottom, MUIA_Group_ActivePage, btm);
+            set(my->Bottom, MUIA_Disabled, FALSE);
+            set(my->Text, MUIA_Text_Contents, ost);
+        }
 
         // We no longer need the old message.
         free(ost);
@@ -6005,8 +5925,8 @@ DISPATCH(IG)
 //.   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .
 //
 // The gui_* functions below serve as glue between the platform independent
-// parts of InstallerLG and the Amiga specific Zune / MUI parts. On non Amiga
-// systems, arguments are written to stdout to facilitate testing.
+// parts of InstallerLG and the Amiga specific Zune / MUI parts. The host and
+// test builds have theirs in stub.c.
 
 // Amiga style version string.
 static char version[] __attribute__((used)) = VERSION_STRING;
@@ -6267,7 +6187,6 @@ static struct MUI_Command h_rexx_cmd[] =
     { "GET", "VAR", 1, &h_rexx_hook[R_GET], { 0 } },
     { NULL, NULL, 0, NULL, { 0 } }
 };
-#endif /* AMIGA && !LG_TEST */
 
 //------------------------------------------------------------------------------
 // Name:        gui_init
@@ -6279,13 +6198,15 @@ static struct MUI_Command h_rexx_cmd[] =
 //------------------------------------------------------------------------------
 inp_t gui_init(bool scr, entry_p contxt)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_init(scr);
+    }
+
     // For the ARexx port.
     h_rexx_root = contxt;
 
-# ifdef __amigaos4__
-    struct Library *
-# endif /* __amigaos4__ */
 # if defined(__amigaos3__) || defined(__amigaos4__)
     MUIMasterBase = OpenLibrary("muimaster.library", LG_MUI_VMIN);
 # endif /* __amigaos3__ || __amigaos4__ */
@@ -6397,11 +6318,6 @@ inp_t gui_init(bool scr, entry_p contxt)
     DoMethod(Win, MUIM_Show);
 
     return G_TRUE;
-#else
-    (void) contxt;
-    OUT("%s\n", scr ? "e" : "");
-    return strlen(version + 1) ? G_TRUE : G_ERR;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6412,7 +6328,13 @@ inp_t gui_init(bool scr, entry_p contxt)
 //------------------------------------------------------------------------------
 void gui_exit(void)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        cli_exit();
+        return;
+    }
+
     // Must check for NULL. Class creation might have failed.
     if(IGClass)
     {
@@ -6466,8 +6388,6 @@ void gui_exit(void)
         CloseLibrary((struct Library *) MUIMasterBase);
     }
 # endif /* __amigaos3__ || __amigaos4__ */
-
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6479,12 +6399,13 @@ void gui_exit(void)
 //------------------------------------------------------------------------------
 inp_t gui_message(const char *msg, bool bck)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_message(msg, bck);
+    }
+
     return (inp_t) DoMethod(Win, MUIM_IG_Message, msg, bck);
-#else
-    OUT("%s%d", msg, !!bck);
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6495,12 +6416,13 @@ inp_t gui_message(const char *msg, bool bck)
 //------------------------------------------------------------------------------
 inp_t gui_finish(const char *msg)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_finish(msg);
+    }
+
     return (inp_t) DoMethod(Win, MUIM_IG_Finish, msg);
-#else
-    OUT("%s", msg);
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6511,12 +6433,13 @@ inp_t gui_finish(const char *msg)
 //------------------------------------------------------------------------------
 inp_t gui_working(const char *msg)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_working(msg);
+    }
+
     return (inp_t) DoMethod(Win, MUIM_IG_Working, msg);
-#else
-    OUT("%s", msg);
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6527,11 +6450,14 @@ inp_t gui_working(const char *msg)
 //------------------------------------------------------------------------------
 void gui_abort(const char *msg)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        cli_abort(msg);
+        return;
+    }
+
     DoMethod(Win, MUIM_IG_Abort, msg);
-#else
-    OUT("%s", msg);
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6548,13 +6474,13 @@ void gui_abort(const char *msg)
 inp_t gui_choice(const char *msg, const char *hlp, const char **nms,
                  int32_t def, bool bck, int32_t *ret)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_choice(msg, hlp, nms, def, bck, ret);
+    }
+
     return (inp_t) DoMethod(Win, MUIM_IG_Radio, msg, hlp, nms, def, bck, ret);
-#else
-    OUT("%s%s%s%d%d\n", msg, hlp, *nms, def, !!bck);
-    *ret = def;
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6572,14 +6498,14 @@ inp_t gui_choice(const char *msg, const char *hlp, const char **nms,
 inp_t gui_options(const char *msg, const char *hlp, const char **nms,
                   int32_t def, bool bck, int32_t *ret)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_options(msg, hlp, nms, def, bck, ret);
+    }
+
     return (inp_t) DoMethod(Win, MUIM_IG_CheckBoxes, msg, hlp, nms, def, bck,
         ret);
-#else
-    OUT("%s%s%s%d%d%d\n", msg, hlp, *nms, def, *ret, !!bck);
-    *ret = def;
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6595,12 +6521,13 @@ inp_t gui_options(const char *msg, const char *hlp, const char **nms,
 inp_t gui_bool(const char *msg, const char *hlp, const char *yes,
                const char *nay, bool bck)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_bool(msg, hlp, yes, nay, bck);
+    }
+
     return (inp_t) DoMethod(Win, MUIM_IG_Bool, msg, hlp, yes, nay, bck);
-#else
-    OUT("%s%s%s%s%d\n", msg, hlp, yes, nay, !!bck);
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6616,13 +6543,13 @@ inp_t gui_bool(const char *msg, const char *hlp, const char *yes,
 inp_t gui_string(const char *msg, const char *hlp, const char *def,
                  bool bck, const char **ret)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_string(msg, hlp, def, bck, ret);
+    }
+
     return (inp_t) DoMethod(Win, MUIM_IG_String, msg, hlp, def, bck, ret);
-#else
-    OUT("%s%s%s%d\n", msg, hlp, def, !!bck);
-    *ret = def;
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6640,14 +6567,14 @@ inp_t gui_string(const char *msg, const char *hlp, const char *def,
 inp_t gui_number(const char *msg, const char *hlp, int32_t min, int32_t max,
                  int32_t def, bool bck, int32_t *ret)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_number(msg, hlp, min, max, def, bck, ret);
+    }
+
     return (inp_t) DoMethod(Win, MUIM_IG_Number, msg, hlp, min, max, def, bck,
         ret);
-#else
-    OUT("%s%s%d%d%d\n", msg, hlp, min, max, !!bck);
-    *ret = def;
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6667,14 +6594,14 @@ inp_t gui_number(const char *msg, const char *hlp, int32_t min, int32_t max,
 inp_t gui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
                   int32_t min, bool npr, bool nlg)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_welcome(msg, lvl, lgf, prt, min, npr, nlg);
+    }
+
     return (inp_t) DoMethod(Win, MUIM_IG_Welcome, msg, lvl, lgf, prt, min, npr,
         nlg);
-#else
-    OUT("%s%d%d%d%d%d%d\n", msg, *lvl, *lgf, *prt, min, !!npr, !!nlg);
-    *lvl = *lgf = *prt = 0;
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6693,18 +6620,14 @@ inp_t gui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
 inp_t gui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
                  const char *def, bool bck, const char **ret)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_askdir(msg, hlp, pth, dsk, asn, def, bck, ret);
+    }
+
     return (inp_t) DoMethod(Win, MUIM_IG_AskFile, msg, hlp, pth, dsk, asn, def,
         TRUE, bck, ret);
-#else
-    if(msg && hlp && def && ret)
-    {
-        *ret = def;
-        OUT("%s%s%d%d%d%s%d\n", msg, hlp, !!pth, !!dsk, !!asn, def, !!bck);
-        return G_TRUE;
-    }
-    return G_FALSE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6722,18 +6645,14 @@ inp_t gui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
 inp_t gui_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
                   const char *def, bool bck, const char **ret)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_askfile(msg, hlp, pth, dsk, def, bck, ret);
+    }
+
     return (inp_t) DoMethod(Win, MUIM_IG_AskFile, msg, hlp, pth, dsk, FALSE,
         def, FALSE, bck, ret);
-#else
-    if(msg && hlp && def && ret)
-    {
-        *ret = def;
-        OUT("%s%s%s%d%d%d\n", msg, hlp, def, !!pth, !!dsk, !!bck);
-        return G_TRUE;
-    }
-    return G_FALSE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6750,24 +6669,14 @@ inp_t gui_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
 inp_t gui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
                           bool cnf, bool bck)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_copyfiles_start(msg, hlp, lst, cnf, bck);
+    }
+
     return (inp_t) DoMethod(Win, MUIM_IG_CopyFilesStart, msg, hlp, lst, cnf,
         bck);
-#else
-    if(lst)
-    {
-        // Start copy.
-        OUT("%s\n", "sc");
-
-        if(cnf)
-        {
-            OUT("%s%s%d\n", msg ? msg : "", hlp ? hlp : "", !!bck);
-            return G_FALSE;
-        }
-        return G_TRUE;
-    }
-    return G_ERR;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6780,21 +6689,13 @@ inp_t gui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
 //------------------------------------------------------------------------------
 inp_t gui_copyfiles_setcur(const char *cur, bool nga, bool bck)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
-    return (inp_t) DoMethod(Win, MUIM_IG_CopyFilesSetCur, cur, nga, bck);
-#else
-    (void) cur;
-    static bool done;
-
-    // We can't do this more than once. If we do, tests will depend on the
-    // order of files and directories on the host system.
-    if(!done)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
     {
-        OUT("N%dB%d\n", !!nga, !!bck);
-        done = true;
+        return cli_copyfiles_setcur(cur, nga, bck);
     }
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
+
+    return (inp_t) DoMethod(Win, MUIM_IG_CopyFilesSetCur, cur, nga, bck);
 }
 
 //------------------------------------------------------------------------------
@@ -6805,11 +6706,14 @@ inp_t gui_copyfiles_setcur(const char *cur, bool nga, bool bck)
 //------------------------------------------------------------------------------
 void gui_copyfiles_end(void)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        cli_copyfiles_end();
+        return;
+    }
+
     DoMethod(Win, MUIM_IG_CopyFilesEnd);
-#else
-    OUT("%s\n", "ec");
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6820,11 +6724,14 @@ void gui_copyfiles_end(void)
 //------------------------------------------------------------------------------
 void gui_complete(int32_t com)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        cli_complete(com);
+        return;
+    }
+
     DoMethod(Win, MUIM_IG_Complete, com);
-#else
-    OUT("%d\n", com);
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6837,12 +6744,13 @@ void gui_complete(int32_t com)
 //------------------------------------------------------------------------------
 inp_t gui_confirm(const char *msg, const char *hlp, bool bck)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_confirm(msg, hlp, bck);
+    }
+
     return (inp_t) DoMethod(Win, MUIM_IG_Confirm, msg, hlp, bck);
-#else
-    OUT("%s%s%d\n", msg, hlp, !!bck);
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6856,7 +6764,13 @@ inp_t gui_confirm(const char *msg, const char *hlp, bool bck)
 //------------------------------------------------------------------------------
 void gui_error(int32_t line, const char *type, const char *info)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        cli_error(line, type, info);
+        return;
+    }
+
     static char err[BUFSIZ];
     static struct EasyStruct es = { .es_TextFormat = (UBYTE *) &err,
                                     .es_StructSize = sizeof(struct EasyStruct)};
@@ -6877,9 +6791,6 @@ void gui_error(int32_t line, const char *type, const char *info)
 
     // We don't have any way of knowing whether this really works.
     EasyRequest(NULL, &es, NULL);
-#else
-    OUT(tr(S_LERR), line, type, info);
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6892,11 +6803,14 @@ void gui_error(int32_t line, const char *type, const char *info)
 //------------------------------------------------------------------------------
 void gui_effect(int32_t eff, int32_t cl1, int32_t cl2)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        cli_effect(eff, cl1, cl2);
+        return;
+    }
+
     DoMethod(Win, MUIM_IG_Effect, eff, cl1, cl2);
-#else
-    OUT("%d:%d:%d\n", eff, cl1, cl2);
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6907,11 +6821,13 @@ void gui_effect(int32_t eff, int32_t cl1, int32_t cl2)
 //------------------------------------------------------------------------------
 inp_t gui_closemedia(int32_t mid)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_closemedia(mid);
+    }
+
     DoMethod(Win, MUIM_IG_CloseMedia, mid);
-#else
-    OUT("%d\n", mid);
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
     return G_TRUE;
 }
 
@@ -6927,19 +6843,14 @@ inp_t gui_closemedia(int32_t mid)
 inp_t gui_setmedia(int32_t mid, int32_t act, const char *par,
                    const int32_t *val)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_setmedia(mid, act, par, val);
+    }
+
     DoMethod(Win, MUIM_IG_SetMedia, mid, act,
              par ? (IPTR) par : val ? (IPTR) *val : 0);
-#else
-    if(val)
-    {
-        OUT("%d:%d:%d\n", mid, act, *val);
-    }
-    else
-    {
-        OUT("%d:%d:%s\n", mid, act, par ? par : "_");
-    }
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
     return G_TRUE;
 }
 
@@ -6953,14 +6864,13 @@ inp_t gui_setmedia(int32_t mid, int32_t act, const char *par,
 //------------------------------------------------------------------------------
 inp_t gui_showmedia(int32_t *mid, const char* mda, int32_t act)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        return cli_showmedia(mid, mda, act);
+    }
+
     return (inp_t) DoMethod(Win, MUIM_IG_ShowMedia, mid, mda, act);
-#else
-    static int32_t num;
-    *mid = num++;
-    OUT("%d:%d:%s\n", *mid, act, mda ? mda : "_");
-    return G_TRUE;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6972,14 +6882,14 @@ inp_t gui_showmedia(int32_t *mid, const char* mda, int32_t act)
 void gui_query_screen(int32_t *width, int32_t *height, int32_t *depth,
                       int32_t *colors)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        cli_query_screen(width, height, depth, colors);
+        return;
+    }
+
     DoMethod(Win, MUIM_IG_GetScreenProp, width, height, depth, colors);
-#else
-    *width = 640;
-    *height = 256;
-    *colors = 4;
-    *depth = 2;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
 
 //------------------------------------------------------------------------------
@@ -6991,12 +6901,15 @@ void gui_query_screen(int32_t *width, int32_t *height, int32_t *depth,
 void gui_query_window(int32_t *width, int32_t *height, int32_t *upper,
                       int32_t *lower, int32_t *left, int32_t *right)
 {
-#if defined(AMIGA) && !defined(LG_TEST)
+    // Text based user interface?
+    if(arg_get(ARG_NOGUI))
+    {
+        cli_query_window(width, height, upper, lower, left, right);
+        return;
+    }
+
     DoMethod(Win, MUIM_IG_GetWindowProp, width, height, upper, lower, left,
              right);
-#else
-    *width = *right = 320;
-    *height = *lower = 128;
-    *upper = *left = 0;
-#endif /* defined(AMIGA) && !defined(LG_TEST) */
 }
+
+#endif /* defined(AMIGA) && !defined(LG_TEST) */

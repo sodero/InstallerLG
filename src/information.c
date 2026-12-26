@@ -161,8 +161,8 @@ entry_p n_message(entry_p contxt)
     // Free the temporary buffer.
     free(msg);
 
-    // If (back) exists, execute body on user / fake abort.
-    if(back && (grc == G_ABORT || get_num(contxt, "@back")))
+    // If (back) exists, execute body on abort.
+    if(back && grc == G_ABORT)
     {
         return resolve(back);
     }

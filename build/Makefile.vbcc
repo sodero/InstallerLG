@@ -1,14 +1,8 @@
 VBCC?=vbcc:
 VPATH=../src/:../build/
 
-INTERFACE := GUI
-ifeq ($(INTERFACE),CLI)
-	INTERFACE_OBJ= cli.o
-	INTERFACE_FLAGS=
-else
-	INTERFACE_OBJ= gui.o
-	INTERFACE_FLAGS= -I$(VBCC)MUI/C/include -DMUIA_Dtpic_Name=0x80423d72
-endif
+INTERFACE_OBJ= gui.o cli.o stub.o
+INTERFACE_FLAGS= -I$(VBCC)MUI/C/include -DMUIA_Dtpic_Name=0x80423d72
 
 CC= vc +aos68k
 OBJS= alloc.o symbol.o init.o resource.o util.o error.o file.o control.o \
@@ -71,11 +65,13 @@ eval.o: eval.c alloc.h args.h error.h eval.h exit.h gui.h media.h resource.h \
 
 debug.o: debug.c alloc.h error.h eval.h debug.h util.h types.h
 
-gui.o: gui.c gui.h version.h resource.h file.h types.h
+gui.o: gui.c gui.h cli.h args.h version.h resource.h file.h types.h
 
 arithmetic.o: arithmetic.c alloc.h arithmetic.h error.h eval.h util.h types.h
 
-cli.o: cli.c gui.h file.h types.h
+cli.o: cli.c cli.h gui.h file.h types.h
+
+stub.o: stub.c args.h cli.h debug.h gui.h resource.h types.h
 
 error.o: error.c error.h gui.h util.h types.h file.h
 

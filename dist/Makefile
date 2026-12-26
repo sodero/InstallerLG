@@ -31,6 +31,10 @@ CAT:=Catalogs
 PRJ:=InstallerLG
 TMP:=tmp
 STRIP?=
+# AmigaOS 3's hunk executables keep their relocations apart from their symbols,
+# so its build strips them all. The ELF executables of AROS and MorphOS are
+# relocated with their symbol table and keep it.
+STRIPFLAGS?=--strip-debug
 VER?=$(shell grep 'define _VER_' ../src/version.h | cut -d ' ' -f3)
 NOW:=$(shell date +%Y-%m-%d || echo 1985-07-23)
 
@@ -68,7 +72,7 @@ $(TMP)/$(ARC): | $(TMP)
 	$(RM) $(TMP)/$(BIN)
 	mv $(BLD)/$(BIN) $@
 ifneq ($(STRIP),)
-	$(STRIP) --strip-debug $@
+	$(STRIP) $(STRIPFLAGS) $@
 endif
 
 #-----------------------------------------------------------------------------------#

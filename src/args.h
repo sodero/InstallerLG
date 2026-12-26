@@ -29,6 +29,7 @@ enum
     ARG_NOLOG,
     ARG_NOPRETEND,
     ARG_SYNTAX,
+    ARG_NOGUI,
     ARG_OLDDIR,
     ARG_HOMEDIR,
     ARG_ICON,

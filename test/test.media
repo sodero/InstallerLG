@@ -1,0 +1,1 @@
+(effect "upper_center" "radial" 1 2) (showmedia "m" "x.png" "upper_center" "small" 0) (setmedia "m" "pause") (closemedia "m") ; "","","",""

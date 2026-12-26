@@ -10,6 +10,7 @@
 
 #include "args.h"
 #include "error.h"
+#include "eval.h"
 #include "parser.h"
 #include "types.h"
 #include "util.h"
@@ -399,6 +400,24 @@ void yywarn(yyscan_t scanner, entry_p arg, const char *err)
     }
 }
 
+#if (defined(__amigaos3__) || defined(__MORPHOS__)) && !defined(__VBCC__) && \
+    !defined(LG_TEST)
+//------------------------------------------------------------------------------
+// Name:        __chkabort
+// Description: Replaces libnix's own, which ends the program on Ctrl-C, from
+//              inside its stdio, with '***Break' and rc 20: a file being
+//              copied was left half done under its name. Ctrl-C is handled
+//              instead by MUI, as quit, and by the text based user interface
+//              (cli.c), at its prompts and while copying.
+// Input:       -
+// Return:      -
+//------------------------------------------------------------------------------
+void __chkabort(void);
+void __chkabort(void)
+{
+}
+#endif
+
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Main                                                                                                                                                                                 */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
@@ -476,9 +495,9 @@ int main(int argc, char **argv)
     arg_done();
 #ifdef AMIGA
     // Translate value of ret to the appropriate Amiga DOS return value. Syntax
-    // error is an ERROR, file not found / readable a FAIL and warnings (syntax
-    // check only) a WARN.
-    return (!ret ? (warnings ? RETURN_WARN : ret) :
+    // error is an ERROR, file not found / readable or a GUI that couldn't be
+    // started a FAIL and warnings (syntax check only) a WARN.
+    return (!ret ? (warnings ? RETURN_WARN : run_failed() ? RETURN_FAIL : ret) :
             (ret == 1 ? RETURN_ERROR : RETURN_FAIL));
 #else
     // Ignore errors on non Amiga systems, unless this is a syntax check. Then
