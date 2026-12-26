@@ -580,8 +580,11 @@ void run(entry_p entry)
     // i18n setup.
     locale_init();
 
-    // Initialize GUI. Use a custom screen if (effect) statement exists.
-    if(gui_init(status != false))
+    // Initialize GUI. Use a custom screen if an (effect) statement exists,
+    // unless all of them are of the type none: the CBM installer then stays on
+    // the Workbench screen. A later (effect) may change the screen.
+    if(gui_init(status && (!effect_none(status) ||
+                native_find(entry, n_effect, effect_none))))
     {
         // If an 'effect' statement exists, execute this first of all.
         if(status)

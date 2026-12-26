@@ -1531,12 +1531,16 @@ DIR *dbg_dopen(int32_t line, const char *file, DIR *hand)
 #endif
 
 //------------------------------------------------------------------------------
-// Name:        native_exists
-// Description: Find first occurrence of callback in AST.
-// Input:       entry_p contxt:  CONTXT.
-// Return:      entry_p:         NATIVE callback if found, NULL otherwise.
+// Name:        native_find
+// Description: Find the first occurrence of callback in AST that the skip
+//              function doesn't skip.
+// Input:       entry_p contxt:         CONTXT.
+//              call_t func:            Callback.
+//              bool (*skip)(entry_p):  Skip this one?
+// Return:      entry_p:                NATIVE callback if found, NULL
+//                                      otherwise.
 //------------------------------------------------------------------------------
-entry_p native_exists(entry_p contxt, call_t func)
+entry_p native_find(entry_p contxt, call_t func, bool (*skip)(entry_p))
 {
     if(!contxt)
     {
@@ -1544,43 +1548,54 @@ entry_p native_exists(entry_p contxt, call_t func)
         return NULL;
     }
 
-    // Nothing found yet.
-    entry_p entry = NULL;
+    // Statements and symbols, procedures included.
+    entry_p *lst[] = { contxt->children, contxt->symbols };
 
-    if(contxt->children)
+    for(size_t i = 0; i < sizeof(lst) / sizeof(lst[0]); i++)
     {
-        // Iterate over all children and recur if needed.
-        for(entry_p *cur = contxt->children; exists(*cur) && !entry; cur++)
+        // Iterate over all entries and recur, depth first.
+        for(entry_p *cur = lst[i]; cur && exists(*cur); cur++)
         {
-            if((*cur)->type == NATIVE && (*cur)->call == func)
+            if((*cur)->type == NATIVE && (*cur)->call == func && !skip(*cur))
             {
                 // It exists.
                 return *cur;
             }
 
-            // Recur, depth first.
-            entry = native_exists(*cur, func);
-        }
-    }
+            entry_p entry = native_find(*cur, func, skip);
 
-    if(!entry && contxt->symbols)
-    {
-        // Iterate over all symbols and recur if needed.
-        for(entry_p *cur = contxt->symbols; exists(*cur) && !entry; cur++)
-        {
-            if((*cur)->type == NATIVE && (*cur)->call == func)
+            if(entry)
             {
-                // It exists.
-                return *cur;
+                return entry;
             }
-
-            // Recur, depth first.
-            entry = native_exists(*cur, func);
         }
     }
 
-    // NATIVE or NULL.
-    return entry;
+    // Not found.
+    return NULL;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_never
+// Description: Skip nothing, for native_find.
+// Input:       entry_p entry:  Not used.
+// Return:      bool:           false.
+//------------------------------------------------------------------------------
+static bool h_never(entry_p entry)
+{
+    (void) entry;
+    return false;
+}
+
+//------------------------------------------------------------------------------
+// Name:        native_exists
+// Description: Find first occurrence of callback in AST.
+// Input:       entry_p contxt:  CONTXT.
+// Return:      entry_p:         NATIVE callback if found, NULL otherwise.
+//------------------------------------------------------------------------------
+entry_p native_exists(entry_p contxt, call_t func)
+{
+    return native_find(contxt, func, h_never);
 }
 
 //------------------------------------------------------------------------------
