@@ -11,6 +11,7 @@
 #define CONTROL_H_
 
 #include "types.h"
+#include <stdbool.h>
 
 entry_p n_if(entry_p contxt);
 entry_p n_select(entry_p contxt);
