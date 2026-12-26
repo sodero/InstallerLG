@@ -71,7 +71,6 @@ arithmetic.o: arithmetic.c alloc.h arithmetic.h error.h eval.h util.h types.h
 
 cli.o: cli.c cli.h gui.h file.h types.h
 
-
 error.o: error.c error.h gui.h util.h types.h file.h
 
 logic.o: logic.c alloc.h logic.h error.h eval.h util.h types.h
