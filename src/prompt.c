@@ -11,9 +11,9 @@
 #include "debug.h"
 #include "error.h"
 #include "eval.h"
-#include "gui.h"
 #include "prompt.h"
 #include "resource.h"
+#include "ui.h"
 #include "util.h"
 #include <limits.h>
 #include <stdio.h>
@@ -95,7 +95,7 @@ entry_p n_askbool(entry_p contxt)
     }
 
     // Prompt user.
-    inp_t grc = gui_bool(prt, hlp, yes, nay, back != false);
+    inp_t grc = ui_bool(prt, hlp, yes, nay, back != false);
 
     // Is the back option available?
     if(back)
@@ -253,7 +253,7 @@ entry_p n_askchoice(entry_p contxt)
     }
 
     // Prompt user.
-    inp_t grc = gui_choice(prt, hlp, chs, sel, back != false, &res);
+    inp_t grc = ui_choice(prt, hlp, chs, sel, back != false, &res);
 
     // The number of the choice selected, or the default if none was. Don't
     // trust the GUI.
@@ -322,7 +322,7 @@ entry_p n_askdir(entry_p contxt)
     }
 
     // Prompt user.
-    inp_t grc = gui_askdir(prt, hlp, newpath != false, disk != false,
+    inp_t grc = ui_askdir(prt, hlp, newpath != false, disk != false,
                            assigns != false, def, back != false, &ret);
 
     // Is the back option available?
@@ -495,7 +495,7 @@ entry_p n_askdisk(entry_p contxt)
             while(!vol)
             {
                 // Prompt user.
-                inp_t grc = gui_bool(msg, hlp, bt1, bt2, back != false);
+                inp_t grc = ui_bool(msg, hlp, bt1, bt2, back != false);
 
                 if(grc == G_TRUE)
                 {
@@ -643,7 +643,7 @@ entry_p n_askfile(entry_p contxt)
     }
 
     // Prompt user.
-    inp_t grc = gui_askfile(prt, hlp, newpath != false, disk != false,
+    inp_t grc = ui_askfile(prt, hlp, newpath != false, disk != false,
                             def, back != false, &ret);
 
     // Is the back option available?
@@ -749,7 +749,7 @@ entry_p n_asknumber(entry_p contxt)
     max = max > def ? max : def;
 
     // Prompt user.
-    inp_t grc = gui_number(prt, hlp, min, max, def, back != false, &D_NUM);
+    inp_t grc = ui_number(prt, hlp, min, max, def, back != false, &D_NUM);
 
     // Is the back option available?
     if(back)
@@ -889,7 +889,7 @@ entry_p n_askoptions(entry_p contxt)
     }
 
     // Prompt user.
-    inp_t grc = gui_options(prt, hlp, chs, ndx, back != false, &D_NUM);
+    inp_t grc = ui_options(prt, hlp, chs, ndx, back != false, &D_NUM);
 
     // Is the back option available?
     if(back)
@@ -955,7 +955,7 @@ entry_p n_askstring(entry_p contxt)
     }
 
     // Prompt user.
-    inp_t grc = gui_string(prt, hlp, def, back != false, &res);
+    inp_t grc = ui_string(prt, hlp, def, back != false, &res);
 
     // Is the back option available?
     if(back)

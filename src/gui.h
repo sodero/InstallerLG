@@ -1,8 +1,7 @@
 //------------------------------------------------------------------------------
 // gui.h:
 //
-// MUI based GUI, or the text based user interface (tui.h) in the builds that
-// don't have MUI.
+// MUI based GUI, used through the ui_* functions (ui.h).
 //------------------------------------------------------------------------------
 // Copyright (C) 2018-2026 The InstallerLG contributors
 // Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1
@@ -96,36 +95,5 @@ inp_t gui_confirm(const char *msg, const char *hlp, bool bck);
 inp_t gui_copyfiles_setcur(const char *cur, bool nga, bool bck);
 inp_t gui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst, bool cnf, bool bck);
 
-#if !defined(AMIGA) || defined(LG_TEST)
-// Builds without MUI, the host and test builds, have only the text based user
-// interface, as if NOGUI were always given.
-#include "tui.h"
-#define gui_exit tui_exit
-#define gui_complete tui_complete
-#define gui_abort tui_abort
-#define gui_error tui_error
-#define gui_copyfiles_end tui_copyfiles_end
-#define gui_effect tui_effect
-#define gui_query_screen tui_query_screen
-#define gui_query_window tui_query_window
-#define gui_closemedia tui_closemedia
-#define gui_setmedia tui_setmedia
-#define gui_showmedia tui_showmedia
-#define gui_init tui_init
-#define gui_message tui_message
-#define gui_finish tui_finish
-#define gui_working tui_working
-#define gui_bool tui_bool
-#define gui_string tui_string
-#define gui_choice tui_choice
-#define gui_options tui_options
-#define gui_number tui_number
-#define gui_welcome tui_welcome
-#define gui_askdir tui_askdir
-#define gui_askfile tui_askfile
-#define gui_confirm tui_confirm
-#define gui_copyfiles_setcur tui_copyfiles_setcur
-#define gui_copyfiles_start tui_copyfiles_start
-#endif
 
 #endif

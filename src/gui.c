@@ -1,8 +1,8 @@
 //------------------------------------------------------------------------------
 // gui.c:
 //
-// MUI based GUI. The host and test builds have only the text based user
-// interface (tui.c): gui.h makes their gui_* calls tui_* calls.
+// MUI based GUI. The ui_* functions (ui.c) call it unless NOGUI is given. The
+// host and test builds have only the text based user interface (tui.c).
 //------------------------------------------------------------------------------
 // Copyright (C) 2018-2026 The InstallerLG contributors
 // Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1
@@ -12,7 +12,6 @@
 #include "debug.h"
 #include "gui.h"
 #include "resource.h"
-#include "tui.h"
 #include "types.h"
 #include "util.h"
 #include "version.h"
@@ -5846,9 +5845,8 @@ DISPATCH(IG)
 //. . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . . .
 //.   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .   .
 //
-// The gui_* functions below serve as glue between the platform independent
-// parts of InstallerLG and the Amiga specific Zune / MUI parts. The host and
-// test builds call the tui_* functions instead (gui.h).
+// The gui_* functions below serve as glue between the ui_* functions (ui.c)
+// and the Amiga specific Zune / MUI parts.
 
 // Amiga style version string.
 static char version[] __attribute__((used)) = VERSION_STRING;
@@ -5935,12 +5933,6 @@ static inp_t h_init_fail(const char *why, const char *what, long line)
 //------------------------------------------------------------------------------
 inp_t gui_init(bool scr)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_init(scr);
-    }
-
 # if defined(__amigaos3__) || defined(__amigaos4__)
     MUIMasterBase = OpenLibrary("muimaster.library", LG_MUI_VMIN);
 # endif /* __amigaos3__ || __amigaos4__ */
@@ -6054,13 +6046,6 @@ inp_t gui_init(bool scr)
 //------------------------------------------------------------------------------
 void gui_exit(void)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        tui_exit();
-        return;
-    }
-
     // Must check for NULL. Class creation might have failed.
     if(IGClass)
     {
@@ -6121,12 +6106,6 @@ void gui_exit(void)
 //------------------------------------------------------------------------------
 inp_t gui_message(const char *msg, bool bck)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_message(msg, bck);
-    }
-
     return (inp_t) DoMethod(Win, MUIM_IG_Message, msg, bck);
 }
 
@@ -6138,12 +6117,6 @@ inp_t gui_message(const char *msg, bool bck)
 //------------------------------------------------------------------------------
 inp_t gui_finish(const char *msg)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_finish(msg);
-    }
-
     return (inp_t) DoMethod(Win, MUIM_IG_Finish, msg);
 }
 
@@ -6155,12 +6128,6 @@ inp_t gui_finish(const char *msg)
 //------------------------------------------------------------------------------
 inp_t gui_working(const char *msg)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_working(msg);
-    }
-
     return (inp_t) DoMethod(Win, MUIM_IG_Working, msg);
 }
 
@@ -6172,13 +6139,6 @@ inp_t gui_working(const char *msg)
 //------------------------------------------------------------------------------
 void gui_abort(const char *msg)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        tui_abort(msg);
-        return;
-    }
-
     DoMethod(Win, MUIM_IG_Abort, msg);
 }
 
@@ -6196,12 +6156,6 @@ void gui_abort(const char *msg)
 inp_t gui_choice(const char *msg, const char *hlp, const char **nms,
                  int32_t def, bool bck, int32_t *ret)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_choice(msg, hlp, nms, def, bck, ret);
-    }
-
     return (inp_t) DoMethod(Win, MUIM_IG_Radio, msg, hlp, nms, def, bck, ret);
 }
 
@@ -6220,12 +6174,6 @@ inp_t gui_choice(const char *msg, const char *hlp, const char **nms,
 inp_t gui_options(const char *msg, const char *hlp, const char **nms,
                   int32_t def, bool bck, int32_t *ret)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_options(msg, hlp, nms, def, bck, ret);
-    }
-
     return (inp_t) DoMethod(Win, MUIM_IG_CheckBoxes, msg, hlp, nms, def, bck,
         ret);
 }
@@ -6243,12 +6191,6 @@ inp_t gui_options(const char *msg, const char *hlp, const char **nms,
 inp_t gui_bool(const char *msg, const char *hlp, const char *yes,
                const char *nay, bool bck)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_bool(msg, hlp, yes, nay, bck);
-    }
-
     return (inp_t) DoMethod(Win, MUIM_IG_Bool, msg, hlp, yes, nay, bck);
 }
 
@@ -6265,12 +6207,6 @@ inp_t gui_bool(const char *msg, const char *hlp, const char *yes,
 inp_t gui_string(const char *msg, const char *hlp, const char *def,
                  bool bck, const char **ret)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_string(msg, hlp, def, bck, ret);
-    }
-
     return (inp_t) DoMethod(Win, MUIM_IG_String, msg, hlp, def, bck, ret);
 }
 
@@ -6289,12 +6225,6 @@ inp_t gui_string(const char *msg, const char *hlp, const char *def,
 inp_t gui_number(const char *msg, const char *hlp, int32_t min, int32_t max,
                  int32_t def, bool bck, int32_t *ret)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_number(msg, hlp, min, max, def, bck, ret);
-    }
-
     return (inp_t) DoMethod(Win, MUIM_IG_Number, msg, hlp, min, max, def, bck,
         ret);
 }
@@ -6316,12 +6246,6 @@ inp_t gui_number(const char *msg, const char *hlp, int32_t min, int32_t max,
 inp_t gui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
                   int32_t min, bool npr, bool nlg)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_welcome(msg, lvl, lgf, prt, min, npr, nlg);
-    }
-
     return (inp_t) DoMethod(Win, MUIM_IG_Welcome, msg, lvl, lgf, prt, min, npr,
         nlg);
 }
@@ -6342,12 +6266,6 @@ inp_t gui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
 inp_t gui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
                  const char *def, bool bck, const char **ret)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_askdir(msg, hlp, pth, dsk, asn, def, bck, ret);
-    }
-
     return (inp_t) DoMethod(Win, MUIM_IG_AskFile, msg, hlp, pth, dsk, asn, def,
         TRUE, bck, ret);
 }
@@ -6367,12 +6285,6 @@ inp_t gui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
 inp_t gui_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
                   const char *def, bool bck, const char **ret)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_askfile(msg, hlp, pth, dsk, def, bck, ret);
-    }
-
     return (inp_t) DoMethod(Win, MUIM_IG_AskFile, msg, hlp, pth, dsk, FALSE,
         def, FALSE, bck, ret);
 }
@@ -6391,12 +6303,6 @@ inp_t gui_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
 inp_t gui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
                           bool cnf, bool bck)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_copyfiles_start(msg, hlp, lst, cnf, bck);
-    }
-
     return (inp_t) DoMethod(Win, MUIM_IG_CopyFilesStart, msg, hlp, lst, cnf,
         bck);
 }
@@ -6411,12 +6317,6 @@ inp_t gui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
 //------------------------------------------------------------------------------
 inp_t gui_copyfiles_setcur(const char *cur, bool nga, bool bck)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_copyfiles_setcur(cur, nga, bck);
-    }
-
     return (inp_t) DoMethod(Win, MUIM_IG_CopyFilesSetCur, cur, nga, bck);
 }
 
@@ -6428,13 +6328,6 @@ inp_t gui_copyfiles_setcur(const char *cur, bool nga, bool bck)
 //------------------------------------------------------------------------------
 void gui_copyfiles_end(void)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        tui_copyfiles_end();
-        return;
-    }
-
     DoMethod(Win, MUIM_IG_CopyFilesEnd);
 }
 
@@ -6446,13 +6339,6 @@ void gui_copyfiles_end(void)
 //------------------------------------------------------------------------------
 void gui_complete(int32_t com)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        tui_complete(com);
-        return;
-    }
-
     DoMethod(Win, MUIM_IG_Complete, com);
 }
 
@@ -6466,12 +6352,6 @@ void gui_complete(int32_t com)
 //------------------------------------------------------------------------------
 inp_t gui_confirm(const char *msg, const char *hlp, bool bck)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_confirm(msg, hlp, bck);
-    }
-
     return (inp_t) DoMethod(Win, MUIM_IG_Confirm, msg, hlp, bck);
 }
 
@@ -6486,13 +6366,6 @@ inp_t gui_confirm(const char *msg, const char *hlp, bool bck)
 //------------------------------------------------------------------------------
 void gui_error(int32_t line, const char *type, const char *info)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        tui_error(line, type, info);
-        return;
-    }
-
     static char err[BUFSIZ];
     static struct EasyStruct es = { .es_TextFormat = (UBYTE *) &err,
                                     .es_StructSize = sizeof(struct EasyStruct)};
@@ -6525,13 +6398,6 @@ void gui_error(int32_t line, const char *type, const char *info)
 //------------------------------------------------------------------------------
 void gui_effect(int32_t eff, int32_t cl1, int32_t cl2)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        tui_effect(eff, cl1, cl2);
-        return;
-    }
-
     DoMethod(Win, MUIM_IG_Effect, eff, cl1, cl2);
 }
 
@@ -6543,12 +6409,6 @@ void gui_effect(int32_t eff, int32_t cl1, int32_t cl2)
 //------------------------------------------------------------------------------
 inp_t gui_closemedia(int32_t mid)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_closemedia(mid);
-    }
-
     DoMethod(Win, MUIM_IG_CloseMedia, mid);
     return G_TRUE;
 }
@@ -6565,12 +6425,6 @@ inp_t gui_closemedia(int32_t mid)
 inp_t gui_setmedia(int32_t mid, int32_t act, const char *par,
                    const int32_t *val)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_setmedia(mid, act, par, val);
-    }
-
     DoMethod(Win, MUIM_IG_SetMedia, mid, act,
              par ? (IPTR) par : val ? (IPTR) *val : 0);
     return G_TRUE;
@@ -6586,12 +6440,6 @@ inp_t gui_setmedia(int32_t mid, int32_t act, const char *par,
 //------------------------------------------------------------------------------
 inp_t gui_showmedia(int32_t *mid, const char* mda, int32_t act)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        return tui_showmedia(mid, mda, act);
-    }
-
     return (inp_t) DoMethod(Win, MUIM_IG_ShowMedia, mid, mda, act);
 }
 
@@ -6604,13 +6452,6 @@ inp_t gui_showmedia(int32_t *mid, const char* mda, int32_t act)
 void gui_query_screen(int32_t *width, int32_t *height, int32_t *depth,
                       int32_t *colors)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        tui_query_screen(width, height, depth, colors);
-        return;
-    }
-
     DoMethod(Win, MUIM_IG_GetScreenProp, width, height, depth, colors);
 }
 
@@ -6623,13 +6464,6 @@ void gui_query_screen(int32_t *width, int32_t *height, int32_t *depth,
 void gui_query_window(int32_t *width, int32_t *height, int32_t *upper,
                       int32_t *lower, int32_t *left, int32_t *right)
 {
-    // Text based user interface?
-    if(arg_get(ARG_NOGUI))
-    {
-        tui_query_window(width, height, upper, lower, left, right);
-        return;
-    }
-
     DoMethod(Win, MUIM_IG_GetWindowProp, width, height, upper, lower, left,
              right);
 }
