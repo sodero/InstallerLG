@@ -5335,7 +5335,9 @@ static int32_t h_tooltype_coord(int32_t coord)
 //------------------------------------------------------------------------------
 static void h_tooltype_set_position(entry_p contxt, const char *file)
 {
-    entry_p pos = opt(contxt, OPT_SETPOSITION);
+    // With both, (noposition) wins, as in the CBM installer 44.10.
+    entry_p pos = opt(contxt, OPT_NOPOSITION) ? NULL :
+                  opt(contxt, OPT_SETPOSITION);
     LG_ASSERT(((pos && c_sane(pos, 2)) || opt(contxt, OPT_NOPOSITION)) &&
                 file, LG_VOID);
 
@@ -5773,15 +5775,13 @@ entry_p n_tooltype(entry_p contxt)
     }
 
     // The (noposition) and (setposition) options are mutually exclusive. The
-    // CBM installer 44.10 takes both without an error and leaves the icon as
-    // it was. So do we, unless @strict is set.
-    if(opt(contxt, OPT_NOPOSITION) && opt(contxt, OPT_SETPOSITION))
+    // CBM installer 44.10 takes both without an error: (noposition) wins and
+    // the rest is done (h_tooltype_set_position). So do we, unless @strict is
+    // set.
+    if(opt(contxt, OPT_NOPOSITION) && opt(contxt, OPT_SETPOSITION) &&
+       get_num(contxt, "@strict"))
     {
-        if(get_num(contxt, "@strict"))
-        {
-            ERR(ERR_OPTION_MUTEX, "noposition/setposition");
-        }
-
+        ERR(ERR_OPTION_MUTEX, "noposition/setposition");
         R_NUM(LG_FALSE);
     }
 
