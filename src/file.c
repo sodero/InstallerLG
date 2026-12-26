@@ -2042,7 +2042,10 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
         return grc;
     }
 
-    static char buf[BUFSIZ];
+    // As large as the streams' buffers (h_copybuf): one read and one write
+    // a block, not one for each BUFSIZ (1 KB in libnix) of it (#274). Not
+    // used again before the copy is done: the icon is copied after it.
+    static char buf[LG_CPYBUF];
     meta_t met = { .ok = false };
     FILE *file = NULL;
 
@@ -2069,7 +2072,7 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     }
 
     file = h_copybuf(file);
-    size_t cnt = file ? fread(buf, 1, BUFSIZ, file) : 0;
+    size_t cnt = file ? fread(buf, 1, sizeof(buf), file) : 0;
     int err = file ? DBG_ZERO(ferror(file)) : 0;
 
     if(!file || err)
