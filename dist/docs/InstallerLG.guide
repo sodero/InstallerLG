@@ -199,11 +199,26 @@ These press a button of the page, as a click does:
   ABORT    Abort. On the COPYFILES page the copying stops at its next
            check, as it does for a click.
 
-Each takes the number PAGE gave, e.g. 'PROCEED 7', and presses the
-button only if page 7 is up. RC 5 if that page isn't up, or no page
-waits for an answer yet: right after PAGE has a new number, the page
-may still be laid out. RC 10 if the page has no such button, such as
-PROCEED on an ASKBOOL page, whose buttons the script names, and for a
+And this one answers a page that asks for a value, and goes on, as
+typing the value does with NOGUI:
+
+  ANSWER VALUE
+           ASKCHOICE   The line of a choice in ITEMS, from 1.
+           ASKBOOL     The line of a button in ITEMS: 1 or 2.
+           ASKOPTIONS  The lines of the choices to tick, apart by
+                       commas, e.g. 'ANSWER 1,3'. Those not given are
+                       unticked; 'ANSWER ""' ticks none.
+           ASKNUMBER   A number within the range.
+           ASKSTRING, ASKDIR and ASKFILE
+                       The text. Put it in quotes if it has spaces:
+                       'ANSWER "Work:My Programs"'.
+
+Each takes the number PAGE gave, e.g. 'PROCEED 7' or 'ANSWER 2 7',
+and answers only if page 7 is up. RC 5 if that page isn't up, or no
+page waits for an answer yet: right after PAGE has a new number, the
+page may still be laid out. RC 10 if the page has no such button,
+such as PROCEED on an ASKBOOL page, for an ANSWER the page can't take
+or on a page without a value, such as MESSAGE or CONFIRM, and for a
 number that isn't one. The script goes on once the command has its
 reply.
 

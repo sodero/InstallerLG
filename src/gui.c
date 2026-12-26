@@ -79,6 +79,7 @@
 # endif
 #endif
 #include <stdio.h>
+#include <errno.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -779,6 +780,14 @@ static Object *Buttons;
 // port: the return id of the first one and how many (0 the rest of the time);
 // and the one an ARexx command pressed (h_rexx_press), until IGWait has it.
 static IPTR WaitFirst, WaitRange, Pressed;
+
+// The gadget that holds the value of the page that waits, for the ARexx port's
+// ANSWER (h_rexx_answer): the radio buttons of an ASKCHOICE, the slider of an
+// ASKNUMBER, the string of an ASKSTRING, ASKDIR or ASKFILE; or the check boxes
+// of an ASKOPTIONS, one for each of its choices, and how many. Set by the
+// methods of those pages while they wait.
+static Object *Answer, **AnswerBox;
+static size_t AnswerBoxes;
 
 // Is (copyfiles) copying (IGCopyFilesStart to IGCopyFilesEnd)? A confirmation
 // it asks for meanwhile, such as whether to overwrite a file, interrupts its
@@ -1668,7 +1677,9 @@ MUIDSP IGAskFile(Class *cls, Object *obj, struct MUIP_IG_AskFile *msg)
             DoMethod(my->Ask, MUIM_Group_ExitChange);
 
             // Wait for proceed or abort.
+            Answer = str;
             inp_t rc = IGTrans(IGWait(obj, MUIV_IG_Proceed, 2));
+            Answer = NULL;
 
             if(rc == G_TRUE)
             {
@@ -4533,7 +4544,9 @@ MUIDSP IGRadio(Class *cls, Object *obj, struct MUIP_IG_Radio *msg)
                 DoMethod(my->Empty, MUIM_Group_ExitChange);
 
                 // Wait for 'Proceed' or 'Back'.
+                Answer = r;
                 rc = IGTrans(IGWait(obj, MUIV_IG_Proceed, 2));
+                Answer = NULL;
 
                 if(msg->Back)
                 {
@@ -4678,6 +4691,7 @@ MUIDSP IGString(Class *cls, Object *obj, struct MUIP_IG_String *msg)
 
     // Set initial value of string.
     set(my->String, MUIA_String_Contents, msg->Default);
+    Answer = my->String;
 
     // Use 'Abort' or 'Back'?
     if(msg->Back)
@@ -4698,6 +4712,7 @@ MUIDSP IGString(Class *cls, Object *obj, struct MUIP_IG_String *msg)
     }
 
     // No matter what, get string.
+    Answer = NULL;
     get(my->String, MUIA_String_Contents, (char **) msg->String);
 
     // Return status.
@@ -4735,6 +4750,7 @@ MUIDSP IGNumber(Class *cls, Object *obj, struct MUIP_IG_Number *msg)
     set(my->Number, MUIA_Numeric_Min, msg->Min);
     set(my->Number, MUIA_Numeric_Max, msg->Max);
     set(my->Number, MUIA_Numeric_Value, msg->Default);
+    Answer = my->Number;
 
     // Use 'Abort' or 'Back'?
     if(msg->Back)
@@ -4755,6 +4771,7 @@ MUIDSP IGNumber(Class *cls, Object *obj, struct MUIP_IG_Number *msg)
     }
 
     // No matter what, get numerical value.
+    Answer = NULL;
     get(my->Number, MUIA_Numeric_Value, (int32_t *) msg->Number);
 
     // Success or halt.
@@ -4856,7 +4873,11 @@ MUIDSP IGCheckBoxes(Class *cls, Object *obj, struct MUIP_IG_CheckBoxes *msg)
         DoMethod(my->Empty, MUIM_Group_ExitChange);
 
         // Wait for 'Proceed' or 'Back'.
+        AnswerBox = cb;
+        AnswerBoxes = i;
         inp_t rc = IGTrans(IGWait(obj, MUIV_IG_Proceed, 2));
+        AnswerBox = NULL;
+        AnswerBoxes = 0;
 
         if(msg->Back)
         {
@@ -6044,7 +6065,7 @@ static inp_t h_init_fail(const char *why, const char *what, long line)
 // next page (issue #252); a client asks PAGE until its number has grown.
 //------------------------------------------------------------------------------
 enum { R_PAGE, R_TEXT, R_SCRIPT, R_APPNAME, R_ITEMS, R_GET, R_PROCEED, R_SKIP,
-       R_BACK, R_ABORT, R_LAST };
+       R_BACK, R_ABORT, R_ANSWER, R_LAST };
 
 #ifdef __MORPHOS__
 static IPTR h_rexx(void);
@@ -6137,17 +6158,14 @@ static const char *h_rexx_items(void)
 }
 
 //------------------------------------------------------------------------------
-// h_rexx_press - [PRIVATE] Press a button of the page that waits for an answer,
-//                for PROCEED, SKIP, BACK and ABORT, as a click does: IGWait
-//                gets it once the command has its reply. ABORT and BACK are
-//                the same button, named by the page.
-// Input:         cmd - R_PROCEED, R_SKIP, R_BACK or R_ABORT.
-//                num - The page meant, from PAGE, or NULL for the one up.
-// Return:        RC 0; 5 when no page waits for an answer (yet), or it isn't
-//                page num; 10 when num isn't a number or the page has no such
-//                button, such as PROCEED on an ASKBOOL page.
+// h_rexx_ready - [PRIVATE] Is a page waiting for an answer, the one given if
+//                one is, with buttons that can be clicked? For the commands
+//                that answer it.
+// Input:         num - The page meant, from PAGE, or NULL for the one up.
+// Return:        RC 0 if so; 5 when no page waits for an answer (yet), or it
+//                isn't page num; 10 when num isn't a number.
 //------------------------------------------------------------------------------
-static IPTR h_rexx_press(IPTR cmd, const char *num)
+static IPTR h_rexx_ready(const char *num)
 {
     IPTR off = FALSE;
 
@@ -6168,9 +6186,27 @@ static IPTR h_rexx_press(IPTR cmd, const char *num)
     }
 
     // A page that waits for an answer, whose buttons can be clicked.
-    if(!WaitRange || (Buttons && get(Buttons, MUIA_Disabled, &off) && off))
+    return !WaitRange || (Buttons && get(Buttons, MUIA_Disabled, &off) && off) ?
+           5 : 0;
+}
+
+//------------------------------------------------------------------------------
+// h_rexx_press - [PRIVATE] Press a button of the page that waits for an answer,
+//                for PROCEED, SKIP, BACK and ABORT, as a click does: IGWait
+//                gets it once the command has its reply. ABORT and BACK are
+//                the same button, named by the page.
+// Input:         cmd - R_PROCEED, R_SKIP, R_BACK or R_ABORT.
+//                num - The page meant, from PAGE, or NULL for the one up.
+// Return:        RC 0; 5 and 10 as h_rexx_ready; 10 when the page has no such
+//                button, such as PROCEED on an ASKBOOL page.
+//------------------------------------------------------------------------------
+static IPTR h_rexx_press(IPTR cmd, const char *num)
+{
+    IPTR rc = h_rexx_ready(num);
+
+    if(rc)
     {
-        return 5;
+        return rc;
     }
 
     for(IPTR id = WaitFirst; id < WaitFirst + WaitRange; id++)
@@ -6216,13 +6252,188 @@ static IPTR h_rexx_press(IPTR cmd, const char *num)
 }
 
 //------------------------------------------------------------------------------
+// h_rexx_number - [PRIVATE] A whole number, for ANSWER.
+// Input:          str - The number, a '-' first for one below zero.
+//                 val - Out: its value.
+// Return:         true, or false if str isn't a number that fits.
+//------------------------------------------------------------------------------
+static bool h_rexx_number(const char *str, long *val)
+{
+    const char *dig = str + (*str == '-' ? 1 : 0);
+    char *end = NULL;
+
+    if(*dig < '0' || *dig > '9')
+    {
+        return false;
+    }
+
+    errno = 0;
+    *val = strtol(str, &end, 10);
+    return !*end && errno != ERANGE;
+}
+
+//------------------------------------------------------------------------------
+// h_rexx_ticks - [PRIVATE] Tick the choices of an ASKOPTIONS page given by
+//                their lines in ITEMS, and untick the others shown. Nothing
+//                changes unless each is the number of a line.
+// Input:         val - The lines, apart by spaces or commas, "" for none.
+// Return:        true, or false if one isn't the number of a line.
+//------------------------------------------------------------------------------
+static bool h_rexx_ticks(const char *val)
+{
+    uint32_t tck = 0;
+
+    while(*val)
+    {
+        size_t len = strcspn(val, " ,");
+        char lin[16];
+        long num = 0;
+
+        if(len >= sizeof(lin))
+        {
+            return false;
+        }
+
+        (void) memcpy(lin, val, len);
+        lin[len] = '\0';
+        val += len + (val[len] ? 1 : 0);
+
+        // Spaces and commas in a row.
+        if(!len)
+        {
+            continue;
+        }
+
+        if(!h_rexx_number(lin, &num) || num < 1)
+        {
+            return false;
+        }
+
+        // The choice of that line: hidden ones have none (h_rexx_items).
+        size_t ndx = 0;
+
+        while(ndx < AnswerBoxes && (!*h_page_items[ndx] || --num))
+        {
+            ndx++;
+        }
+
+        if(ndx == AnswerBoxes)
+        {
+            return false;
+        }
+
+        tck |= 1u << ndx;
+    }
+
+    for(size_t ndx = 0; ndx < AnswerBoxes; ndx++)
+    {
+        if(*h_page_items[ndx])
+        {
+            set(AnswerBox[ndx], MUIA_Selected, (tck & (1u << ndx)) ? TRUE :
+                FALSE);
+        }
+    }
+
+    return true;
+}
+
+//------------------------------------------------------------------------------
+// h_rexx_answer - [PRIVATE] Answer the page that waits with a value, for
+//                 ANSWER, and go on, as typing the value does in the text based
+//                 user interface. The value is:
+//                 ASKCHOICE   The line of a choice in ITEMS, from 1.
+//                 ASKBOOL     The line of a button in ITEMS, 1 or 2.
+//                 ASKOPTIONS  The lines of the choices to tick, apart by
+//                             spaces or commas; those not given are unticked.
+//                 ASKNUMBER   A number within the range.
+//                 ASKSTRING   The string, also for ASKDIR and ASKFILE.
+// Input:          val - The value, NULL if none was given.
+//                 num - The page meant, from PAGE, or NULL for the one up.
+// Return:         RC 0; 5 and 10 as h_rexx_ready; 10 without a value, with one
+//                 the page can't take, or on a page that takes none.
+//------------------------------------------------------------------------------
+static IPTR h_rexx_answer(const char *val, const char *num)
+{
+    IPTR rc = h_rexx_ready(num);
+    long lin = 0;
+
+    if(rc || !val)
+    {
+        return rc ? rc : 10;
+    }
+
+    // An ASKBOOL's buttons are its answers.
+    if(WaitFirst == MUIV_IG_Yes)
+    {
+        if(!h_rexx_number(val, &lin) || lin < 1 || lin > 2)
+        {
+            return 10;
+        }
+
+        Pressed = lin == 1 ? MUIV_IG_Yes : MUIV_IG_No;
+        return 0;
+    }
+
+    // The others go on with Proceed.
+    if(WaitFirst != MUIV_IG_Proceed || (!Answer && !AnswerBox))
+    {
+        return 10;
+    }
+
+    if(AnswerBox)
+    {
+        if(!h_rexx_ticks(val))
+        {
+            return 10;
+        }
+    }
+    else if(!strcmp(h_page_kind, "ASKCHOICE"))
+    {
+        long cnt = 0;
+
+        while(h_page_items && h_page_items[cnt])
+        {
+            cnt++;
+        }
+
+        if(!h_rexx_number(val, &lin) || lin < 1 || lin > cnt)
+        {
+            return 10;
+        }
+
+        set(Answer, MUIA_Radio_Active, lin - 1);
+    }
+    else if(!strcmp(h_page_kind, "ASKNUMBER"))
+    {
+        IPTR min = 0, max = 0;
+
+        if(!h_rexx_number(val, &lin) || !get(Answer, MUIA_Numeric_Min, &min) ||
+           !get(Answer, MUIA_Numeric_Max, &max) || lin < (LONG) min ||
+           lin > (LONG) max)
+        {
+            return 10;
+        }
+
+        set(Answer, MUIA_Numeric_Value, lin);
+    }
+    else
+    {
+        // ASKSTRING, ASKDIR and ASKFILE, as if typed.
+        set(Answer, MUIA_String_Contents, val);
+    }
+
+    Pressed = MUIV_IG_Proceed;
+    return 0;
+}
+
+//------------------------------------------------------------------------------
 // h_rexx - [PRIVATE] Answer an ARexx command, refer to h_rexx_cmd. Called as a
 //          hook (in a0, the application in a2, the arguments in a1), as a
 //          dispatcher is.
 // Return:  RC 0, the answer in MUIA_Application_RexxString; 10 when a
 //          command that reads is given arguments, they take none, or GET
 //          none; 5 when GET names no variable of the script. PROCEED, SKIP,
-//          BACK and ABORT: refer to h_rexx_press.
+//          BACK and ABORT: refer to h_rexx_press; ANSWER: h_rexx_answer.
 //------------------------------------------------------------------------------
 // cppcheck-suppress constParameterCallback
 static IPTR h_rexx(DISPATCH_ARGS)
@@ -6241,11 +6452,14 @@ static IPTR h_rexx(DISPATCH_ARGS)
         return 10;
     }
 
-    // A button, of the page given if one is.
+    // An answer, to the page given if one is.
     if(cmd > R_GET)
     {
         set(obj, MUIA_Application_RexxString, "");
-        return h_rexx_press(cmd, arg ? (const char *) arg[0] : NULL);
+        return cmd == R_ANSWER ?
+               h_rexx_answer(arg ? (const char *) arg[0] : NULL,
+                             arg ? (const char *) arg[1] : NULL) :
+               h_rexx_press(cmd, arg ? (const char *) arg[0] : NULL);
     }
 
     switch(cmd)
@@ -6314,6 +6528,7 @@ static struct MUI_Command h_rexx_cmd[] =
     { "SKIP", "PAGE", 1, &h_rexx_hook[R_SKIP], { 0 } },
     { "BACK", "PAGE", 1, &h_rexx_hook[R_BACK], { 0 } },
     { "ABORT", "PAGE", 1, &h_rexx_hook[R_ABORT], { 0 } },
+    { "ANSWER", "VALUE,PAGE", 2, &h_rexx_hook[R_ANSWER], { 0 } },
     { NULL, NULL, 0, NULL, { 0 } }
 };
 
