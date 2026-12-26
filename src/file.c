@@ -43,6 +43,20 @@
 #endif
 
 //------------------------------------------------------------------------------
+// What h_copy_meta() gives a copy, as h_fopen_look() found it on the source
+// when it opened it (#274): one look at a copied file instead of two.
+//------------------------------------------------------------------------------
+typedef struct
+{
+    bool ok;                    // Filled in.
+    int32_t prm;                // Protection bits.
+    #if defined(AMIGA)
+    struct DateStamp date;      // Date.
+    char note[80];              // Comment, as fib_Comment.
+    #endif
+} meta_t;
+
+//------------------------------------------------------------------------------
 // (expandpath <path>)
 //     Expands a short path to its full path equivalent
 //
@@ -1646,14 +1660,34 @@ static bool h_copy_comment(entry_p contxt, const char *src, const char *dst)
 //              (0x5464, 0x566c; 44.10 0xd02) and each drawer inside a drawer it
 //              copies, when its contents are done (0x585c): the protection
 //              bits with the archive bit cleared, the comment only if there is
-//              one, and the date. One Examine() of the source for all three.
+//              one, and the date. One Examine() of the source for all three,
+//              or none if the caller has them from opening it.
 // Input:       entry_p contxt:    The execution context.
 //              const char *src:   The source file / directory.
 //              const char *dst:   The copy.
+//              const meta_t *met: The source's bits, comment and date, or
+//                                 NULL (or not ok) to look them up.
 // Return:      -
 //------------------------------------------------------------------------------
-static void h_copy_meta(entry_p contxt, const char *src, const char *dst)
+static void h_copy_meta(entry_p contxt, const char *src, const char *dst,
+                        const meta_t *met)
 {
+    if(met && met->ok)
+    {
+        (void) h_protect_set(contxt, dst, met->prm & ~FIBF_ARCHIVE);
+
+        #if defined(AMIGA) && !defined(LG_TEST)
+        if(*met->note)
+        {
+            (void) SetComment(dst, (STRPTR) met->note);
+        }
+
+        (void) SetFileDate(dst, (struct DateStamp *) &met->date);
+        #endif
+
+        return;
+    }
+
     #if defined(AMIGA)
     struct FileInfoBlock *fib = (struct FileInfoBlock *)
            AllocDosObject(DOS_FIB, NULL);
@@ -1798,6 +1832,13 @@ static FILE *h_copybuf(FILE *file)
 static bool h_delete_perm(const char *name);
 
 //------------------------------------------------------------------------------
+// Name:        h_fopen_look
+// Description: Decl. needed by h_copyfile(). See description further down.
+//------------------------------------------------------------------------------
+static FILE *h_fopen_look(entry_p contxt, const char *name, const char *mode,
+                          bool force, meta_t *met);
+
+//------------------------------------------------------------------------------
 // Name:        h_copyfile
 // Description: Copy file. Helper used by n_copyfiles and n_copylib.
 // Input:       entry_p contxt:     The execution context.
@@ -1832,7 +1873,9 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     }
 
     static char buf[BUFSIZ];
-    FILE *file = h_copybuf(DBG_FOPEN(h_fopen(contxt, src, "r", false)));
+    meta_t met = { .ok = false };
+    FILE *file = h_copybuf(DBG_FOPEN(h_fopen_look(contxt, src, "r", false,
+                                                  &met)));
     size_t cnt = file ? fread(buf, 1, BUFSIZ, file) : 0;
     int err = file ? DBG_ZERO(ferror(file)) : 0;
 
@@ -2024,8 +2067,8 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
 
     // Preserve file permissions, comment and date. Like the CBM installer,
     // clear the archive bit: the copy is a new file that hasn't been
-    // archived.
-    h_copy_meta(contxt, src, dst);
+    // archived. As the source was when it was opened.
+    h_copy_meta(contxt, src, dst, &met);
 
     // Reset error codes if necessary.
     if(DID_ERR)
@@ -2404,7 +2447,7 @@ static void h_preserve_metainfo(entry_p contxt, pnode_p head)
         // Only directories. File meta info is preserved by h_copyfile().
         if(cur->type == LG_DIR)
         {
-            h_copy_meta(contxt, cur->name, cur->copy);
+            h_copy_meta(contxt, cur->name, cur->copy, NULL);
         }
     }
 }
@@ -4835,9 +4878,11 @@ void h_fclose(FILE **file)
 // Input:       const char *name:   File name.
 //              int32_t *prm:       The protection bits, set if it's a file or a
 //                                  drawer.
+//              meta_t *met:        Filled in with the bits, comment and date
+//                                  if it's a file, or NULL.
 // Return:      int32_t:            LG_NONE/LG_FILE/LG_DIR, as h_exists().
 //------------------------------------------------------------------------------
-static int32_t h_fopen_type(const char *name, int32_t *prm)
+static int32_t h_fopen_type(const char *name, int32_t *prm, meta_t *met)
 {
     // Empty string = current dir, as h_exists().
     if(!(*name))
@@ -4862,6 +4907,16 @@ static int32_t h_fopen_type(const char *name, int32_t *prm)
                fib->fib_DirEntryType > 0 ? LG_DIR : LG_NONE;
 
         *prm = fib->fib_Protection;
+
+        // What h_copy_meta() needs, so it needn't look again.
+        if(met && type == LG_FILE)
+        {
+            met->ok = true;
+            met->prm = *prm;
+            met->date = fib->fib_Date;
+            memcpy(met->note, fib->fib_Comment, sizeof(met->note));
+            met->note[sizeof(met->note) - 1] = '\0';
+        }
     }
 
     UnLock(lock);
@@ -4880,6 +4935,13 @@ static int32_t h_fopen_type(const char *name, int32_t *prm)
     // Standard permissions only, as h_protect_get_posix().
     *prm = h_perm_posix_to_amiga(fst.st_mode & (S_IRWXU | S_IRWXG | S_IRWXO));
 
+    // What h_copy_meta() needs, so it needn't look again.
+    if(met && S_ISREG(fst.st_mode))
+    {
+        met->ok = true;
+        met->prm = *prm;
+    }
+
     // A file, a directory or something else.
     return S_ISREG(fst.st_mode) ? LG_FILE : S_ISDIR(fst.st_mode) ? LG_DIR :
            LG_NONE;
@@ -4887,22 +4949,24 @@ static int32_t h_fopen_type(const char *name, int32_t *prm)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_fopen
-// Description: Open file after checking permissions. If necessary, permissions
-//              are modified to enable 'mode' if 'force' us used.
+// Name:        h_fopen_look
+// Description: h_fopen(), keeping what it found on the file for
+//              h_copy_meta() (#274).
 // Input:       entry_p contxt:     Execution context.
 //              const char *name:   File name.
 //              const char *mode:   Mode (fopen).
 //              bool force:         Change file permissions if necessary.
+//              meta_t *met:        Filled in if it's a file, or NULL.
 // Return:      FILE *:             File handle on success, NULL otherwise.
 //------------------------------------------------------------------------------
-FILE *h_fopen(entry_p contxt, const char *name, const char *mode, bool force)
+static FILE *h_fopen_look(entry_p contxt, const char *name, const char *mode,
+                          bool force, meta_t *met)
 {
     // Validate input.
     LG_ASSERT(contxt && name && mode, NULL);
 
     // Type and permissions in one look (#274).
-    int32_t prm = 0, type = h_fopen_type(name, &prm);
+    int32_t prm = 0, type = h_fopen_type(name, &prm, met);
 
     if(type == LG_DIR)
     {
@@ -4932,6 +4996,21 @@ FILE *h_fopen(entry_p contxt, const char *name, const char *mode, bool force)
 
     // Couldn't set file permissions.
     return NULL;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_fopen
+// Description: Open file after checking permissions. If necessary, permissions
+//              are modified to enable 'mode' if 'force' us used.
+// Input:       entry_p contxt:     Execution context.
+//              const char *name:   File name.
+//              const char *mode:   Mode (fopen).
+//              bool force:         Change file permissions if necessary.
+// Return:      FILE *:             File handle on success, NULL otherwise.
+//------------------------------------------------------------------------------
+FILE *h_fopen(entry_p contxt, const char *name, const char *mode, bool force)
+{
+    return h_fopen_look(contxt, name, mode, force, NULL);
 }
 
 //------------------------------------------------------------------------------
