@@ -60,6 +60,12 @@ struct pnode_t
     // installer, only these are logged (#274): 44.10 logs a drawer as one
     // line, not each file in it.
     bool top;
+
+    // A file found by the directory scan, which has seen all of its drawer:
+    // 'icon' says if there is an icon of it, a file named as it with .info,
+    // so that (infos) needn't look for one (#274).
+    bool scanned;
+    bool icon;
 };
 
 //------------------------------------------------------------------------------
