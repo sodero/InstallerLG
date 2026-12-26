@@ -73,6 +73,7 @@ const char *tr(res_t res)
         /*74*/ "About InstallerLG", /*75*/ "Release", /*76*/ "Settings", /*77*/ "MUI...",
         /*78*/ "%s, version %d or newer",
         /*79*/ "Sent '%s' to '%s'.\n",
+        /*80*/ "Copied the contents of '%s' to '%s'.\n",
         /*S_GONE*/ "OUT OF RANGE"
     };
 

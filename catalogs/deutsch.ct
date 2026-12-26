@@ -317,3 +317,7 @@ MSG_LIBRARYVERSION
 MSG_SENT
 '%s' wurde an '%s' gesendet.\n
 ; Sent '%s' to '%s'.\n
+;
+MSG_COPIEDCONTENTS
+Inhalt von '%s' nach '%s' kopiert.\n
+; Copied the contents of '%s' to '%s'.\n
