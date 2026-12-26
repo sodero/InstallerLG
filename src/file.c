@@ -1798,6 +1798,12 @@ static FILE *h_copybuf(FILE *file)
 static bool h_delete_perm(const char *name);
 
 //------------------------------------------------------------------------------
+// Name:        h_log_hold
+// Description: Decl. needed by n_copyfiles(). See description further down.
+//------------------------------------------------------------------------------
+static void h_log_hold(bool hold);
+
+//------------------------------------------------------------------------------
 // Name:        h_copyfile
 // Description: Copy file. Helper used by n_copyfiles and n_copylib.
 // Input:       entry_p contxt:     The execution context.
@@ -2671,6 +2677,9 @@ entry_p n_copyfiles(entry_p contxt)
         // makes it first (0x596e).
         bool made = false;
 
+        // One open of the log file for the whole copy.
+        h_log_hold(true);
+
         // For all files / dirs in list, copy / create.
         for(; cur && grc == G_TRUE; cur = cur->next)
         {
@@ -2751,6 +2760,9 @@ entry_p n_copyfiles(entry_p contxt)
         {
             h_preserve_metainfo(contxt, tree);
         }
+
+        // Before (back) or anything else of the script's runs.
+        h_log_hold(false);
     }
 
     // GUI and event teardown.
@@ -5930,6 +5942,34 @@ entry_p n_rename(entry_p contxt)
 }
 
 //------------------------------------------------------------------------------
+// The log file while h_log_hold() keeps it open, see there.
+//------------------------------------------------------------------------------
+static FILE *h_log_held;
+static bool h_log_holding;
+
+//------------------------------------------------------------------------------
+// Name:        h_log_hold
+// Description: Keep the log file open from its first line until told to let
+//              go, for the length of a (copyfiles), which writes one line per
+//              file. h_log() otherwise opens the file, looks for its end and
+//              closes it again for each line: some seven DOS packets a line,
+//              about a tenth of a large copy's time (#274, 8,731 files). The
+//              lines are the same; they reach the file when it's closed. No
+//              script code runs while it's held.
+// Input:       bool hold:  Hold the log file, or close it if it's held.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_log_hold(bool hold)
+{
+    h_log_holding = hold;
+
+    if(!hold)
+    {
+        h_fclose(&h_log_held);
+    }
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_log
 // Description: Write formatted message to log file.
 // Input:       entry_p contxt:     The execution context.
@@ -5948,9 +5988,9 @@ void h_log(entry_p contxt, const char *fmt, ...)
         return;
     }
 
-    // Use the log file set in init(..) or by the user.
-    FILE *file = DBG_FOPEN(h_fopen(contxt, get_str(contxt, "@log-file"), "a",
-                           true));
+    // Use the log file set in init(..) or by the user, or the one held open.
+    FILE *file = h_log_held ? h_log_held : DBG_FOPEN(h_fopen(contxt,
+                 get_str(contxt, "@log-file"), "a", true));
     int cnt = -1;
 
     if(file)
@@ -5967,7 +6007,15 @@ void h_log(entry_p contxt, const char *fmt, ...)
             va_end(arg);
         }
 
-        h_fclose(&file);
+        if(h_log_holding)
+        {
+            // Keep it open for the next line.
+            h_log_held = file;
+        }
+        else
+        {
+            h_fclose(&file);
+        }
     }
 
     // Could we open the file and write all data to it?
