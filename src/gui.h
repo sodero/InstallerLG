@@ -1,7 +1,8 @@
 //------------------------------------------------------------------------------
 // gui.h:
 //
-// MUI based GUI
+// MUI based GUI, or the text based user interface (cli.h) in the builds that
+// don't have MUI.
 //------------------------------------------------------------------------------
 // Copyright (C) 2018-2026 The InstallerLG contributors
 // Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1
@@ -94,5 +95,37 @@ inp_t gui_askfile(const char *msg, const char *hlp, bool pth, bool dsk, const ch
 inp_t gui_confirm(const char *msg, const char *hlp, bool bck);
 inp_t gui_copyfiles_setcur(const char *cur, bool nga, bool bck);
 inp_t gui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst, bool cnf, bool bck);
+
+#if !defined(AMIGA) || defined(LG_TEST)
+// Builds without MUI, the host and test builds, have only the text based user
+// interface, as if NOGUI were always given.
+#include "cli.h"
+#define gui_exit cli_exit
+#define gui_complete cli_complete
+#define gui_abort cli_abort
+#define gui_error cli_error
+#define gui_copyfiles_end cli_copyfiles_end
+#define gui_effect cli_effect
+#define gui_query_screen cli_query_screen
+#define gui_query_window cli_query_window
+#define gui_closemedia cli_closemedia
+#define gui_setmedia cli_setmedia
+#define gui_showmedia cli_showmedia
+#define gui_init cli_init
+#define gui_message cli_message
+#define gui_finish cli_finish
+#define gui_working cli_working
+#define gui_bool cli_bool
+#define gui_string cli_string
+#define gui_choice cli_choice
+#define gui_options cli_options
+#define gui_number cli_number
+#define gui_welcome cli_welcome
+#define gui_askdir cli_askdir
+#define gui_askfile cli_askfile
+#define gui_confirm cli_confirm
+#define gui_copyfiles_setcur cli_copyfiles_setcur
+#define gui_copyfiles_start cli_copyfiles_start
+#endif
 
 #endif

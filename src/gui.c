@@ -1,8 +1,8 @@
 //------------------------------------------------------------------------------
 // gui.c:
 //
-// MUI based GUI. The host and test builds use the gui_* functions in stub.c
-// instead.
+// MUI based GUI. The host and test builds have only the text based user
+// interface (cli.c): gui.h makes their gui_* calls cli_* calls.
 //------------------------------------------------------------------------------
 // Copyright (C) 2018-2026 The InstallerLG contributors
 // Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1
@@ -5848,7 +5848,7 @@ DISPATCH(IG)
 //
 // The gui_* functions below serve as glue between the platform independent
 // parts of InstallerLG and the Amiga specific Zune / MUI parts. The host and
-// test builds have theirs in stub.c.
+// test builds call the cli_* functions instead (gui.h).
 
 // Amiga style version string.
 static char version[] __attribute__((used)) = VERSION_STRING;
