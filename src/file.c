@@ -2919,9 +2919,9 @@ entry_p n_copyfiles(entry_p contxt)
         // CBM installer, as one line, not a line for each file (#274).
         const struct pnode_t *top = NULL;
 
-        // Like the CBM installer, (all) without (confirm) copies the source
-        // as a whole, and logs that as one line (44.10, the test machine).
-        bool whole = all && !confirm;
+        // Like the CBM installer, (all) without (confirm) copies a drawer as
+        // a whole, and logs that as one line (44.10, the test machine).
+        bool whole = all && !confirm && stp == LG_DIR;
 
         for(pnode_p ent = tree; whole && ent; ent = ent->next)
         {
