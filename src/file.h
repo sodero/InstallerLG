@@ -47,6 +47,13 @@ struct pnode_t
     char *copy;
     int32_t type;
     int32_t pos;
+
+    // What the directory scan found on a file (#274), so that its copy needn't
+    // look again: its protection bits and date (days, minutes, ticks). Only
+    // set for a file without a comment, as h_filetree() finds them.
+    bool met;
+    int32_t prm;
+    int32_t date[3];
 };
 
 //------------------------------------------------------------------------------
