@@ -78,8 +78,8 @@
 #  endif
 # endif
 #endif
-#include <stdio.h>
 #include <errno.h>
+#include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
 #include <unistd.h>
@@ -6276,7 +6276,8 @@ static bool h_rexx_number(const char *str, long *val)
 // h_rexx_ticks - [PRIVATE] Tick the choices of an ASKOPTIONS page given by
 //                their lines in ITEMS, and untick the others shown. Nothing
 //                changes unless each is the number of a line.
-// Input:         val - The lines, apart by spaces or commas, "" for none.
+// Input:         val - The lines, apart by commas, or spaces in a value in
+//                       quotes, "" for none.
 // Return:        true, or false if one isn't the number of a line.
 //------------------------------------------------------------------------------
 static bool h_rexx_ticks(const char *val)
@@ -6344,7 +6345,9 @@ static bool h_rexx_ticks(const char *val)
 //                 ASKCHOICE   The line of a choice in ITEMS, from 1.
 //                 ASKBOOL     The line of a button in ITEMS, 1 or 2.
 //                 ASKOPTIONS  The lines of the choices to tick, apart by
-//                             spaces or commas; those not given are unticked.
+//                             commas, or spaces in a value in quotes: 'ANSWER
+//                             1 3' is line 1 on page 3. Those not given are
+//                             unticked.
 //                 ASKNUMBER   A number within the range.
 //                 ASKSTRING   The string, also for ASKDIR and ASKFILE.
 // Input:          val - The value, NULL if none was given.
