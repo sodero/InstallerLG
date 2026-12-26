@@ -43,6 +43,97 @@
 #endif
 
 //------------------------------------------------------------------------------
+// Copy profile (experimental/perf, #274): the time (copyfiles) spends in each
+// part of its work, from the E clock, written when InstallerLG exits to the
+// file named by the variable LGPROF (default RAM:InstallerLG.prof). AmigaOS 3
+// only; elsewhere the PROF_ macros are empty.
+//------------------------------------------------------------------------------
+#if defined(__amigaos3__) && !defined(LG_TEST)
+#define LG_PROFILE
+#endif
+
+#ifdef LG_PROFILE
+#include <devices/timer.h>
+#include <proto/timer.h>
+#include <stdio.h>
+
+struct Device *TimerBase;
+
+enum { P_TOTAL, P_TREE, P_START, P_LOOPALL, P_FILE, P_SETCUR, P_OPENSRC,
+       P_EXIST, P_OPENDST, P_LOOP, P_BLOCK, P_CLOSE, P_LOG, P_INFOS, P_META,
+       P_RESET, P_DIR, P_PRESERVE, P_END, P_LAST };
+
+static const char *prof_name[P_LAST] = { "total", "filetree", "start",
+    "loop-all", "copyfile", "setcur-file", "open-src", "exist-check",
+    "open-dst", "rw-loop", "setcur-block", "close", "log", "infos", "meta",
+    "noposition", "makedir", "preserve", "end" };
+
+static struct { uint64_t t; uint32_t n; } prof[P_LAST];
+static struct timerequest prof_tr;
+static ULONG prof_hz;
+static int prof_state;
+
+static void prof_dump(void)
+{
+    char name[128];
+
+    if(GetVar("LGPROF", name, sizeof(name), 0) <= 0)
+    {
+        strcpy(name, "RAM:InstallerLG.prof");
+    }
+
+    FILE *out = fopen(name, "a");
+
+    if(out)
+    {
+        fprintf(out, "eclock %lu Hz\n", (unsigned long) prof_hz);
+
+        for(int i = 0; i < P_LAST; i++)
+        {
+            fprintf(out, "%-13s %8lu calls %10lu ms\n", prof_name[i],
+                    (unsigned long) prof[i].n, (unsigned long) (prof_hz ?
+                    prof[i].t * 1000 / prof_hz : 0));
+        }
+
+        fclose(out);
+    }
+
+    CloseDevice((struct IORequest *) &prof_tr);
+}
+
+static uint64_t prof_now(void)
+{
+    if(!prof_state)
+    {
+        prof_state = OpenDevice((CONST_STRPTR) TIMERNAME, UNIT_ECLOCK,
+                                (struct IORequest *) &prof_tr, 0) ? -1 : 1;
+
+        if(prof_state > 0)
+        {
+            TimerBase = prof_tr.tr_node.io_Device;
+            atexit(prof_dump);
+        }
+    }
+
+    if(prof_state < 0)
+    {
+        return 0;
+    }
+
+    struct EClockVal ecv;
+    prof_hz = ReadEClock(&ecv);
+    return ((uint64_t) ecv.ev_hi << 32) | ecv.ev_lo;
+}
+
+# define PROF_IN(k) uint64_t prof_##k = prof_now()
+# define PROF_OUT(k) do { prof[k].t += prof_now() - prof_##k; \
+                          prof[k].n++; } while(0)
+#else
+# define PROF_IN(k)
+# define PROF_OUT(k)
+#endif /* LG_PROFILE */
+
+//------------------------------------------------------------------------------
 // (expandpath <path>)
 //     Expands a short path to its full path equivalent
 //
@@ -1821,7 +1912,9 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     // Show GUI unless we're in silent mode.
     if(!sln)
     {
+        PROF_IN(P_SETCUR);
         grc = ui_copyfiles_setcur(src, opt(contxt, OPT_NOGAUGE) != NULL, bck);
+        PROF_OUT(P_SETCUR);
     }
 
     // Prepare GUI unless we're in silent mode as used by copylib.
@@ -1832,8 +1925,10 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     }
 
     static char buf[BUFSIZ];
+    PROF_IN(P_OPENSRC);
     FILE *file = h_copybuf(DBG_FOPEN(h_fopen(contxt, src, "r", false)));
     size_t cnt = file ? fread(buf, 1, BUFSIZ, file) : 0;
+    PROF_OUT(P_OPENSRC);
     int err = file ? DBG_ZERO(ferror(file)) : 0;
 
     if(!file || err)
@@ -1865,7 +1960,11 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     // access() passes such a file, and (force) and (askuser) never got a say.
     // The CBM installer asks "The file ... is protected from deletion. Can the
     // file be deleted and/or overwritten?" there (issue #265).
-    if(!DBG_ZERO(access(dst, F_OK)) && !h_delete_perm(dst))
+    PROF_IN(P_EXIST);
+    bool prot = !DBG_ZERO(access(dst, F_OK)) && !h_delete_perm(dst);
+    PROF_OUT(P_EXIST);
+
+    if(prot)
     {
         // No need to ask if only (force).
         if(opt(contxt, OPT_FORCE) && !opt(contxt, OPT_ASKUSER))
@@ -1894,7 +1993,9 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     }
 
     // Create / overwrite file.
+    PROF_IN(P_OPENDST);
     FILE *dest = h_copybuf(DBG_FOPEN(h_fopen(contxt, dst, "w", false)));
+    PROF_OUT(P_OPENDST);
 
     if(!dest)
     {
@@ -1914,6 +2015,8 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     }
 
     // Read and write until there is nothing more to read.
+    PROF_IN(P_LOOP);
+
     while(cnt)
     {
         if(fwrite(buf, 1, cnt, dest) == cnt)
@@ -1921,7 +2024,9 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
             // Update GUI unless we're in silent mode.
             if(!sln)
             {
+                PROF_IN(P_BLOCK);
                 grc = ui_copyfiles_setcur(NULL, opt(contxt, OPT_NOGAUGE) != NULL, bck);
+                PROF_OUT(P_BLOCK);
             }
 
             if(grc == G_TRUE)
@@ -1961,9 +2066,13 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
         }
     }
 
+    PROF_OUT(P_LOOP);
+
     // Close input and output files.
+    PROF_IN(P_CLOSE);
     h_fclose(&file);
     h_fclose(&dest);
+    PROF_OUT(P_CLOSE);
 
     // The number of bytes read and not written should be zero.
     if(cnt)
@@ -1973,9 +2082,13 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     }
 
     // Write to the log file (if logging is enabled).
+    PROF_IN(P_LOG);
     h_log(contxt, tr(S_CPYD), src, dst);
+    PROF_OUT(P_LOG);
 
     // Are we going to copy the icon as well?
+    PROF_IN(P_INFOS);
+
     if(opt(contxt, OPT_INFOS))
     {
         // The source icon. Not in a static buffer: the recursive call below
@@ -2022,10 +2135,14 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
         free(icon);
     }
 
+    PROF_OUT(P_INFOS);
+
     // Preserve file permissions, comment and date. Like the CBM installer,
     // clear the archive bit: the copy is a new file that hasn't been
     // archived.
+    PROF_IN(P_META);
     h_copy_meta(contxt, src, dst);
+    PROF_OUT(P_META);
 
     // Reset error codes if necessary.
     if(DID_ERR)
@@ -2520,6 +2637,18 @@ static char *h_dest_real(entry_p contxt, const char *dst)
 //
 // Refer to Installer.guide 1.19 (29.4.96) 1995-96 by ESCOM AG
 //------------------------------------------------------------------------------
+//------------------------------------------------------------------------------
+// Name:        h_prof_makedir
+// Description: h_makedir_path, timed (copy profile).
+//------------------------------------------------------------------------------
+static bool h_prof_makedir(const char *dir)
+{
+    PROF_IN(P_DIR);
+    bool done = h_makedir_path(dir);
+    PROF_OUT(P_DIR);
+    return done;
+}
+
 entry_p n_copyfiles(entry_p contxt)
 {
     // One or more arguments / options.
@@ -2621,8 +2750,11 @@ entry_p n_copyfiles(entry_p contxt)
     }
 
     // Traverse source directory and create destination strings.
+    PROF_IN(P_TOTAL);
+    PROF_IN(P_TREE);
     pnode_p tree = h_filetree(contxt, src, src, rdst, files, fonts, choices,
                               pattern, infos);
+    PROF_OUT(P_TREE);
     if(!tree)
     {
         // I/O error or out of memory. Status set by h_filetree. The CBM
@@ -2654,9 +2786,11 @@ entry_p n_copyfiles(entry_p contxt)
     free(rdst);
 
     // Initialize GUI, set up file lists, events, and so on.
+    PROF_IN(P_START);
     inp_t grc = ui_copyfiles_start(prompt ? str(prompt) : NULL, confirm ?
                                     str(help) : NULL, cur, confirm != false,
                                     back != false);
+    PROF_OUT(P_START);
 
     // Start copy unless skip / abort / back.
     if(grc == G_TRUE)
@@ -2672,6 +2806,8 @@ entry_p n_copyfiles(entry_p contxt)
         bool made = false;
 
         // For all files / dirs in list, copy / create.
+        PROF_IN(P_LOOPALL);
+
         for(; cur && grc == G_TRUE; cur = cur->next)
         {
             // Make the destination first. Only it gets a default drawer icon,
@@ -2718,18 +2854,22 @@ entry_p n_copyfiles(entry_p contxt)
 
             if(cur->type == LG_FILE)
             {
+                PROF_IN(P_FILE);
                 grc = h_copyfile(contxt, cur->name, cur->copy, back != false,
                                  false, cur->pos == POS_WITH);
+                PROF_OUT(P_FILE);
 
                 // The icon of a drawer copied on its own loses its position
                 // with (noposition) too, like in the CBM installer.
                 if(grc == G_TRUE && cur->pos == POS_SELF &&
                    opt(contxt, OPT_NOPOSITION))
                 {
+                    PROF_IN(P_RESET);
                     grc = h_copyfile_reset(contxt, cur->copy);
+                    PROF_OUT(P_RESET);
                 }
             }
-            else if(cur->type == LG_DIR && !h_makedir_path(cur->copy))
+            else if(cur->type == LG_DIR && !h_prof_makedir(cur->copy))
             {
                 ERR(ERR_WRITE_DIR, cur->copy);
                 grc = G_FALSE;
@@ -2744,17 +2884,24 @@ entry_p n_copyfiles(entry_p contxt)
             }
         }
 
+        PROF_OUT(P_LOOPALL);
+
         // Preserve comments and permissions of directories. Permissions needs
         // to be set after all files are copied / directories are created, or
         // else we could make the copy fail by disabling write permissions.
         if(made && !nodest)
         {
+            PROF_IN(P_PRESERVE);
             h_preserve_metainfo(contxt, tree);
+            PROF_OUT(P_PRESERVE);
         }
     }
 
     // GUI and event teardown.
+    PROF_IN(P_END);
     ui_copyfiles_end();
+    PROF_OUT(P_END);
+    PROF_OUT(P_TOTAL);
 
     // Back return value.
     entry_p bck = NULL;
