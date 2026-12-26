@@ -45,3 +45,4 @@
 (user 0) (asknumber (prompt "p") (help "h") (default -5)) ; "","","-5",""
 (asknumber (prompt "p") (help "h") (range 0 20) (default -5)) ; "","|","p -5 (-5..20) [Proceed] / Abort / ? > -5",""
 (asknumber (prompt (if 1 ("p" (default 5)) "q")) (help "h")) ; "","|","p 5 (0..100) [Proceed] / Abort / ? > 5",""
+(asknumber (prompt "p") (help "h") (range 1 9) (default 2)) ; "","3   |","p 2 (1..9) [Proceed] / Abort / ? > 3 3",""
