@@ -1531,6 +1531,51 @@ DIR *dbg_dopen(int32_t line, const char *file, DIR *hand)
 #endif
 
 //------------------------------------------------------------------------------
+// Name:        native_find
+// Description: Find the first occurrence of callback in AST that the skip
+//              function doesn't skip.
+// Input:       entry_p contxt:         CONTXT.
+//              call_t func:            Callback.
+//              bool (*skip)(entry_p):  Skip this one?
+// Return:      entry_p:                NATIVE callback if found, NULL
+//                                      otherwise.
+//------------------------------------------------------------------------------
+entry_p native_find(entry_p contxt, call_t func, bool (*skip)(entry_p))
+{
+    if(!contxt)
+    {
+        // Not here.
+        return NULL;
+    }
+
+    // Statements and symbols, procedures included.
+    entry_p *lst[] = { contxt->children, contxt->symbols };
+
+    for(size_t i = 0; i < sizeof(lst) / sizeof(lst[0]); i++)
+    {
+        // Iterate over all entries and recur, depth first.
+        for(entry_p *cur = lst[i]; cur && exists(*cur); cur++)
+        {
+            if((*cur)->type == NATIVE && (*cur)->call == func && !skip(*cur))
+            {
+                // It exists.
+                return *cur;
+            }
+
+            entry_p entry = native_find(*cur, func, skip);
+
+            if(entry)
+            {
+                return entry;
+            }
+        }
+    }
+
+    // Not found.
+    return NULL;
+}
+
+//------------------------------------------------------------------------------
 // Name:        native_exists
 // Description: Find first occurrence of callback in AST.
 // Input:       entry_p contxt:  CONTXT.

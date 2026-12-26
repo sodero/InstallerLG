@@ -51,6 +51,7 @@ char *buf_put(const char *usr);
 size_t buf_len(void);
 char *buf_raw(void);
 entry_p native_exists(entry_p contxt, call_t func);
+entry_p native_find(entry_p contxt, call_t func, bool (*skip)(entry_p));
 entry_p top_error(entry_p contxt, err_t *type);
 size_t num_children(entry_p *vec);
 bool exists(entry_p entry);
