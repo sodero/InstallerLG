@@ -9,7 +9,6 @@
 
 #include "alloc.h"
 #include "args.h"
-#include "control.h"
 #include "debug.h"
 #include "error.h"
 #include "eval.h"
@@ -153,9 +152,8 @@ entry_p n_message(entry_p contxt)
         R_NUM(LG_FALSE);
     }
 
-    // Is the back option available? Only after a (trace), as in the CBM
-    // installer 44.10 (issue #348).
-    entry_p back = back_opt(contxt);
+    // Is the back option available?
+    entry_p back = opt(contxt, OPT_BACK);
 
     // Show the result of the concatenation.
     inp_t grc = ui_message(msg, back != false);

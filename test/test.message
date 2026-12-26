@@ -57,3 +57,4 @@
 (if 0 (trace)) (message "m" (back (debug "B"))) ; "","a|","m [Proceed] / Abort > a 0",""
 (if 1 (trace)) (message "m" (back (debug "B"))) ; "","b|","m [Proceed] / Back > b B 1",""
 (trace) (message "m" (back (debug "B"))) (debug "after") ; "","b|","m [Proceed] / Back > b B after 1",""
+(set i 0) (while (< i 2) (message "m" (back (debug "B"))) (trace) (set i (+ i 1))) (debug "after") ; "","|b|","m [Proceed] / Abort > m [Proceed] / Back > b B after 1",""

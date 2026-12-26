@@ -8,7 +8,6 @@
 //------------------------------------------------------------------------------
 
 #include "alloc.h"
-#include "control.h"
 #include "debug.h"
 #include "error.h"
 #include "eval.h"
@@ -136,9 +135,9 @@ bool h_confirm(entry_p contxt, const char *hlp, const char *msg, ...)
     vsnprintf(buf_get(B_KEY), buf_len(), msg, ap);
     va_end(ap);
 
-    // Get confirmation. The page shows Back only after a (trace), as in the
-    // CBM installer 44.10 (issue #348).
-    entry_p back = back_opt(contxt);
+    // Get confirmation. The page shows Back only after a (trace), refer to
+    // opt().
+    entry_p back = opt(contxt, OPT_BACK);
     inp_t grc = ui_confirm(buf_put(B_KEY), hlp, back != false);
 
     // Back runs the body of (back) instead of the command, as in the CBM
@@ -2541,7 +2540,7 @@ entry_p n_copyfiles(entry_p contxt)
             confirm    = opt(contxt, OPT_CONFIRM),
             safe       = opt(contxt, OPT_SAFE),
             fonts      = opt(contxt, OPT_FONTS),
-            back       = back_opt(contxt),
+            back       = opt(contxt, OPT_BACK),
             nofail     = opt(contxt, OPT_NOFAIL),
             files      = opt(contxt, OPT_FILES);
 

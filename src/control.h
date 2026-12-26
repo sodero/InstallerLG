@@ -18,6 +18,6 @@ entry_p n_until(entry_p contxt);
 entry_p n_while(entry_p contxt);
 entry_p n_trace(entry_p contxt);
 entry_p n_retrace(entry_p contxt);
-entry_p back_opt(entry_p contxt);
+bool traced(void);
 
 #endif

@@ -8,7 +8,6 @@
 //------------------------------------------------------------------------------
 
 #include "alloc.h"
-#include "control.h"
 #include "debug.h"
 #include "error.h"
 #include "eval.h"
@@ -41,7 +40,7 @@ static entry_p h_run(entry_p contxt, const char *pre, const char *dir)
             help     = opt(otx, OPT_HELP),
             confirm  = opt(otx, OPT_CONFIRM),
             safe     = opt(otx, OPT_SAFE),
-            back     = back_opt(otx);
+            back     = opt(otx, OPT_BACK);
 
     // Error status.
     int32_t err = LG_FALSE;

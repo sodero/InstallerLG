@@ -8,7 +8,6 @@
 //------------------------------------------------------------------------------
 
 #include "alloc.h"
-#include "control.h"
 #include "debug.h"
 #include "error.h"
 #include "eval.h"
@@ -43,7 +42,7 @@ entry_p n_askbool(entry_p contxt)
 
     entry_p prompt   = opt(contxt, OPT_PROMPT),
             help     = opt(contxt, OPT_HELP),
-            back     = back_opt(contxt),
+            back     = opt(contxt, OPT_BACK),
             deflt    = opt(contxt, OPT_DEFAULT),
             choices  = opt(contxt, OPT_CHOICES);
 
@@ -134,7 +133,7 @@ entry_p n_askchoice(entry_p contxt)
 
     entry_p prompt   = opt(contxt, OPT_PROMPT),
             help     = opt(contxt, OPT_HELP),
-            back     = back_opt(contxt),
+            back     = opt(contxt, OPT_BACK),
             choices  = opt(contxt, OPT_CHOICES),
             deflt    = NULL;
 
@@ -295,7 +294,7 @@ entry_p n_askdir(entry_p contxt)
 
     entry_p prompt   = opt(contxt, OPT_PROMPT),
             help     = opt(contxt, OPT_HELP),
-            back     = back_opt(contxt),
+            back     = opt(contxt, OPT_BACK),
             deflt    = opt(contxt, OPT_DEFAULT),
             newpath  = opt(contxt, OPT_NEWPATH),
             disk     = opt(contxt, OPT_DISK),
@@ -444,7 +443,7 @@ entry_p n_askdisk(entry_p contxt)
 
     entry_p prompt   = opt(contxt, OPT_PROMPT),
             help     = opt(contxt, OPT_HELP),
-            back     = back_opt(contxt),
+            back     = opt(contxt, OPT_BACK),
             dest     = opt(contxt, OPT_DEST),
             newname  = opt(contxt, OPT_NEWNAME);
 
@@ -617,7 +616,7 @@ entry_p n_askfile(entry_p contxt)
 
     entry_p prompt   = opt(contxt, OPT_PROMPT),
             help     = opt(contxt, OPT_HELP),
-            back     = back_opt(contxt),
+            back     = opt(contxt, OPT_BACK),
             newpath  = opt(contxt, OPT_NEWPATH),
             disk     = opt(contxt, OPT_DISK),
             deflt    = opt(contxt, OPT_DEFAULT);
@@ -685,7 +684,7 @@ entry_p n_asknumber(entry_p contxt)
 
     entry_p prompt   = opt(contxt, OPT_PROMPT),
             help     = opt(contxt, OPT_HELP),
-            back     = back_opt(contxt),
+            back     = opt(contxt, OPT_BACK),
             range    = opt(contxt, OPT_RANGE),
             deflt    = opt(contxt, OPT_DEFAULT);
 
@@ -785,7 +784,7 @@ entry_p n_askoptions(entry_p contxt)
 
     entry_p prompt   = opt(contxt, OPT_PROMPT),
             help     = opt(contxt, OPT_HELP),
-            back     = back_opt(contxt),
+            back     = opt(contxt, OPT_BACK),
             choices  = opt(contxt, OPT_CHOICES),
             deflt    = NULL;
 
@@ -925,7 +924,7 @@ entry_p n_askstring(entry_p contxt)
 
     entry_p prompt   = opt(contxt, OPT_PROMPT),
             help     = opt(contxt, OPT_HELP),
-            back     = back_opt(contxt),
+            back     = opt(contxt, OPT_BACK),
             deflt    = opt(contxt, OPT_DEFAULT);
 
     // Accept missing default in sloppy mode.

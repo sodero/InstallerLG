@@ -204,17 +204,17 @@ static entry_p *h_retrace(entry_p contxt)
 }
 
 //------------------------------------------------------------------------------
-// Name:        back_opt
-// Description: The (back) option of a command, if its page shows Back. Like the
-//              CBM installer 44.10, a page shows Back in place of Abort only
-//              once a (trace) has run (issue #348): one in a (procedure) that
-//              ran counts, one in an (if) that didn't doesn't.
-// Input:       entry_p contxt: Where the options of the command are.
-// Return:      entry_p:        The (back) option, or NULL if Abort shows.
+// Name:        traced
+// Description: Has a (trace) run? Like the CBM installer 44.10, a page shows
+//              Back in place of Abort only from then on (issue #348): one in a
+//              (procedure) that ran counts, one in an (if) that didn't doesn't.
+//              Refer to opt(), which leaves out (back) until then.
+// Input:       -
+// Return:      bool: 'true' once a (trace) has run.
 //------------------------------------------------------------------------------
-entry_p back_opt(entry_p contxt)
+bool traced(void)
 {
-    return h_traced ? opt(contxt, OPT_BACK) : NULL;
+    return h_traced;
 }
 
 //------------------------------------------------------------------------------
