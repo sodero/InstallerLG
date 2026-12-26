@@ -212,9 +212,6 @@ struct IGMedia
 //------------------------------------------------------------------------------
 CLASS_DEF(IG)
 {
-    // Timer.
-    struct MUI_InputHandlerNode Ticker;
-
     // Open media, and the message port that their windows share, served by
     // an input handler.
     struct IGMedia *Media;
@@ -982,6 +979,14 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
         // It wasn't for us. Go to sleep again.
         if(sig)
         {
+            // A copy only looks for Abort, once the pending input is handled,
+            // and goes on if it isn't there (IGCopyFilesSetCur).
+            if(notif == MUIV_IG_Tick)
+            {
+                my->WaitRange = 0;
+                return MUIV_IG_Tick;
+            }
+
             sig = Wait(sig | SIGBREAKF_CTRL_C);
 
             // Are we getting killed?
@@ -1832,8 +1837,6 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
         set(my->List, MUIA_List_Quiet, FALSE);
     }
 
-    // Install timer to give the user a chance to abort.
-    DoMethod(_app(obj), MUIM_Application_AddInputHandler, &my->Ticker);
     Copying = true;
 
     if(msg->Confirm && n)
@@ -1945,6 +1948,33 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
 }
 
 //------------------------------------------------------------------------------
+// IGPollDue - [PRIVATE] Is it time for a copy to look for a click on Abort and
+//             for ARexx commands? About every 60 ms (3 ticks): often enough to
+//             answer at once, and seldom enough not to slow the copy. By the
+//             clock, not by the number of blocks, so that the size of a block
+//             doesn't matter (#274).
+// Return:     TRUE if so, FALSE otherwise.
+//------------------------------------------------------------------------------
+static BOOL IGPollDue(void)
+{
+    static LONG last = -1;
+    struct DateStamp now;
+
+    DateStamp(&now);
+
+    // Ticks since midnight. Going back means a new day.
+    LONG tck = now.ds_Minute * 60 * TICKS_PER_SECOND + now.ds_Tick;
+
+    if(last >= 0 && tck >= last && tck - last < 3)
+    {
+        return FALSE;
+    }
+
+    last = tck;
+    return TRUE;
+}
+
+//------------------------------------------------------------------------------
 // IGCopyFilesSetCur - Show current file
 // Input:              File - filename
 //                     NoGauge - Hide file gauge
@@ -2016,28 +2046,17 @@ MUIDSP IGCopyFilesSetCur(Class *cls, Object *obj,
             set(my->Progress, MUIA_Gauge_InfoText, file);
         }
     }
-    else
+    else if(IGPollDue())
     {
-        // Inv. count.
-        static int n;
+        // Give the user a chance to abort, and the ARexx port its commands:
+        // handle the input that is pending, without waiting for more. It was
+        // a wait for a 10 ms tick every 64th block (#274).
+        IPTR rs = IGWait(obj, MUIV_IG_Tick, 2);
 
-        // Give the user a chance to abort every 64:th block.
-        if(++n >> 6)
+        if(rs != MUIV_IG_Tick)
         {
-            // Wait for tick / abort / exit.
-            IPTR rs = IGWait(obj, MUIV_IG_Tick, 2);
-
-            // Start over or return.
-            if(rs != MUIV_IG_Tick)
-            {
-                // Abort or exit.
-                return IGTrans(rs);
-            }
-            else
-            {
-                // Repeat.
-                n = 0;
-            }
+            // Abort or exit.
+            return IGTrans(rs);
         }
     }
 
@@ -2054,9 +2073,6 @@ MUIDSP IGCopyFilesEnd(Class *cls, Object *obj)
 {
     struct IGData *my = INST_DATA(cls, obj);
 
-    // Uninstall timer created to establish a time slice where the user has a
-    // chance to abort file copy operations.
-    DoMethod(_app (obj), MUIM_Application_RemInputHandler, &my->Ticker);
     Copying = false;
 
     // Leave the file list the way we found it (empty).
@@ -5491,12 +5507,6 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
     if(obj)
     {
         struct IGData *my = INST_DATA(cls, obj);
-
-        // Initialize timer struct.
-        my->Ticker.ihn_Object = obj;
-        my->Ticker.ihn_Flags = MUIIHNF_TIMER;
-        my->Ticker.ihn_Method = MUIM_IG_Ticker;
-        my->Ticker.ihn_Millis = 10;
 
         // Backdrop.
         my->Scr = scr;
