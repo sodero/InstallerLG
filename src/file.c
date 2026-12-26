@@ -12,10 +12,10 @@
 #include "error.h"
 #include "eval.h"
 #include "file.h"
-#include "gui.h"
 #include "probe.h"
 #include "resource.h"
 #include "strop.h"
+#include "ui.h"
 #include "util.h"
 #include <dirent.h>
 #include <limits.h>
@@ -137,7 +137,7 @@ bool h_confirm(entry_p contxt, const char *hlp, const char *msg, ...)
 
     // Get confirmation.
     entry_p back = opt(contxt, OPT_BACK);
-    inp_t grc = gui_confirm(buf_put(B_KEY), hlp, back != false);
+    inp_t grc = ui_confirm(buf_put(B_KEY), hlp, back != false);
 
     // If (back) exists, execute body on abort.
     if(back && grc == G_ABORT)
@@ -145,8 +145,16 @@ bool h_confirm(entry_p contxt, const char *hlp, const char *msg, ...)
         grc = resolve(back) ? G_TRUE : G_ERR;
     }
 
-    // Translate response.
-    return (grc == G_TRUE) || ((grc == G_ABORT || grc == G_EXIT) && HALT);
+    // Abort halts, and nothing is done. HALT returns ERR_HALT, which is true,
+    // so it can't be the answer.
+    if(grc == G_ABORT || grc == G_EXIT)
+    {
+        HALT;
+        return false;
+    }
+
+    // Proceed or skip.
+    return grc == G_TRUE;
 }
 
 #if defined(AMIGA)
@@ -1813,7 +1821,7 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     // Show GUI unless we're in silent mode.
     if(!sln)
     {
-        grc = gui_copyfiles_setcur(src, opt(contxt, OPT_NOGAUGE) != NULL, bck);
+        grc = ui_copyfiles_setcur(src, opt(contxt, OPT_NOGAUGE) != NULL, bck);
     }
 
     // Prepare GUI unless we're in silent mode as used by copylib.
@@ -1913,7 +1921,7 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
             // Update GUI unless we're in silent mode.
             if(!sln)
             {
-                grc = gui_copyfiles_setcur(NULL, opt(contxt, OPT_NOGAUGE) != NULL, bck);
+                grc = ui_copyfiles_setcur(NULL, opt(contxt, OPT_NOGAUGE) != NULL, bck);
             }
 
             if(grc == G_TRUE)
@@ -2646,7 +2654,7 @@ entry_p n_copyfiles(entry_p contxt)
     free(rdst);
 
     // Initialize GUI, set up file lists, events, and so on.
-    inp_t grc = gui_copyfiles_start(prompt ? str(prompt) : NULL, confirm ?
+    inp_t grc = ui_copyfiles_start(prompt ? str(prompt) : NULL, confirm ?
                                     str(help) : NULL, cur, confirm != false,
                                     back != false);
 
@@ -2746,7 +2754,7 @@ entry_p n_copyfiles(entry_p contxt)
     }
 
     // GUI and event teardown.
-    gui_copyfiles_end();
+    ui_copyfiles_end();
 
     // Back return value.
     entry_p bck = NULL;

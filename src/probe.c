@@ -11,8 +11,8 @@
 #include "error.h"
 #include "eval.h"
 #include "file.h"
-#include "gui.h"
 #include "probe.h"
+#include "ui.h"
 #include "util.h"
 #include <ctype.h>
 #include <limits.h>
@@ -2372,12 +2372,12 @@ entry_p n_querydisplay(entry_p contxt)
     // Object 'screen'
     if(scr)
     {
-        gui_query_screen(&width, &height, &depth, &colors);
+        ui_query_screen(&width, &height, &depth, &colors);
     }
     // Object 'window'
     else if(win)
     {
-        gui_query_window(&width, &height, &upper, &lower, &left, &right);
+        ui_query_window(&width, &height, &upper, &lower, &left, &right);
     }
 
     // Options of both objects, of the screen only and of the window only.

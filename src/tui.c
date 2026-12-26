@@ -1,8 +1,9 @@
 //------------------------------------------------------------------------------
-// cli.c:
+// tui.c:
 //
-// Text based user interface, used instead of MUI with the NOGUI switch. The
-// gui_* functions of gui.c hand over to the cli_* functions here, written to
+// Text based user interface, used instead of MUI with the NOGUI switch, and
+// always in the builds without MUI. The ui_* functions (ui.c) hand over to
+// the tui_* functions here, written to
 // use standard input and standard output. Each page shows its message and
 // asks for an answer: a button, by its name or the start of it, Enter for the
 // one in brackets, and '?' for help. Anything that has to do with the display
@@ -12,7 +13,7 @@
 // Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1
 //------------------------------------------------------------------------------
 
-#include "cli.h"
+#include "tui.h"
 #include "file.h"
 #include "resource.h"
 
@@ -45,7 +46,7 @@
 #define LG_ANS_NUM 2
 
 // The last line read from standard input, without its newline. Strings given
-// back by cli_string(), cli_askdir() and cli_askfile() point here, like those
+// back by tui_string(), tui_askdir() and tui_askfile() point here, like those
 // MUI gives back, and are copied by the caller.
 static char inp[1 << 10];
 
@@ -448,12 +449,12 @@ static inp_t h_ask_text(const char *msg, const char *hlp, const char *def,
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_init
+// Name:        tui_init
 // Description: Initialize the user interface. There is nothing to open.
 // Input:       bool scr:   Use custom screen, not used.
 // Return:      inp_t:      G_TRUE.
 //------------------------------------------------------------------------------
-inp_t cli_init(bool scr)
+inp_t tui_init(bool scr)
 {
     (void) scr;
 
@@ -461,25 +462,25 @@ inp_t cli_init(bool scr)
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_exit
+// Name:        tui_exit
 // Description: Close the user interface. There is nothing to close.
 // Input:       -
 // Return:      -
 //------------------------------------------------------------------------------
-void cli_exit(void)
+void tui_exit(void)
 {
     // Whatever is left in the buffer.
     fflush(stdout);
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_message
+// Name:        tui_message
 // Description: Show message, and wait for 'Proceed' or 'Abort' / 'Back'.
 // Input:       const char *msg:    Message shown to the user.
 //              bool bck:           Enable back mode.
 // Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t cli_message(const char *msg, bool bck)
+inp_t tui_message(const char *msg, bool bck)
 {
     const char *btn[] = { tr(S_PRCD), tr(bck ? S_BACK : S_ABRT), NULL };
     const inp_t grc[] = { G_TRUE, G_ABORT };
@@ -489,12 +490,12 @@ inp_t cli_message(const char *msg, bool bck)
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_finish
+// Name:        tui_finish
 // Description: Show final message, and wait for 'Ok'.
 // Input:       const char *msg:    Message shown to the user.
 // Return:      inp_t:              G_TRUE / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t cli_finish(const char *msg)
+inp_t tui_finish(const char *msg)
 {
     const char *btn[] = { tr(S_OKEY), NULL };
     const inp_t grc[] = { G_TRUE };
@@ -504,24 +505,24 @@ inp_t cli_finish(const char *msg)
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_working
+// Name:        tui_working
 // Description: Show busy message.
 // Input:       const char *msg:    Message shown to the user.
 // Return:      inp_t:              G_TRUE.
 //------------------------------------------------------------------------------
-inp_t cli_working(const char *msg)
+inp_t tui_working(const char *msg)
 {
     printf("%s\n", msg);
     return G_TRUE;
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_abort
+// Name:        tui_abort
 // Description: Show message and abort, after 'Abort'.
 // Input:       const char *msg:    Message shown to the user.
 // Return:      -
 //------------------------------------------------------------------------------
-void cli_abort(const char *msg)
+void tui_abort(const char *msg)
 {
     const char *btn[] = { tr(S_ABRT), NULL };
     const inp_t grc[] = { G_ABORT };
@@ -531,7 +532,7 @@ void cli_abort(const char *msg)
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_choice
+// Name:        tui_choice
 // Description: Get user selection of a single string out of a list of strings.
 //              A number picks a string and proceeds, Enter proceeds with the
 //              one selected.
@@ -544,7 +545,7 @@ void cli_abort(const char *msg)
 //              int32_t *ret:       Out: the choice (0-index), -1 for none.
 // Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t cli_choice(const char *msg, const char *hlp, const char **nms,
+inp_t tui_choice(const char *msg, const char *hlp, const char **nms,
                  int32_t def, bool bck, int32_t *ret)
 {
     const char *btn[] = { tr(S_PRCD), tr(bck ? S_BACK : S_ABRT), NULL };
@@ -583,7 +584,7 @@ inp_t cli_choice(const char *msg, const char *hlp, const char **nms,
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_options
+// Name:        tui_options
 // Description: Get user selection of any number / combination of strings
 //              from a list. Numbers, one or more, toggle strings, Enter
 //              proceeds with those ticked.
@@ -596,7 +597,7 @@ inp_t cli_choice(const char *msg, const char *hlp, const char **nms,
 //              int32_t *ret:       Out: a bitmap representing the selection.
 // Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t cli_options(const char *msg, const char *hlp, const char **nms,
+inp_t tui_options(const char *msg, const char *hlp, const char **nms,
                   int32_t def, bool bck, int32_t *ret)
 {
     const char *btn[] = { tr(S_PRCD), tr(bck ? S_BACK : S_ABRT), NULL };
@@ -647,7 +648,7 @@ inp_t cli_options(const char *msg, const char *hlp, const char **nms,
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_bool
+// Name:        tui_bool
 // Description: Get boolean value from user, e.g 'Yes' / 'No'.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
@@ -656,7 +657,7 @@ inp_t cli_options(const char *msg, const char *hlp, const char **nms,
 //              bool bck:           Enable back mode.
 // Return:      inp_t:              G_TRUE / G_FALSE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t cli_bool(const char *msg, const char *hlp, const char *yes,
+inp_t tui_bool(const char *msg, const char *hlp, const char *yes,
                const char *nay, bool bck)
 {
     const char *btn[] = { yes, nay, tr(bck ? S_BACK : S_ABRT), NULL };
@@ -667,7 +668,7 @@ inp_t cli_bool(const char *msg, const char *hlp, const char *yes,
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_string
+// Name:        tui_string
 // Description: Get string value from user.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
@@ -676,14 +677,14 @@ inp_t cli_bool(const char *msg, const char *hlp, const char *yes,
 //              const char **ret:   Out: string value from user.
 // Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t cli_string(const char *msg, const char *hlp, const char *def,
+inp_t tui_string(const char *msg, const char *hlp, const char *def,
                  bool bck, const char **ret)
 {
     return h_ask_text(msg, hlp, def, bck, ret);
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_number
+// Name:        tui_number
 // Description: Get numerical value from user. A number within the range
 //              proceeds with it, Enter with the default.
 // Input:       const char *msg:    Message shown to the user.
@@ -695,7 +696,7 @@ inp_t cli_string(const char *msg, const char *hlp, const char *def,
 //              int32_t *ret:       Out: return value.
 // Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t cli_number(const char *msg, const char *hlp, int32_t min, int32_t max,
+inp_t tui_number(const char *msg, const char *hlp, int32_t min, int32_t max,
                  int32_t def, bool bck, int32_t *ret)
 {
     const char *btn[] = { tr(S_PRCD), tr(bck ? S_BACK : S_ABRT), NULL };
@@ -763,7 +764,7 @@ static int32_t h_radio(const char **nms, int32_t cnt, int32_t sel, int32_t num,
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_welcome
+// Name:        tui_welcome
 // Description: Show welcome message and prompt for user level / installer
 //              mode, on two pages as in MUI: the user level, from the minimum
 //              one, then, above Novice, pretend mode and logging. A number
@@ -779,7 +780,7 @@ static int32_t h_radio(const char **nms, int32_t cnt, int32_t sel, int32_t num,
 //              bool nlg:           Disable logging.
 // Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t cli_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
+inp_t tui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
                   int32_t min, bool npr, bool nlg)
 {
     const char *btn[] = { tr(S_PRCD), tr(S_ABRT), NULL },
@@ -879,7 +880,7 @@ inp_t cli_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_askdir
+// Name:        tui_askdir
 // Description: Get directory name from user.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
@@ -892,7 +893,7 @@ inp_t cli_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
 //              const char **ret:   Out: directory name.
 // Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t cli_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
+inp_t tui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
                  const char *def, bool bck, const char **ret)
 {
     bool vol = false;
@@ -906,7 +907,7 @@ inp_t cli_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_askfile
+// Name:        tui_askfile
 // Description: Get filename from user.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
@@ -917,7 +918,7 @@ inp_t cli_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
 //              const char **ret:   Out: file name.
 // Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t cli_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
+inp_t tui_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
                   const char *def, bool bck, const char **ret)
 {
     bool vol = false;
@@ -930,7 +931,7 @@ inp_t cli_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_copyfiles_start
+// Name:        tui_copyfiles_start
 // Description: Start a file copy. With confirmation, as in MUI, the files to
 //              copy are listed first, all marked [x]: numbers, one or more,
 //              toggle them, and the ones left unmarked aren't copied.
@@ -941,7 +942,7 @@ inp_t cli_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
 //              bool bck:           Enable back mode.
 // Return:      inp_t:              G_TRUE / G_FALSE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t cli_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
+inp_t tui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
                           bool cnf, bool bck)
 {
     int32_t cnt = 0;
@@ -1035,7 +1036,7 @@ inp_t cli_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_copyfiles_setcur
+// Name:        tui_copyfiles_setcur
 // Description: Show the file being copied, one line each. Called for each
 //              file, and while copying, so Ctrl-C stops the copy there, as
 //              the 'Abort' button of MUI's copy page does.
@@ -1044,7 +1045,7 @@ inp_t cli_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
 //              bool bck:           Enable back mode, not used.
 // Return:      inp_t:              G_TRUE / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t cli_copyfiles_setcur(const char *cur, bool nga, bool bck)
+inp_t tui_copyfiles_setcur(const char *cur, bool nga, bool bck)
 {
     (void) nga;
     (void) bck;
@@ -1060,23 +1061,23 @@ inp_t cli_copyfiles_setcur(const char *cur, bool nga, bool bck)
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_copyfiles_end
-// Description: End file copy. Must be invoked after cli_copyfiles_start().
+// Name:        tui_copyfiles_end
+// Description: End file copy. Must be invoked after tui_copyfiles_start().
 //              Nothing to show, the last file was the last line.
 // Input:       -
 // Return:      -
 //------------------------------------------------------------------------------
-void cli_copyfiles_end(void)
+void tui_copyfiles_end(void)
 {
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_complete
+// Name:        tui_complete
 // Description: Show progress, when it changes.
 // Input:       int32_t com:    Progress in percent.
 // Return:      -
 //------------------------------------------------------------------------------
-void cli_complete(int32_t com)
+void tui_complete(int32_t com)
 {
     // Nothing shown yet.
     static int32_t cur = -1;
@@ -1090,14 +1091,14 @@ void cli_complete(int32_t com)
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_confirm
+// Name:        tui_confirm
 // Description: Get user confirmation.
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
 //              bool bck:           Enable back mode.
 // Return:      inp_t:              G_TRUE / G_FALSE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
-inp_t cli_confirm(const char *msg, const char *hlp, bool bck)
+inp_t tui_confirm(const char *msg, const char *hlp, bool bck)
 {
     const char *btn[] = { tr(S_PRCD), tr(S_SKIP), tr(bck ? S_BACK : S_ABRT),
                           NULL };
@@ -1108,7 +1109,7 @@ inp_t cli_confirm(const char *msg, const char *hlp, bool bck)
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_error
+// Name:        tui_error
 // Description: Show error message, on standard error.
 // Input:       int32_t line:       Line number, 0 when the error is not in
 //                                  the script.
@@ -1116,7 +1117,7 @@ inp_t cli_confirm(const char *msg, const char *hlp, bool bck)
 //              const char *info:   Extra info, e.g. filename, or NULL.
 // Return:      -
 //------------------------------------------------------------------------------
-void cli_error(int32_t line, const char *type, const char *info)
+void tui_error(int32_t line, const char *type, const char *info)
 {
     // Keep the order of what has been shown.
     fflush(stdout);
@@ -1135,14 +1136,14 @@ void cli_error(int32_t line, const char *type, const char *info)
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_effect
+// Name:        tui_effect
 // Description: Show custom screen gradient. There is no screen.
 // Input:       int32_t eff:    Type and position.
 //              int32_t cl1:    Color 1.
 //              int32_t cl2:    Color 2.
 // Return:      -
 //------------------------------------------------------------------------------
-void cli_effect(int32_t eff, int32_t cl1, int32_t cl2)
+void tui_effect(int32_t eff, int32_t cl1, int32_t cl2)
 {
     (void) eff;
     (void) cl1;
@@ -1150,12 +1151,12 @@ void cli_effect(int32_t eff, int32_t cl1, int32_t cl2)
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_closemedia
+// Name:        tui_closemedia
 // Description: Close a (showmedia). Nothing was shown.
 // Input:       int32_t mid:    Media ID.
 // Return:      inp_t:          G_TRUE.
 //------------------------------------------------------------------------------
-inp_t cli_closemedia(int32_t mid)
+inp_t tui_closemedia(int32_t mid)
 {
     (void) mid;
 
@@ -1163,7 +1164,7 @@ inp_t cli_closemedia(int32_t mid)
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_setmedia
+// Name:        tui_setmedia
 // Description: Perform a (setmedia) action. Nothing was shown.
 // Input:       int32_t mid:        Media ID.
 //              int32_t act:        Action, STM_*.
@@ -1171,7 +1172,7 @@ inp_t cli_closemedia(int32_t mid)
 //              const int32_t *val: The number parameter (locate), or NULL.
 // Return:      inp_t:              G_TRUE.
 //------------------------------------------------------------------------------
-inp_t cli_setmedia(int32_t mid, int32_t act, const char *par,
+inp_t tui_setmedia(int32_t mid, int32_t act, const char *par,
                    const int32_t *val)
 {
     (void) mid;
@@ -1183,7 +1184,7 @@ inp_t cli_setmedia(int32_t mid, int32_t act, const char *par,
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_showmedia
+// Name:        tui_showmedia
 // Description: Show a media file. Media can't be shown in text: nothing
 //              is shown.
 // Input:       int32_t *mid:       Out: the media ID.
@@ -1191,7 +1192,7 @@ inp_t cli_setmedia(int32_t mid, int32_t act, const char *par,
 //              int32_t act:        G_* flags.
 // Return:      inp_t:              G_TRUE.
 //------------------------------------------------------------------------------
-inp_t cli_showmedia(int32_t *mid, const char *mda, int32_t act)
+inp_t tui_showmedia(int32_t *mid, const char *mda, int32_t act)
 {
     (void) mda;
     (void) act;
@@ -1204,7 +1205,7 @@ inp_t cli_showmedia(int32_t *mid, const char *mda, int32_t act)
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_query_screen
+// Name:        tui_query_screen
 // Description: Get screen properties. There is no screen: nothing is set.
 // Input:       int32_t *width:     Out: width, not set.
 //              int32_t *height:    Out: height, not set.
@@ -1212,7 +1213,7 @@ inp_t cli_showmedia(int32_t *mid, const char *mda, int32_t act)
 //              int32_t *colors:    Out: number of colors, not set.
 // Return:      -
 //------------------------------------------------------------------------------
-void cli_query_screen(int32_t *width, int32_t *height, int32_t *depth,
+void tui_query_screen(int32_t *width, int32_t *height, int32_t *depth,
                       int32_t *colors)
 {
     (void) width;
@@ -1222,7 +1223,7 @@ void cli_query_screen(int32_t *width, int32_t *height, int32_t *depth,
 }
 
 //------------------------------------------------------------------------------
-// Name:        cli_query_window
+// Name:        tui_query_window
 // Description: Get window properties. There is no window: nothing is set.
 // Input:       int32_t *width:     Out: width, not set.
 //              int32_t *height:    Out: height, not set.
@@ -1232,7 +1233,7 @@ void cli_query_screen(int32_t *width, int32_t *height, int32_t *depth,
 //              int32_t *right:     Out: right border, not set.
 // Return:      -
 //------------------------------------------------------------------------------
-void cli_query_window(int32_t *width, int32_t *height, int32_t *upper,
+void tui_query_window(int32_t *width, int32_t *height, int32_t *upper,
                       int32_t *lower, int32_t *left, int32_t *right)
 {
     (void) width;

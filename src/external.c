@@ -13,8 +13,8 @@
 #include "eval.h"
 #include "external.h"
 #include "file.h"
-#include "gui.h"
 #include "resource.h"
+#include "ui.h"
 #include "util.h"
 #include <stdio.h>
 #include <unistd.h>
@@ -71,7 +71,7 @@ static entry_p h_run(entry_p contxt, const char *pre, const char *dir)
     // Do we need confirmation?
     if(confirm)
     {
-        inp_t grc = gui_confirm(str(prompt), str(help), back != false);
+        inp_t grc = ui_confirm(str(prompt), str(help), back != false);
 
         // Is the back option available?
         if(back)

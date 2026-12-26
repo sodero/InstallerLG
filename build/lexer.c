@@ -3585,7 +3585,7 @@ void yywarn(yyscan_t scanner, entry_p arg, const char *err)
 //              inside its stdio, with '***Break' and rc 20: a file being
 //              copied was left half done under its name. Ctrl-C is handled
 //              instead by MUI, as quit, and by the text based user interface
-//              (cli.c), at its prompts and while copying.
+//              (tui.c), at its prompts and while copying.
 // Input:       -
 // Return:      -
 //------------------------------------------------------------------------------

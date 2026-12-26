@@ -1,7 +1,7 @@
 //------------------------------------------------------------------------------
 // gui.h:
 //
-// MUI based GUI
+// MUI based GUI, used through the ui_* functions (ui.h).
 //------------------------------------------------------------------------------
 // Copyright (C) 2018-2026 The InstallerLG contributors
 // Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1
