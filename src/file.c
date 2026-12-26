@@ -5772,10 +5772,16 @@ entry_p n_tooltype(entry_p contxt)
         R_NUM(LG_FALSE);
     }
 
-    // The (noposition) and (setposition) options are mutually exclusive.
+    // The (noposition) and (setposition) options are mutually exclusive. The
+    // CBM installer 44.10 takes both without an error and leaves the icon as
+    // it was. So do we, unless @strict is set.
     if(opt(contxt, OPT_NOPOSITION) && opt(contxt, OPT_SETPOSITION))
     {
-        ERR(ERR_OPTION_MUTEX, "noposition/setposition");
+        if(get_num(contxt, "@strict"))
+        {
+            ERR(ERR_OPTION_MUTEX, "noposition/setposition");
+        }
+
         R_NUM(LG_FALSE);
     }
 
