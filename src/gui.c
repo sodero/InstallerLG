@@ -1786,12 +1786,25 @@ MUIDSP IGAskFile(Class *cls, Object *obj, struct MUIP_IG_AskFile *msg)
 //                    Confirm - User confirmation
 // Return:            G_TRUE / G_ABORT / G_EXIT / G_ERR.
 //------------------------------------------------------------------------------
+#if defined(__amigaos3__) && !defined(LG_TEST)
+// The copy profile in file.c (experimental/perf, #274).
+uint64_t prof_now(void);
+void prof_add(int key, uint64_t start);
+# define GPROF_IN(v) uint64_t v = prof_now()
+# define GPROF_OUT(k, v) prof_add(k, v)
+#else
+# define GPROF_IN(v)
+# define GPROF_OUT(k, v)
+#endif
+
 MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
                         struct MUIP_IG_CopyFilesStart *msg)
 {
     struct IGData *my = INST_DATA(cls, obj);
     pnode_p cur = (pnode_p) msg->List, lst = cur;
     int n = 0;
+
+    GPROF_IN(gp_fill);
 
     // No redraws while the list fills up.
     if(msg->Confirm)
@@ -1832,6 +1845,8 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
         set(my->List, MUIA_List_Quiet, FALSE);
     }
 
+    GPROF_OUT(19, gp_fill);
+
     // Install timer to give the user a chance to abort.
     DoMethod(_app(obj), MUIM_Application_AddInputHandler, &my->Ticker);
     Copying = true;
@@ -1859,13 +1874,16 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
             else
             {
                 // Wait for 'Proceed', 'Skip' or 'Abort'.
+                GPROF_IN(gp_wait);
                 rc = IGTrans(IGWait(obj, MUIV_IG_ProceedRun, 3));
+                GPROF_OUT(20, gp_wait);
             }
 
             // Did the user confirm?
             if(rc == G_TRUE)
             {
                 LONG id = MUIV_List_NextSelected_Start, pos = 0;
+                GPROF_IN(gp_tag);
 
                 // The list has the files in the order of 'our' list, one
                 // entry each: entry n is file node n. Selected entries come
@@ -1918,6 +1936,8 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
                         cur->type = 1;
                     }
                 }
+
+                GPROF_OUT(21, gp_tag);
             }
             else
             {
@@ -2060,7 +2080,9 @@ MUIDSP IGCopyFilesEnd(Class *cls, Object *obj)
     Copying = false;
 
     // Leave the file list the way we found it (empty).
+    GPROF_IN(gp_clear);
     DoMethod(my->List, MUIM_List_Clear);
+    GPROF_OUT(22, gp_clear);
 
     // Always true.
     return (IPTR) G_TRUE;
