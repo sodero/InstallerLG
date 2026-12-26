@@ -1956,8 +1956,9 @@ static inp_t h_copyfile_reset(entry_p contxt, const char *icon)
 }
 
 //------------------------------------------------------------------------------
-// The icon that (infos) copies with a file of (copyfiles) is no entry of its
-// list, so it isn't logged, see h_copyfile() and pnode_t.
+// The icon that (infos) copies with a file in a drawer that (copyfiles) copies
+// as a whole isn't logged, see h_copyfile() and pnode_t. Like the CBM
+// installer, that of an entry of its list is, as a line of its own.
 //------------------------------------------------------------------------------
 static const struct pnode_t h_quiet = { .met = false, .top = false };
 
@@ -2240,7 +2241,7 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
             // Recur to copy icon. If info.[...].info exist, they will all be
             // copied as well.
             grc = h_copyfile(contxt, icon, copy, bck, sln, false,
-                             fnd ? &h_quiet : NULL);
+                             fnd && !fnd->top ? &h_quiet : NULL);
 
             // Reset icon position?
             if(grc == G_TRUE && pos && opt(contxt, OPT_NOPOSITION))
