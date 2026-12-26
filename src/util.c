@@ -1268,9 +1268,11 @@ void set_str(entry_p contxt, char *var, char *val)
     if(sym && sym->type == SYMBOL && sym->resolved &&
        sym->resolved->type == STRING)
     {
-        // Taking ownership of 'val'.
+        // Taking ownership of 'val', a C string: it has no length in bytes
+        // (issue #355).
         free(sym->resolved->name);
         sym->resolved->name = val;
+        sym->resolved->id = 0;
         return;
     }
 

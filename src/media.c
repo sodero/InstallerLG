@@ -257,6 +257,16 @@ static int32_t h_create_id(entry_p contxt, int32_t mid)
     {
         if(!strcasecmp((*sym)->name, var) && (*sym)->resolved)
         {
+            // The ID is a number. A string's name goes, as its id would be
+            // taken for its length in bytes (issue #355), and num() reads the
+            // name of a string, not its id.
+            if((*sym)->resolved->type == STRING)
+            {
+                free((*sym)->resolved->name);
+                (*sym)->resolved->name = NULL;
+                (*sym)->resolved->type = NUMBER;
+            }
+
             (*sym)->resolved->id = mid;
             return LG_TRUE;
         }

@@ -75,6 +75,96 @@ entry_p new_number(int32_t num)
 }
 
 //------------------------------------------------------------------------------
+// String literals with a NUL in them and their lengths in bytes, from the lexer
+// (nul_note) until new_string() takes them (h_nul_take). Two, as the parser may
+// read the next token before it makes a STRING of the one before. Emptied when
+// the script has been parsed (nul_forget), so that a literal that never became
+// a STRING, the format string of a (fmt) call, can't give its length to a later
+// allocation at the same address.
+//------------------------------------------------------------------------------
+static struct { const char *name; int32_t len; } h_nul[2];
+
+//------------------------------------------------------------------------------
+// Name:        nul_note
+// Description: Note the length in bytes of a string literal with a NUL in it,
+//              for new_string(). Like the CBM installer, (textfile) writes all
+//              of it (issue #355); anything else stops at the first NUL.
+// Input:       const char *name:   The string, as the lexer made it.
+//              size_t len:         Its length in bytes.
+// Return:      -
+//------------------------------------------------------------------------------
+void nul_note(const char *name, size_t len)
+{
+    // Take a free slot, or drop the older note.
+    if(h_nul[0].name && h_nul[1].name)
+    {
+        h_nul[0] = h_nul[1];
+        h_nul[1].name = NULL;
+    }
+
+    size_t slot = h_nul[0].name ? 1 : 0;
+    h_nul[slot].name = name;
+    h_nul[slot].len = (int32_t) len;
+}
+
+//------------------------------------------------------------------------------
+// Name:        nul_forget
+// Description: Forget all notes of nul_note(), once the script is parsed.
+// Input:       -
+// Return:      -
+//------------------------------------------------------------------------------
+void nul_forget(void)
+{
+    h_nul[0].name = h_nul[1].name = NULL;
+}
+
+//------------------------------------------------------------------------------
+// Name:        nul_strdup
+// Description: Copy the name of an entry: all of a STRING with a NUL in it, its
+//              id + 1 bytes (issue #355), the C string of anything else.
+// Input:       entry_p entry:  The entry, with a name.
+// Return:      char *:         The copy, or NULL if out of memory.
+//------------------------------------------------------------------------------
+char *nul_strdup(entry_p entry)
+{
+    // Validate input.
+    LG_ASSERT(entry && entry->name, NULL);
+
+    size_t len = entry->type == STRING && entry->id > 0 ? (size_t) entry->id :
+                 strlen(entry->name);
+
+    char *copy = DBG_ALLOC(malloc(len + 1));
+
+    if(copy)
+    {
+        memcpy(copy, entry->name, len + 1);
+    }
+
+    return copy;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_nul_take
+// Description: new_string() helper. The length in bytes nul_note() noted for a
+//              string, which is forgotten then.
+// Input:       const char *name:   The string.
+// Return:      int32_t:            The length, or 0 if none was noted.
+//------------------------------------------------------------------------------
+static int32_t h_nul_take(const char *name)
+{
+    for(size_t slot = 0; slot < 2; slot++)
+    {
+        if(h_nul[slot].name == name)
+        {
+            h_nul[slot].name = NULL;
+            return h_nul[slot].len;
+        }
+    }
+
+    return 0;
+}
+
+//------------------------------------------------------------------------------
 // Name:        new_string
 // Description: Allocate STRING.
 // Input:       char *name:    A pointer to a null terminated string. The string
@@ -89,9 +179,11 @@ entry_p new_string(char *name)
 
     if(DBG_ADDR(name) && entry)
     {
-        // The value of a string equals its name.
+        // The value of a string equals its name. A literal with a NUL in it
+        // has its length in bytes as id (issue #355); others have 0.
         entry->type = STRING;
         entry->name = name;
+        entry->id = h_nul_take(name);
         return entry;
     }
 

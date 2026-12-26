@@ -9,3 +9,5 @@
 (set @strict 0) (strlen a) ; "","","0",""
 (set @strict 0) (strlen ("1%ld" a)) ; "","","1",""
 (strlen ("l%ld" (strlen $f))) ; "","","2",""
+(strlen "a\\\\0b") ; "","","1",""
+(cat (= "\\\\0" "") (= "a\\\\0b" "a")) ; "","","11",""

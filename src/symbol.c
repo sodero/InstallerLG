@@ -31,10 +31,10 @@ static entry_p h_copy_deep(entry_p entry)
     // Do a straight copy of everything.
     memmove(copy, entry, sizeof(entry_t));
 
-    // Copy string value if there is one.
+    // Copy string value if there is one, all of a string with a NUL in it.
     if(entry->name)
     {
-        copy->name = DBG_ALLOC(strdup(entry->name));
+        copy->name = nul_strdup(entry);
 
         if(!copy->name && PANIC(entry))
         {

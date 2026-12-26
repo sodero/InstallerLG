@@ -109,9 +109,10 @@ static bool h_param_set(entry_p par, entry_p val)
         return false;
     }
 
-    // Copy and free the resources from the last invocation, if any.
+    // Copy and free the resources from the last invocation, if any. All of a
+    // string with a NUL in it is copied (issue #355).
     memmove(res, val, sizeof(entry_t));
-    res->name = res->name ? DBG_ALLOC(strdup(res->name)) : NULL;
+    res->name = res->name ? nul_strdup(val) : NULL;
     res->parent = par;
     del(par->resolved);
     par->resolved = res;

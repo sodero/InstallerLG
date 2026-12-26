@@ -28,6 +28,14 @@ entry_p new_custom(char *name, int32_t line, entry_p sym, entry_p chl);
 entry_p new_native(char *name, int32_t line, call_t call, entry_p chl, type_t type);
 
 //------------------------------------------------------------------------------
+// String literals with a NUL in them: their lengths in bytes, from the lexer to
+// new_string() (issue #355).
+//------------------------------------------------------------------------------
+void nul_note(const char *name, size_t len);
+void nul_forget(void);
+char *nul_strdup(entry_p entry);
+
+//------------------------------------------------------------------------------
 // Utility functions.
 //------------------------------------------------------------------------------
 void del(entry_p entry);

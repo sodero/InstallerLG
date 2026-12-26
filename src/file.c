@@ -4953,7 +4953,14 @@ static void h_textfile_append(entry_p *all, FILE *dst)
     {
         if((*cur)->type != OPTION)
         {
-            fputs(str(*cur), dst);
+            // Like the CBM installer, write all of a string with a NUL in it,
+            // (append "\0\0"); its length in bytes is its id (issue #355).
+            entry_p val = resolve(*cur);
+            const char *txt = str(val);
+            size_t len = val->type == STRING && val->id > 0 ? (size_t) val->id :
+                         strlen(txt);
+
+            (void) fwrite(txt, 1, len, dst);
         }
     }
 }

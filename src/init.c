@@ -372,6 +372,9 @@ static void init_welcome(entry_p contxt)
 //------------------------------------------------------------------------------
 entry_p init(entry_p contxt)
 {
+    // The script is parsed. Literals with a NUL in them are STRINGs by now.
+    nul_forget();
+
     // We should have at least one child. If we don't, we're out of memory.
     if(!c_sane(contxt, 1) || !s_sane(contxt, 0))
     {

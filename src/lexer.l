@@ -8,6 +8,7 @@
 /* Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1                                                                                                                             */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 
+#include "alloc.h"
 #include "args.h"
 #include "error.h"
 #include "eval.h"
@@ -457,6 +458,7 @@ int main(int argc, char **argv)
 
                 // 1 on syntax error, 0 on success.
                 ret = yyparse(lexer);
+                nul_forget();
 
                 #ifndef AMIGA
                 (void) ret;
@@ -608,6 +610,13 @@ static char *strduptr(const char *str)
                 out[io++] = str[i];
             }
         }
+    }
+
+    // A NUL in the string, \0, \000 or \x00: new_string() gives the STRING its
+    // length in bytes, which (textfile) writes as the CBM installer does.
+    if(strlen(out) < io)
+    {
+        nul_note(out, io);
     }
 
     return out;
