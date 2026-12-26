@@ -1976,11 +1976,35 @@ static FILE *h_copybuf(FILE *file)
 static bool h_delete_perm(const char *name);
 
 //------------------------------------------------------------------------------
-// Name:        h_fopen_look
+// Name:        h_fopen_type, h_fopen_as, h_fopen_look
 // Description: Decl. needed by h_copyfile(). See description further down.
 //------------------------------------------------------------------------------
+static int32_t h_fopen_type(const char *name, int32_t *prm, meta_t *met);
+static FILE *h_fopen_as(entry_p contxt, const char *name, const char *mode,
+                        bool force, int32_t type, int32_t prm);
 static FILE *h_fopen_look(entry_p contxt, const char *name, const char *mode,
                           bool force, meta_t *met);
+
+//------------------------------------------------------------------------------
+// Name:        h_delete_perm_bits
+// Description: h_delete_perm() of a file or dir whose protection bits are
+//              known, from h_fopen_type(): on the Amiga without looking again
+//              (#274).
+// Input:       const char *name:   File / dir to check.
+//              int32_t prm:        Its protection bits.
+// Return:      bool:               'true' if deletable, 'false' otherwise.
+//------------------------------------------------------------------------------
+static bool h_delete_perm_bits(const char *name, int32_t prm)
+{
+    #if defined(AMIGA)
+    (void) name;
+    return (prm & FIBF_DELETE) == 0 && (prm & FIBF_WRITE) == 0;
+    #else
+    // The bits don't say it elsewhere, as h_delete_perm() explains.
+    (void) prm;
+    return h_delete_perm(name);
+    #endif
+}
 
 //------------------------------------------------------------------------------
 // Name:        h_copyfile
@@ -2072,18 +2096,25 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
         return G_TRUE;
     }
 
+    // One look at the destination (#274): is it there, and its protection
+    // bits, for the check below and for opening it. Looked at again only if
+    // the bits are changed below.
+    int32_t dpr = 0, dty = h_fopen_type(dst, &dpr, NULL);
+    bool again = false;
+
     // Is there an existing destination file that is protected from writing or
     // deletion? Like (delete), look at the protection bits: on the Amiga,
     // access() passes such a file, and (force) and (askuser) never got a say.
     // The CBM installer asks "The file ... is protected from deletion. Can the
     // file be deleted and/or overwritten?" there (issue #265).
-    if(!DBG_ZERO(access(dst, F_OK)) && !h_delete_perm(dst))
+    if(dty != LG_NONE && !h_delete_perm_bits(dst, dpr))
     {
         // No need to ask if only (force).
         if(opt(contxt, OPT_FORCE) && !opt(contxt, OPT_ASKUSER))
         {
             // Unprotect file.
             (void) chmod(dst, POSIX_RWX_MASK);
+            again = true;
         }
         else
         // Confirm if (askuser) unless we're running in novice mode and (force)
@@ -2095,6 +2126,7 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
             {
                 // Unprotect file.
                 (void) chmod(dst, POSIX_RWX_MASK);
+                again = true;
             }
             else
             {
@@ -2106,7 +2138,8 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     }
 
     // Create / overwrite file.
-    FILE *dest = h_copybuf(DBG_FOPEN(h_fopen(contxt, dst, "w", false)));
+    FILE *dest = h_copybuf(DBG_FOPEN(again ? h_fopen(contxt, dst, "w", false) :
+                           h_fopen_as(contxt, dst, "w", false, dty, dpr)));
 
     if(!dest)
     {
@@ -5137,6 +5170,25 @@ static FILE *h_fopen_look(entry_p contxt, const char *name, const char *mode,
 
     // Type and permissions in one look (#274).
     int32_t prm = 0, type = h_fopen_type(name, &prm, met);
+    return h_fopen_as(contxt, name, mode, force, type, prm);
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_fopen_as
+// Description: h_fopen() of a file that h_fopen_type() has looked at (#274).
+// Input:       entry_p contxt:     Execution context.
+//              const char *name:   File name.
+//              const char *mode:   Mode (fopen).
+//              bool force:         Change file permissions if necessary.
+//              int32_t type:       LG_NONE/LG_FILE/LG_DIR, from h_fopen_type().
+//              int32_t prm:        Its protection bits, from h_fopen_type().
+// Return:      FILE *:             File handle on success, NULL otherwise.
+//------------------------------------------------------------------------------
+static FILE *h_fopen_as(entry_p contxt, const char *name, const char *mode,
+                        bool force, int32_t type, int32_t prm)
+{
+    // Validate input.
+    LG_ASSERT(contxt && name && mode, NULL);
 
     if(type == LG_DIR)
     {
