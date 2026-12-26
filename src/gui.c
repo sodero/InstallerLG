@@ -984,7 +984,15 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
             if(notif == MUIV_IG_Tick)
             {
                 my->WaitRange = 0;
-                return MUIV_IG_Tick;
+
+                // A resize that has come in may need a move (effect), as
+                // below.
+                h_window_keep();
+
+                // Ctrl-C ends the install, as it did when the copy waited
+                // for a tick, Ctrl-C included (below).
+                return (SetSignal(0, SIGBREAKF_CTRL_C) & SIGBREAKF_CTRL_C) ?
+                       0 : MUIV_IG_Tick;
             }
 
             sig = Wait(sig | SIGBREAKF_CTRL_C);
