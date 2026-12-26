@@ -54,7 +54,22 @@ typedef struct
     struct DateStamp date;      // Date.
     char note[80];              // Comment, as fib_Comment.
     #endif
+    bool same;                  // The copy has the bits already, see h_newprm.
 } meta_t;
+
+//------------------------------------------------------------------------------
+// The protection bits a new file gets where n_copyfiles() copies to, found on
+// the first file it makes there (#274). The file system decides them, the same
+// each time (0, ----rwed, on FFS and RAM:), so a later new file whose source
+// has those bits, the archive bit aside, has them already, and h_copy_meta()
+// needn't set them: one DOS packet less a file. Only within n_copyfiles().
+//------------------------------------------------------------------------------
+static struct
+{
+    bool on;                    // In n_copyfiles().
+    bool known;                 // prm is found.
+    int32_t prm;                // The bits of a new file.
+} h_newprm;
 
 //------------------------------------------------------------------------------
 // (expandpath <path>)
@@ -1818,7 +1833,10 @@ static void h_copy_meta(entry_p contxt, const char *src, const char *dst,
 {
     if(met && met->ok)
     {
-        (void) h_protect_set(contxt, dst, met->prm & ~FIBF_ARCHIVE);
+        if(!met->same)
+        {
+            (void) h_protect_set(contxt, dst, met->prm & ~FIBF_ARCHIVE);
+        }
 
         #if defined(AMIGA) && !defined(LG_TEST)
         if(*met->note)
@@ -2266,6 +2284,21 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
 
         free(icon);
     }
+
+    // A new file: has it got the source's bits already? See h_newprm.
+    #if defined(AMIGA)
+    if(h_newprm.on && dty == LG_NONE && met.ok)
+    {
+        if(h_newprm.known)
+        {
+            met.same = (met.prm & ~FIBF_ARCHIVE) == h_newprm.prm;
+        }
+        else
+        {
+            h_newprm.known = h_protect_get(contxt, dst, &h_newprm.prm);
+        }
+    }
+    #endif
 
     // Preserve file permissions, comment and date. Like the CBM installer,
     // clear the archive bit: the copy is a new file that hasn't been
@@ -2916,6 +2949,10 @@ entry_p n_copyfiles(entry_p contxt)
         // makes it first (0x596e).
         bool made = false;
 
+        // The bits of a new file there are found anew, see h_newprm.
+        h_newprm.on = true;
+        h_newprm.known = false;
+
         // For all files / dirs in list, copy / create.
         for(; cur && grc == G_TRUE; cur = cur->next)
         {
@@ -2996,6 +3033,8 @@ entry_p n_copyfiles(entry_p contxt)
         {
             h_preserve_metainfo(contxt, tree);
         }
+
+        h_newprm.on = false;
     }
 
     // GUI and event teardown.
