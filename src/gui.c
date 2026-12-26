@@ -775,6 +775,11 @@ static bool Asleep;
 // The button pager (IGData's Bottom), for IGWait: an answer hides the buttons.
 static Object *Buttons;
 
+// The buttons IGWait waits for, while it waits for an answer, for the ARexx
+// port: the return id of the first one and how many (0 the rest of the time);
+// and the one an ARexx command pressed (h_rexx_press), until IGWait has it.
+static IPTR WaitFirst, WaitRange, Pressed;
+
 // Is (copyfiles) copying (IGCopyFilesStart to IGCopyFilesEnd)? A confirmation
 // it asks for meanwhile, such as whether to overwrite a file, interrupts its
 // progress page, which IGConfirm puts back afterwards.
@@ -785,6 +790,27 @@ static bool Copying;
 static IPTR Place;
 static LONG PlaceW, PlaceH;
 static void h_window_keep(void);
+
+//------------------------------------------------------------------------------
+// IGInput - [PRIVATE] MUI's input for IGWait, or the button an ARexx command
+//           pressed meanwhile: the port answers commands in MUI's input loop.
+//           Not as MUIM_Application_ReturnID, which holds one id: a tick of
+//           the copying in the same round would take its place.
+// Input:    IPTR *sig: As MUIM_Application_NewInput.
+// Return:   As MUIM_Application_NewInput.
+//------------------------------------------------------------------------------
+static IPTR IGInput(Object *obj, IPTR *sig)
+{
+    IPTR ret = DoMethod(_app(obj), MUIM_Application_NewInput, sig);
+
+    if(Pressed)
+    {
+        ret = Pressed;
+        Pressed = 0;
+    }
+
+    return ret;
+}
 
 //------------------------------------------------------------------------------
 // IGWait - [PRIVATE] Wait for notification(s)
@@ -860,7 +886,10 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
         }
     }
 
-    ret = DoMethod(_app(obj), MUIM_Application_NewInput, &sig);
+    // Waiting for an answer, which the ARexx port may give too.
+    WaitFirst = notif;
+    WaitRange = range;
+    ret = IGInput(obj, &sig);
 
     // Enter message loop.
     while(ret != (IPTR) MUIV_Application_ReturnID_Quit)
@@ -873,6 +902,9 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
             {
                 continue;
             }
+
+            // No longer waiting.
+            WaitRange = 0;
 
             if(ret == MUIV_IG_Tick)
             {
@@ -933,13 +965,14 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
         }
 
         // Get new input.
-        ret = DoMethod(_app(obj), MUIM_Application_NewInput, &sig);
+        ret = IGInput(obj, &sig);
 
         // A resize that has come in may need a move (effect).
         h_window_keep();
     }
 
     // Quit application.
+    WaitRange = 0;
     return 0;
 }
 
@@ -6010,7 +6043,8 @@ static inp_t h_init_fail(const char *why, const char *what, long line)
 // copy, and replies as soon as its hook returns: no command can wait for the
 // next page (issue #252); a client asks PAGE until its number has grown.
 //------------------------------------------------------------------------------
-enum { R_PAGE, R_TEXT, R_SCRIPT, R_APPNAME, R_ITEMS, R_GET, R_LAST };
+enum { R_PAGE, R_TEXT, R_SCRIPT, R_APPNAME, R_ITEMS, R_GET, R_PROCEED, R_SKIP,
+       R_BACK, R_ABORT, R_LAST };
 
 #ifdef __MORPHOS__
 static IPTR h_rexx(void);
@@ -6098,12 +6132,92 @@ static const char *h_rexx_items(void)
 }
 
 //------------------------------------------------------------------------------
+// h_rexx_press - [PRIVATE] Press a button of the page that waits for an answer,
+//                for PROCEED, SKIP, BACK and ABORT, as a click does: IGWait
+//                gets it once the command has its reply. ABORT and BACK are
+//                the same button, named by the page.
+// Input:         cmd - R_PROCEED, R_SKIP, R_BACK or R_ABORT.
+//                num - The page meant, from PAGE, or NULL for the one up.
+// Return:        RC 0; 5 when no page waits for an answer (yet), or it isn't
+//                page num; 10 when num isn't a number or the page has no such
+//                button, such as PROCEED on an ASKBOOL page.
+//------------------------------------------------------------------------------
+static IPTR h_rexx_press(IPTR cmd, const char *num)
+{
+    IPTR off = FALSE;
+
+    if(num)
+    {
+        char *end = NULL;
+        unsigned long pag = strtoul(num, &end, 10);
+
+        if(*num < '0' || *num > '9' || *end)
+        {
+            return 10;
+        }
+
+        if(pag != h_page_num)
+        {
+            return 5;
+        }
+    }
+
+    // A page that waits for an answer, whose buttons can be clicked.
+    if(!WaitRange || (Buttons && get(Buttons, MUIA_Disabled, &off) && off))
+    {
+        return 5;
+    }
+
+    for(IPTR id = WaitFirst; id < WaitFirst + WaitRange; id++)
+    {
+        Object *but = (Object *) DoMethod(Win, MUIM_FindUData, id);
+        const char *txt = NULL;
+        IPTR is = 0;
+
+        switch(id)
+        {
+            case MUIV_IG_Proceed:
+            case MUIV_IG_ProceedRun:
+            case MUIV_IG_Ok:
+                is = R_PROCEED;
+                break;
+
+            case MUIV_IG_SkipRun:
+                is = R_SKIP;
+                break;
+
+            case MUIV_IG_Abort:
+            case MUIV_IG_AbortRun:
+            case MUIV_IG_AbortYes:
+            case MUIV_IG_AbortOnly:
+                // 'Abort', or 'Back' where the script can go back.
+                is = but && get(but, MUIA_Text_Contents, &txt) && txt &&
+                     !strcmp(txt, tr(S_BACK)) ? R_BACK : R_ABORT;
+                break;
+
+            default:
+                // The ticks of the copying, the two answers of an ASKBOOL.
+                continue;
+        }
+
+        if(but && is == cmd)
+        {
+            Pressed = id;
+            return 0;
+        }
+    }
+
+    return 10;
+}
+
+//------------------------------------------------------------------------------
 // h_rexx - [PRIVATE] Answer an ARexx command, refer to h_rexx_cmd. Called as a
 //          hook (in a0, the application in a2, the arguments in a1), as a
 //          dispatcher is.
 // Return:  RC 0, the answer in MUIA_Application_RexxString; 10 when a
-//          command other than GET is given arguments, they take none, or GET
-//          none; 5 when GET names no variable of the script.
+//          command that reads is given arguments, they take none, or GET
+//          none; 5 when GET names no variable of the script. PROCEED, SKIP,
+//          BACK and ABORT: refer to h_rexx_press.
 //------------------------------------------------------------------------------
 // cppcheck-suppress constParameterCallback
 static IPTR h_rexx(DISPATCH_ARGS)
@@ -6115,10 +6229,18 @@ static IPTR h_rexx(DISPATCH_ARGS)
     const char *ans = "";
     IPTR cmd = (IPTR) hook->h_Data;
 
-    // No arguments but GET's: anything after the command is in ARGS/M.
-    if(cmd != R_GET && arg && arg[0] && *((STRPTR *) arg[0]))
+    // The commands before GET take no arguments: anything after the command
+    // is in ARGS/M.
+    if(cmd < R_GET && arg && arg[0] && *((STRPTR *) arg[0]))
     {
         return 10;
+    }
+
+    // A button, of the page given if one is.
+    if(cmd > R_GET)
+    {
+        set(obj, MUIA_Application_RexxString, "");
+        return h_rexx_press(cmd, arg ? (const char *) arg[0] : NULL);
     }
 
     switch(cmd)
@@ -6183,6 +6305,10 @@ static struct MUI_Command h_rexx_cmd[] =
     { "APPNAME", "ARGS/M", 1, &h_rexx_hook[R_APPNAME], { 0 } },
     { "ITEMS", "ARGS/M", 1, &h_rexx_hook[R_ITEMS], { 0 } },
     { "GET", "VAR", 1, &h_rexx_hook[R_GET], { 0 } },
+    { "PROCEED", "PAGE", 1, &h_rexx_hook[R_PROCEED], { 0 } },
+    { "SKIP", "PAGE", 1, &h_rexx_hook[R_SKIP], { 0 } },
+    { "BACK", "PAGE", 1, &h_rexx_hook[R_BACK], { 0 } },
+    { "ABORT", "PAGE", 1, &h_rexx_hook[R_ABORT], { 0 } },
     { NULL, NULL, 0, NULL, { 0 } }
 };
 

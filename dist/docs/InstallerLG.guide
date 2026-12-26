@@ -191,12 +191,28 @@ SHOW, HIDE and QUIT (the same as closing the window), it answers these:
            \@default-dest'. A number comes as its digits. RC 5 if the
            script has no such variable.
 
+These press a button of the page, as a click does:
+
+  PROCEED  Proceed, or OK where a page has only that button.
+  SKIP     Skip, on a CONFIRM page.
+  BACK     Back, on a page of a script that can go back.
+  ABORT    Abort. On the COPYFILES page the copying stops at its next
+           check, as it does for a click.
+
+Each takes the number PAGE gave, e.g. 'PROCEED 7', and presses the
+button only if page 7 is up. RC 5 if that page isn't up, or no page
+waits for an answer yet: right after PAGE has a new number, the page
+may still be laid out. RC 10 if the page has no such button, such as
+PROCEED on an ASKBOOL page, whose buttons the script names, and for a
+number that isn't one. The script goes on once the command has its
+reply.
+
 The kinds of pages are WELCOME, SETTINGS (pretend and log, after the
 welcome), MESSAGE, ASKCHOICE, ASKOPTIONS, ASKBOOL, ASKSTRING,
 ASKNUMBER, ASKFILE, ASKDIR, CONFIRM, COPYFILES (from its list to the
-end of the copying), WORKING, FINISH and ABORT. The commands but GET
-take no arguments: given any, RC is 10, as it is for a GET without a
-variable.
+end of the copying), WORKING, FINISH and ABORT. PAGE, TEXT, SCRIPT,
+APPNAME and ITEMS take no arguments: given any, RC is 10, as it is for
+a GET without a variable.
 
 InstallerLG answers a command when it waits for the user: on a page,
 or between blocks while it copies files. While a script runs a
@@ -222,7 +238,18 @@ PAGE until the number has grown:
     SAY kind num RESULT
 
 It ends with 20 if InstallerLG isn't running, and with 5 if the
-installation ends before there is a new page.
+installation ends before there is a new page. To go on from that page,
+press Proceed on it, and ask again while RC is 5 and the page is
+still up:
+
+    'PROCEED' num
+    DO WHILE RC = 5
+        CALL Delay(5)
+        'PAGE'
+        PARSE VAR RESULT kind now
+        IF now ~= num THEN LEAVE
+        'PROCEED' num
+    END
 
 @ENDNODE
 
