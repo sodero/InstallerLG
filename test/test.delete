@@ -224,3 +224,4 @@
 (delopts "force") (delopts "nofail") (delete "_dl_") ; "touch _dl_ && chmod a-w _dl_","","0","test -f _dl_ && rm -f _dl_"
 (delopts "force") (delopts) (delete "_dl_") ; "touch _dl_ && chmod a-w _dl_","","1","test ! -f _dl_"
 (user 2) (delete "_df_" (confirm) (prompt "p") (help "h")) (+ 7) ; "touch _df_","abort|","p [Proceed] / Skip / Abort / ? > abort 0","test -e _df_ && rm _df_"
+(onerror (cat @ioerr)) (delete "_dro_/f") ; "rm -Rf _dro_ && mkdir _dro_ && touch _dro_/f && chmod 555 _dro_","","Line 1: Could not delete file '_dro_/f' 222","chmod 755 _dro_ && test -f _dro_/f && rm -Rf _dro_"
