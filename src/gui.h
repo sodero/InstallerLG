@@ -1,7 +1,7 @@
 //------------------------------------------------------------------------------
 // gui.h:
 //
-// MUI based GUI, or the text based user interface (cli.h) in the builds that
+// MUI based GUI, or the text based user interface (tui.h) in the builds that
 // don't have MUI.
 //------------------------------------------------------------------------------
 // Copyright (C) 2018-2026 The InstallerLG contributors
@@ -99,33 +99,33 @@ inp_t gui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst, bool cn
 #if !defined(AMIGA) || defined(LG_TEST)
 // Builds without MUI, the host and test builds, have only the text based user
 // interface, as if NOGUI were always given.
-#include "cli.h"
-#define gui_exit cli_exit
-#define gui_complete cli_complete
-#define gui_abort cli_abort
-#define gui_error cli_error
-#define gui_copyfiles_end cli_copyfiles_end
-#define gui_effect cli_effect
-#define gui_query_screen cli_query_screen
-#define gui_query_window cli_query_window
-#define gui_closemedia cli_closemedia
-#define gui_setmedia cli_setmedia
-#define gui_showmedia cli_showmedia
-#define gui_init cli_init
-#define gui_message cli_message
-#define gui_finish cli_finish
-#define gui_working cli_working
-#define gui_bool cli_bool
-#define gui_string cli_string
-#define gui_choice cli_choice
-#define gui_options cli_options
-#define gui_number cli_number
-#define gui_welcome cli_welcome
-#define gui_askdir cli_askdir
-#define gui_askfile cli_askfile
-#define gui_confirm cli_confirm
-#define gui_copyfiles_setcur cli_copyfiles_setcur
-#define gui_copyfiles_start cli_copyfiles_start
+#include "tui.h"
+#define gui_exit tui_exit
+#define gui_complete tui_complete
+#define gui_abort tui_abort
+#define gui_error tui_error
+#define gui_copyfiles_end tui_copyfiles_end
+#define gui_effect tui_effect
+#define gui_query_screen tui_query_screen
+#define gui_query_window tui_query_window
+#define gui_closemedia tui_closemedia
+#define gui_setmedia tui_setmedia
+#define gui_showmedia tui_showmedia
+#define gui_init tui_init
+#define gui_message tui_message
+#define gui_finish tui_finish
+#define gui_working tui_working
+#define gui_bool tui_bool
+#define gui_string tui_string
+#define gui_choice tui_choice
+#define gui_options tui_options
+#define gui_number tui_number
+#define gui_welcome tui_welcome
+#define gui_askdir tui_askdir
+#define gui_askfile tui_askfile
+#define gui_confirm tui_confirm
+#define gui_copyfiles_setcur tui_copyfiles_setcur
+#define gui_copyfiles_start tui_copyfiles_start
 #endif
 
 #endif

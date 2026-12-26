@@ -17,7 +17,7 @@ when building. Testing on AROS is not supported yet.
 
 The NOGUI switch, e.g. 'Installer MyScript NOGUI', runs the installer in the
 shell instead of in a window: a text based user interface on standard input and
-output (src/cli.c) that every build has. Builds without MUI, such as the Linux
+output (src/tui.c) that every build has. Builds without MUI, such as the Linux
 build and builds with LG_TEST, always run that way. All tests do. A test line
 is a script, a ';' and four fields: a shell command run before the test, the
 answers on standard input, each one ending with '|' for Enter, the expected
