@@ -29,3 +29,4 @@
 (rename "_rn_" "_rm_" (confirm) (prompt "p") (help "h")) ; "rm -Rf _rm_ && touch _rn_","","-1","rm -Rf _rm_ _rn_"
 (rename "_rn_" "_rm_" (confirm 4) (prompt "p") (help "h")) ; "rm -Rf _rm_ && touch _rn_","","-1","rm -Rf _rm_ _rn_"
 (user 2) (rename "_rn_" "_rm_" (confirm) (prompt "%s %s %s %s") (help "h")) ; "rm -Rf _rm_ && touch _rn_","|","%s %s %s %s [Proceed] / Skip / Abort / ? > -1","rm -Rf _rm_ _rn_"
+(user 2) (rename "_ra_" "_rb_" (confirm) (prompt "p") (help "h")) ; "touch _ra_","s|","p [Proceed] / Skip / Abort / ? > s 0","test -e _ra_ && test ! -e _rb_ && rm _ra_"

@@ -45,3 +45,4 @@
 (set @strict 0) (tooltype (dest "dest") (setposition -1 -1)) ; "","","sp:dest:-2147483648:-2147483648 1",""
 (set @strict 0) (tooltype (dest "dest") (setposition -1 5)) ; "","","sp:dest:-2147483648:5 1",""
 (set @strict 0) (tooltype (dest "dest") (setposition -2 -2)) ; "","","sp:dest:-2:-2 1",""
+(user 2) (tooltype (dest "_tt_") (settooltype "A" "1") (confirm) (prompt "p") (help "h")) ; "","s|","p [Proceed] / Skip / Abort / ? > s 0",""
