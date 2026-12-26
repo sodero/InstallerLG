@@ -1,8 +1,9 @@
 //------------------------------------------------------------------------------
 // cli.c:
 //
-// Text based user interface, used instead of MUI with the NOGUI switch. The
-// gui_* functions of gui.c hand over to the cli_* functions here, written to
+// Text based user interface, used instead of MUI with the NOGUI switch, and
+// always in the builds without MUI. The gui_* functions of gui.c hand over to
+// the cli_* functions here (gui.h in the builds without MUI), written to
 // use standard input and standard output. Each page shows its message and
 // asks for an answer: a button, by its name or the start of it, Enter for the
 // one in brackets, and '?' for help. Anything that has to do with the display
