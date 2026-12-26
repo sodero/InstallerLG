@@ -91,13 +91,16 @@ struct Device *TimerBase;
 enum { P_TOTAL, P_TREE, P_START, P_LOOPALL, P_FILE, P_SETCUR, P_OPENSRC,
        P_EXIST, P_OPENDST, P_LOOP, P_BLOCK, P_CLOSE, P_LOG, P_INFOS, P_META,
        P_RESET, P_DIR, P_PRESERVE, P_END, P_GFILL, P_GWAIT, P_GTAG, P_GCLEAR,
-       P_LAST };
+       P_PCAND, P_PSKIP, P_LAST };
 
 static const char *prof_name[P_LAST] = { "total", "filetree", "start",
     "loop-all", "copyfile", "setcur-file", "open-src", "exist-check",
     "open-dst", "rw-loop", "setcur-block", "close", "log", "infos", "meta",
     "noposition", "makedir", "preserve", "end", "gui-fill", "gui-wait",
-    "gui-tag", "gui-clear" };
+    "gui-tag", "gui-clear", "prot-cand", "prot-skip" };
+
+// #370: the bits a new file got, and those of the last source that differed.
+static int32_t prof_lastsrc = -1;
 
 static struct { uint64_t t; uint32_t n; } prof[P_LAST];
 static struct timerequest prof_tr;
@@ -125,6 +128,10 @@ static void prof_dump(void)
                     (unsigned long) prof[i].n, (unsigned long) (prof_hz ?
                     prof[i].t * 1000 / prof_hz : 0));
         }
+
+        fprintf(out, "newprm known %d bits %08lx, last other source %08lx\n",
+                (int) h_newprm.known, (unsigned long) h_newprm.prm,
+                (unsigned long) prof_lastsrc);
 
         fclose(out);
     }
@@ -2460,6 +2467,19 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
             h_newprm.known = h_fopen_type(dst, &h_newprm.prm, NULL) ==
                              LG_FILE;
         }
+    }
+    #endif
+
+    #ifdef LG_PROFILE
+    if(h_newprm.on && dty == LG_NONE && met.ok)
+    {
+        prof[P_PCAND].n++;
+        prof_lastsrc = met.same ? prof_lastsrc : met.prm;
+    }
+
+    if(met.same)
+    {
+        prof[P_PSKIP].n++;
     }
     #endif
 
