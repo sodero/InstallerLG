@@ -145,12 +145,18 @@ entry_p n_while(entry_p contxt)
 //
 // Refer to Installer.guide 1.20 (25.10.1999) 1995-99 by Amiga Inc.
 //------------------------------------------------------------------------------
+// Set once a (trace) has run: from then on, a page with a (back) shows Back in
+// place of Abort, as in the CBM installer 44.10 (issue #348).
+static bool h_traced;
+
 entry_p n_trace(entry_p contxt)
 {
     // No arguments.
     C_SANE(0, NULL);
 
-    // We're not doing anything except occupying space.
+    // A trace point has been passed. (retrace) finds it by its place in the
+    // script, see h_retrace().
+    h_traced = true;
     R_NUM(LG_TRUE);
 }
 
@@ -178,15 +184,9 @@ static entry_p *h_retrace(entry_p contxt)
     size_t pos = 0;
 
     // Locate ourselves among the children of our parent.
-    while(exists(chl[pos]) && chl[pos] != contxt)
+    while(chl[pos] != contxt)
     {
         pos++;
-    }
-
-    // Not a child of our parent, then look from the parent.
-    if(!exists(chl[pos]))
-    {
-        return h_retrace(contxt->parent);
     }
 
     // Find trace point before current contxt.
@@ -207,15 +207,14 @@ static entry_p *h_retrace(entry_p contxt)
 // Name:        back_opt
 // Description: The (back) option of a command, if its page shows Back. Like the
 //              CBM installer 44.10, a page shows Back in place of Abort only
-//              when a trace point comes before the command (issue #348).
-// Input:       entry_p contxt: The command.
-//              entry_p opts:   Where the options of the command are.
+//              once a (trace) has run (issue #348): one in a (procedure) that
+//              ran counts, one in an (if) that didn't doesn't.
+// Input:       entry_p contxt: Where the options of the command are.
 // Return:      entry_p:        The (back) option, or NULL if Abort shows.
 //------------------------------------------------------------------------------
-entry_p back_opt(entry_p contxt, entry_p opts)
+entry_p back_opt(entry_p contxt)
 {
-    entry_p back = opt(opts, OPT_BACK);
-    return back && h_retrace(contxt) ? back : NULL;
+    return h_traced ? opt(contxt, OPT_BACK) : NULL;
 }
 
 //------------------------------------------------------------------------------

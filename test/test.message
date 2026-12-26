@@ -53,5 +53,7 @@
 (message ((set m "x") (cat m "y")) (help "h") (all)) ; "","|","xy [Proceed] / Abort > 1",""
 (message "m" (back (debug "B"))) ; "","a|","m [Proceed] / Abort > a 0",""
 (message "m" (back (debug "B"))) (trace) ; "","a|","m [Proceed] / Abort > a 0",""
-(trace) (procedure P (message "m" (back (debug "B")))) (P) ; "","a|","m [Proceed] / Abort > a 0",""
+(trace) (procedure P (message "m" (back (debug "B")))) (P) ; "","b|","m [Proceed] / Back > b B 1",""
+(if 0 (trace)) (message "m" (back (debug "B"))) ; "","a|","m [Proceed] / Abort > a 0",""
+(if 1 (trace)) (message "m" (back (debug "B"))) ; "","b|","m [Proceed] / Back > b B 1",""
 (trace) (message "m" (back (debug "B"))) (debug "after") ; "","b|","m [Proceed] / Back > b B after 1",""
