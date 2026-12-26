@@ -145,8 +145,16 @@ bool h_confirm(entry_p contxt, const char *hlp, const char *msg, ...)
         grc = resolve(back) ? G_TRUE : G_ERR;
     }
 
-    // Translate response.
-    return (grc == G_TRUE) || ((grc == G_ABORT || grc == G_EXIT) && HALT);
+    // Abort halts, and nothing is done. HALT returns ERR_HALT, which is true,
+    // so it can't be the answer.
+    if(grc == G_ABORT || grc == G_EXIT)
+    {
+        HALT;
+        return false;
+    }
+
+    // Proceed or skip.
+    return grc == G_TRUE;
 }
 
 #if defined(AMIGA)
