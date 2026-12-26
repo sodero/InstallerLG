@@ -1576,6 +1576,18 @@ entry_p native_find(entry_p contxt, call_t func, bool (*skip)(entry_p))
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_never
+// Description: Skip nothing, for native_find.
+// Input:       entry_p entry:  Not used.
+// Return:      bool:           false.
+//------------------------------------------------------------------------------
+static bool h_never(entry_p entry)
+{
+    (void) entry;
+    return false;
+}
+
+//------------------------------------------------------------------------------
 // Name:        native_exists
 // Description: Find first occurrence of callback in AST.
 // Input:       entry_p contxt:  CONTXT.
@@ -1583,49 +1595,7 @@ entry_p native_find(entry_p contxt, call_t func, bool (*skip)(entry_p))
 //------------------------------------------------------------------------------
 entry_p native_exists(entry_p contxt, call_t func)
 {
-    if(!contxt)
-    {
-        // Not here.
-        return NULL;
-    }
-
-    // Nothing found yet.
-    entry_p entry = NULL;
-
-    if(contxt->children)
-    {
-        // Iterate over all children and recur if needed.
-        for(entry_p *cur = contxt->children; exists(*cur) && !entry; cur++)
-        {
-            if((*cur)->type == NATIVE && (*cur)->call == func)
-            {
-                // It exists.
-                return *cur;
-            }
-
-            // Recur, depth first.
-            entry = native_exists(*cur, func);
-        }
-    }
-
-    if(!entry && contxt->symbols)
-    {
-        // Iterate over all symbols and recur if needed.
-        for(entry_p *cur = contxt->symbols; exists(*cur) && !entry; cur++)
-        {
-            if((*cur)->type == NATIVE && (*cur)->call == func)
-            {
-                // It exists.
-                return *cur;
-            }
-
-            // Recur, depth first.
-            entry = native_exists(*cur, func);
-        }
-    }
-
-    // NATIVE or NULL.
-    return entry;
+    return native_find(contxt, func, h_never);
 }
 
 //------------------------------------------------------------------------------
