@@ -100,12 +100,6 @@ entry_p n_askbool(entry_p contxt)
     // Is the back option available?
     if(back)
     {
-        // Fake input?
-        if(get_num(contxt, "@back"))
-        {
-            grc = G_ABORT;
-        }
-
         // On abort execute.
         if(grc == G_ABORT)
         {
@@ -268,12 +262,6 @@ entry_p n_askchoice(entry_p contxt)
     // Is the back option available?
     if(back)
     {
-        // Fake input?
-        if(get_num(contxt, "@back"))
-        {
-            grc = G_ABORT;
-        }
-
         // On abort execute.
         if(grc == G_ABORT)
         {
@@ -340,12 +328,6 @@ entry_p n_askdir(entry_p contxt)
     // Is the back option available?
     if(back)
     {
-        // Fake input?
-        if(get_num(contxt, "@back"))
-        {
-            grc = G_ABORT;
-        }
-
         // On abort execute.
         if(grc == G_ABORT)
         {
@@ -524,12 +506,6 @@ entry_p n_askdisk(entry_p contxt)
                     // Is the back option available?
                     if(back)
                     {
-                        // Fake input?
-                        if(get_num(contxt, "@back"))
-                        {
-                            grc = G_ABORT;
-                        }
-
                         // On abort execute.
                         if(grc == G_ABORT)
                         {
@@ -673,12 +649,6 @@ entry_p n_askfile(entry_p contxt)
     // Is the back option available?
     if(back)
     {
-        // Fake input?
-        if(get_num(contxt, "@back"))
-        {
-            grc = G_ABORT;
-        }
-
         // On abort execute.
         if(grc == G_ABORT)
         {
@@ -784,12 +754,6 @@ entry_p n_asknumber(entry_p contxt)
     // Is the back option available?
     if(back)
     {
-        // Fake input?
-        if(get_num(contxt, "@back"))
-        {
-            grc = G_ABORT;
-        }
-
         // On abort execute.
         if(grc == G_ABORT)
         {
@@ -930,12 +894,6 @@ entry_p n_askoptions(entry_p contxt)
     // Is the back option available?
     if(back)
     {
-        // Fake input?
-        if(get_num(contxt, "@back"))
-        {
-            grc = G_ABORT;
-        }
-
         // On abort execute.
         if(grc == G_ABORT)
         {
@@ -1002,12 +960,6 @@ entry_p n_askstring(entry_p contxt)
     // Is the back option available?
     if(back)
     {
-        // Fake input?
-        if(get_num(contxt, "@back"))
-        {
-            grc = G_ABORT;
-        }
-
         // On abort execute.
         if(grc == G_ABORT)
         {
