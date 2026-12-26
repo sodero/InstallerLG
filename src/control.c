@@ -145,12 +145,18 @@ entry_p n_while(entry_p contxt)
 //
 // Refer to Installer.guide 1.20 (25.10.1999) 1995-99 by Amiga Inc.
 //------------------------------------------------------------------------------
+// Set once a (trace) has run: from then on, a page with a (back) shows Back in
+// place of Abort, as in the CBM installer 44.10 (issue #348).
+static bool h_traced;
+
 entry_p n_trace(entry_p contxt)
 {
     // No arguments.
     C_SANE(0, NULL);
 
-    // We're not doing anything except occupying space.
+    // A trace point has been passed. (retrace) finds it by its place in the
+    // script, see h_retrace().
+    h_traced = true;
     R_NUM(LG_TRUE);
 }
 
@@ -195,6 +201,20 @@ static entry_p *h_retrace(entry_p contxt)
 
     // No trace point found. Climb up the tree.
     return h_retrace(contxt->parent);
+}
+
+//------------------------------------------------------------------------------
+// Name:        traced
+// Description: Has a (trace) run? Like the CBM installer 44.10, a page shows
+//              Back in place of Abort only from then on (issue #348): one in a
+//              (procedure) that ran counts, one in an (if) that didn't doesn't.
+//              Refer to opt(), which leaves out (back) until then.
+// Input:       -
+// Return:      bool: 'true' once a (trace) has run.
+//------------------------------------------------------------------------------
+bool traced(void)
+{
+    return h_traced;
 }
 
 //------------------------------------------------------------------------------

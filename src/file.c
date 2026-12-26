@@ -135,14 +135,17 @@ bool h_confirm(entry_p contxt, const char *hlp, const char *msg, ...)
     vsnprintf(buf_get(B_KEY), buf_len(), msg, ap);
     va_end(ap);
 
-    // Get confirmation.
+    // Get confirmation. The page shows Back only after a (trace), refer to
+    // opt().
     entry_p back = opt(contxt, OPT_BACK);
     inp_t grc = ui_confirm(buf_put(B_KEY), hlp, back != false);
 
-    // If (back) exists, execute body on abort.
+    // Back runs the body of (back) instead of the command, as in the CBM
+    // installer 44.10: the command is skipped.
     if(back && grc == G_ABORT)
     {
-        grc = resolve(back) ? G_TRUE : G_ERR;
+        (void) resolve(back);
+        return false;
     }
 
     // Abort halts, and nothing is done. HALT returns ERR_HALT, which is true,
@@ -2772,8 +2775,9 @@ entry_p n_copyfiles(entry_p contxt)
             }
         }
 
-        // FIXME
-        if(grc == G_ABORT || grc == G_EXIT)
+        // Abort halts. Back runs the body of (back) instead, and the script
+        // goes on, as in the CBM installer 44.10 (issue #348).
+        if((grc == G_ABORT && !bck) || grc == G_EXIT)
         {
             HALT;
         }

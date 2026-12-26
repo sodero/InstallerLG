@@ -8,6 +8,7 @@
 //------------------------------------------------------------------------------
 
 #include "alloc.h"
+#include "control.h"
 #include "debug.h"
 #include "error.h"
 #include "eval.h"
@@ -642,6 +643,14 @@ static void opt_clear_cache(entry_p *cache)
 entry_p opt(entry_p contxt, opt_t type)
 {
     static entry_p cache[OPT_LAST];
+
+    // A page shows Back, and (back) is there, only once a (trace) has run, as
+    // in the CBM installer 44.10 (issue #348). Not in the cache: a command in
+    // a loop keeps its cache when a (trace) runs between two of its calls.
+    if(type == OPT_BACK && !traced())
+    {
+        return NULL;
+    }
 
     // We need a valid context.
     if(!contxt || !contxt->children)
