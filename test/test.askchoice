@@ -78,3 +78,5 @@
 (askchoice (prompt "p") (help "h") (choices "a" "b" ("c%s" (default 2))) (default 0)) ; "","|","p 1 (*) a 2 ( ) b 3 ( ) c [Proceed] / Abort / ? > 0",""
 (askchoice (prompt "p") (help "h") (default 0) (choices "a" "b" ("c%s" (default 2)))) ; "","|","p 1 ( ) a 2 ( ) b 3 (*) c [Proceed] / Abort / ? > 2",""
 (askchoice (prompt "p") (help "h") (choices "a" (if 1 ("b" (default 1)) "") "c") (default 2)) ; "","|","p 1 ( ) a 2 ( ) b 3 (*) c [Proceed] / Abort / ? > 2",""
+(askchoice (prompt "p") (help "h") (choices "\\x1B[2pa" "b")) ; "","|","p 1 (*) a 2 ( ) b [Proceed] / Abort / ? > 0",""
+(askchoice (prompt "p") (help "h") (choices "\\x1B[2p" "b")) ; "","|","p 1 ( ) b [Proceed] / Abort / ? > 0",""
