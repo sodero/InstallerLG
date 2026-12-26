@@ -2123,7 +2123,8 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
         return grc;
     }
 
-    static char buf[BUFSIZ];
+    // The loop's buffer as large as the streams' (experimental/perf, #274).
+    static char buf[LG_CPYBUF];
     PROF_IN(P_OPENSRC);
     meta_t met = { .ok = false };
     FILE *file = NULL;
@@ -2151,7 +2152,7 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     }
 
     file = h_copybuf(file);
-    size_t cnt = file ? fread(buf, 1, BUFSIZ, file) : 0;
+    size_t cnt = file ? fread(buf, 1, sizeof(buf), file) : 0;
     PROF_OUT(P_OPENSRC);
     int err = file ? DBG_ZERO(ferror(file)) : 0;
 
