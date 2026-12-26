@@ -732,7 +732,9 @@ static pnode_p h_choices(entry_p contxt, entry_p choices, entry_p fonts,
         node = infos && type == LG_DIR && (!len || f_nam[len - 1] != '/') ?
                h_suffix_append(node, "info") : node;
         node->pos = node != own ? POS_SELF : node->pos;
+        node->top = true;
         node = fonts ? h_suffix_append(node, "font") : node;
+        node->top = true;
 
         // Traverse (old, if info or font) directory if applicable.
         if(type == LG_DIR && !h_dir_special(f_nam))
@@ -1242,6 +1244,7 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                                 if(icn.next)
                                 {
                                     icn.next->pos = top ? POS_SELF : POS_NONE;
+                                    icn.next->top = top;
                                 }
 
                                 node->next = icn.next;
@@ -1257,6 +1260,12 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                                                        .pos = POS_NONE };
 
                                 (void) h_suffix_append(&fnt, "font");
+
+                                if(fnt.next)
+                                {
+                                    fnt.next->top = true;
+                                }
+
                                 node->next = fnt.next;
                                 node = node->next ? node->next : node;
                             }
@@ -1306,6 +1315,7 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                     // copies).
                     node = pick && type != LG_NONE ?
                            h_suffix_append(node, "font") : node;
+                    node->top = top;
                 }
 
                 // Get next entry.
@@ -1378,6 +1388,7 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                             if(font->name && font->copy)
                             {
                                 font->type = LG_FILE;
+                                font->top = true;
                                 file->next = font;
 
                                 // Unlock before return.
@@ -2908,6 +2919,15 @@ entry_p n_copyfiles(entry_p contxt)
         // CBM installer, as one line, not a line for each file (#274).
         const struct pnode_t *top = NULL;
 
+        // Like the CBM installer, (all) without (confirm) copies the source
+        // as a whole, and logs that as one line (44.10, the test machine).
+        bool whole = all && !confirm;
+
+        for(pnode_p ent = tree; whole && ent; ent = ent->next)
+        {
+            ent->top = false;
+        }
+
         // For all files / dirs in list, copy / create.
         for(; cur && grc == G_TRUE; cur = cur->next)
         {
@@ -2997,6 +3017,12 @@ entry_p n_copyfiles(entry_p contxt)
         if(top && grc == G_TRUE)
         {
             h_log(contxt, tr(S_CPYD), top->name, top->copy);
+        }
+
+        // Or the whole source.
+        if(whole && made && !nodest && grc == G_TRUE)
+        {
+            h_log(contxt, tr(S_CPYC), src, dst);
         }
 
         // Preserve comments and permissions of directories. Permissions needs

@@ -319,3 +319,7 @@ MSG_LIBRARYVERSION
 MSG_SENT
 Отправлено '%s' в '%s'.\n
 ; Sent '%s' to '%s'.\n
+;
+MSG_COPIEDCONTENTS
+Скопировано содержимое '%s' в '%s'.\n
+; Copied the contents of '%s' to '%s'.\n
