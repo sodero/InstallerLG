@@ -235,3 +235,6 @@ MSG_LIBRARYVERSION (//)
 ;
 MSG_SENT (//)
 Sent '%s' to '%s'.\n
+;
+MSG_COPIEDCONTENTS (//)
+Copied the contents of '%s' to '%s'.\n

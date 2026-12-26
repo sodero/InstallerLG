@@ -317,3 +317,7 @@ MSG_LIBRARYVERSION
 MSG_SENT
 '%s' skickades till '%s'.\n
 ; Sent '%s' to '%s'.\n
+;
+MSG_COPIEDCONTENTS
+Kopierat innehållet i '%s' till '%s'.\n
+; Copied the contents of '%s' to '%s'.\n

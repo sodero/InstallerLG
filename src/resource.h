@@ -97,6 +97,7 @@ typedef enum
     S_MMUI, /* "MUI..." */
     S_MUIV, /* "%s, version %d or newer" */
     S_RXSN, /* "Sent '%s' to '%s'.\n" */
+    S_CPYC, /* "Copied the contents of '%s' to '%s'.\n" */
 
     // Out of range.
     S_GONE,

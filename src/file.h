@@ -54,6 +54,12 @@ struct pnode_t
     bool met;
     int32_t prm;
     int32_t date[3];
+
+    // An entry of the (copyfiles) list, the source's own or a (choices) one,
+    // not something in a drawer that is copied as a whole. Like the CBM
+    // installer, only these are logged (#274): 44.10 logs a drawer as one
+    // line, not each file in it.
+    bool top;
 };
 
 //------------------------------------------------------------------------------
