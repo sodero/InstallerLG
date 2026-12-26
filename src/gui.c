@@ -1681,6 +1681,12 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
     pnode_p cur = (pnode_p) msg->List, lst = cur;
     int n = 0;
 
+    // No redraws while the list fills up.
+    if(msg->Confirm)
+    {
+        set(my->List, MUIA_List_Quiet, TRUE);
+    }
+
     // For all files and directories to be copied; count the files, and if
     // confirmation is needed, add them to the selection / deselection list.
     while(cur)
@@ -1701,6 +1707,17 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
 
         // Next file / directory.
         cur = cur->next;
+    }
+
+    if(msg->Confirm)
+    {
+        // All files are selected by default, once they're all in: selecting
+        // them all after each one took time in the square of their number
+        // (#274, 4,229 files).
+        DoMethod(my->List, MUIM_List_Select, MUIV_List_Select_All,
+                 MUIV_List_Select_On, NULL);
+
+        set(my->List, MUIA_List_Quiet, FALSE);
     }
 
     // Install timer to give the user a chance to abort.
@@ -1736,42 +1753,36 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
             // Did the user confirm?
             if(rc == G_TRUE)
             {
-                LONG id = MUIV_List_NextSelected_Start;
+                LONG id = MUIV_List_NextSelected_Start, pos = 0;
 
-                // For all files in the selection / deselection list, tag the
-                // ones that we're going to copy.
+                // The list has the files in the order of 'our' list, one
+                // entry each: entry n is file node n. Selected entries come
+                // in that order too, so walk both at once and give each
+                // selected file a 'copy' tag. Looking up each entry by name
+                // from the start took time in the square of the number of
+                // files (#274, 4,229 files).
+                cur = lst;
+
                 for(;;)
                 {
-                    // Get the first element in the list.
+                    // Get the next selected element in the list.
                     DoMethod(my->List, MUIM_List_NextSelected, &id);
 
                     // Are we done with all of the files?
-                    if(id != MUIV_List_NextSelected_End)
+                    if(id == MUIV_List_NextSelected_End)
                     {
-                        // Get name of current file?
-                        char *ent = NULL;
-                        DoMethod(my->List, MUIM_List_GetEntry, id, &ent);
-
-                        if(ent)
-                        {
-                            // Find the corresponding file node in 'our' list.
-                            for(cur = lst; cur; cur = cur->next)
-                            {
-                                // If we find it, and it's a file, give it a
-                                // 'copy' tag.
-                                if(cur->type == 1 && !strcmp(ent, cur->name))
-                                {
-                                    cur->type = -1;
-                                    break;
-                                }
-                            }
-                        }
-                    }
-                    else
-                    {
-                        // We're done with all files in the selection /
-                        // deselection list.
                         break;
+                    }
+
+                    // Go on to file node 'id'.
+                    for(; cur; cur = cur->next)
+                    {
+                        if(cur->type == 1 && pos++ == id)
+                        {
+                            cur->type = -1;
+                            cur = cur->next;
+                            break;
+                        }
                     }
                 }
 
@@ -1953,13 +1964,9 @@ MUIDSP IGCopyFilesAdd(Class *cls, Object *obj,
 {
     struct IGData *my = INST_DATA(cls, obj);
 
-    // Insert filename.
+    // Insert filename. IGCopyFilesStart() selects them all at the end.
     DoMethod(my->List, MUIM_List_Insert, &(msg->File), 1,
         MUIV_List_Insert_Bottom);
-
-    // All files are selected by default.
-    DoMethod(my->List, MUIM_List_Select, MUIV_List_Select_All,
-        MUIV_List_Select_On, NULL);
 
     // The lister must be visible.
     set(my->List, MUIA_ShowMe, TRUE);
