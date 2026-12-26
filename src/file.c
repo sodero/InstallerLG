@@ -709,6 +709,7 @@ static pnode_p h_choices(entry_p contxt, entry_p choices, entry_p fonts,
                                              h_fileonly(contxt, f_nam)));
         node->type = h_exists(node->name);
         node->pos = POS_WITH;
+        node->top = true;
 
         // Next file.
         chl++;
@@ -1215,6 +1216,12 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                                                     infos);
                             dep--;
 
+                            // Its first node is the drawer itself.
+                            if(node->next)
+                            {
+                                node->next->top = top;
+                            }
+
                             // Fast forward to the end of the list.
                             while(node->next)
                             {
@@ -1281,6 +1288,7 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                     node->next->name = n_src;
                     node->next->copy = n_dst;
                     node->next->pos = top ? POS_WITH : POS_NONE;
+                    node->next->top = top;
 
                     // What the listing found, for the copy.
                     if(type == LG_FILE && fnd.met)
@@ -1345,6 +1353,7 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                     file->name = n_src;
                     file->copy = n_dst;
                     file->pos = POS_WITH;
+                    file->top = true;
 
                     if(!fonts)
                     {
@@ -1947,6 +1956,12 @@ static inp_t h_copyfile_reset(entry_p contxt, const char *icon)
 }
 
 //------------------------------------------------------------------------------
+// The icon that (infos) copies with a file of (copyfiles) is no entry of its
+// list, so it isn't logged, see h_copyfile() and pnode_t.
+//------------------------------------------------------------------------------
+static const struct pnode_t h_quiet = { .met = false, .top = false };
+
+//------------------------------------------------------------------------------
 // Name:        h_copybuf
 // Description: Give a stream of a file copy a large buffer. The C library
 //              reads and writes a file through its stream buffer, a block of
@@ -2184,8 +2199,12 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
         return grc;
     }
 
-    // Write to the log file (if logging is enabled).
-    h_log(contxt, tr(S_CPYD), src, dst);
+    // Write to the log file (if logging is enabled). Of (copyfiles) only the
+    // entries of its list, like the CBM installer (#274).
+    if(!fnd || fnd->top)
+    {
+        h_log(contxt, tr(S_CPYD), src, dst);
+    }
 
     // Are we going to copy the icon as well?
     if(opt(contxt, OPT_INFOS))
@@ -2220,7 +2239,8 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
 
             // Recur to copy icon. If info.[...].info exist, they will all be
             // copied as well.
-            grc = h_copyfile(contxt, icon, copy, bck, sln, false, NULL);
+            grc = h_copyfile(contxt, icon, copy, bck, sln, false,
+                             fnd ? &h_quiet : NULL);
 
             // Reset icon position?
             if(grc == G_TRUE && pos && opt(contxt, OPT_NOPOSITION))
@@ -2883,9 +2903,20 @@ entry_p n_copyfiles(entry_p contxt)
         // makes it first (0x596e).
         bool made = false;
 
+        // A drawer of the list, logged once all in it is copied: like the
+        // CBM installer, as one line, not a line for each file (#274).
+        const struct pnode_t *top = NULL;
+
         // For all files / dirs in list, copy / create.
         for(; cur && grc == G_TRUE; cur = cur->next)
         {
+            // The drawer before it is done.
+            if(top && cur->top)
+            {
+                h_log(contxt, tr(S_CPYD), top->name, top->copy);
+                top = NULL;
+            }
+
             // Make the destination first. Only it gets a default drawer icon,
             // like in the CBM installer; subdirectories get the icons they
             // have. The icon of an existing destination is named after the
@@ -2946,6 +2977,11 @@ entry_p n_copyfiles(entry_p contxt)
                 ERR(ERR_WRITE_DIR, cur->copy);
                 grc = G_FALSE;
             }
+            else if(cur->type == LG_DIR && cur->top)
+            {
+                // Logged when what's in it is copied, see above.
+                top = cur;
+            }
             else if(cur->type == LG_NONE && choices &&
                     h_exists(cur->name) == LG_NONE)
             {
@@ -2954,6 +2990,12 @@ entry_p n_copyfiles(entry_p contxt)
                 ERR(ERR_NO_SUCH_FILE_OR_DIR, cur->name);
                 grc = G_FALSE;
             }
+        }
+
+        // The last drawer of the list is done too.
+        if(top && grc == G_TRUE)
+        {
+            h_log(contxt, tr(S_CPYD), top->name, top->copy);
         }
 
         // Preserve comments and permissions of directories. Permissions needs
