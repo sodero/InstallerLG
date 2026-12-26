@@ -252,6 +252,33 @@ CLASS_DEF(IG)
     // the first time).
     size_t Lines;
     IPTR Complete;
+
+    // The page that is up, for the ARexx port (h_rexx): its kind (h_page_none
+    // between pages), its text and items, and the number of pages shown so
+    // far. Set by the methods that show a page while they run (IGPageBegin)
+    // and IGPageSet.
+    const char *PageKind, *PageText;
+    const char *const *PageItems;
+    unsigned long PageNum;
+
+    // The buttons IGWait waits for, while it waits for an answer, for the
+    // ARexx port: the return id of the first one and how many (0 the rest of
+    // the time); and the one an ARexx command pressed (h_rexx_press), until
+    // IGWait has it.
+    IPTR WaitFirst, WaitRange, Pressed;
+
+    // The gadget that holds the value of the page that waits, for the ARexx
+    // port's ANSWER (h_rexx_answer): the radio buttons of an ASKCHOICE, the
+    // slider of an ASKNUMBER, the string of an ASKSTRING, ASKDIR or ASKFILE;
+    // or the check boxes of an ASKOPTIONS, one for each of its choices, and
+    // how many. Set by the methods of those pages while they wait.
+    Object *Answer, **AnswerBox;
+    size_t AnswerBoxes;
+
+    // The script, whose variables the ARexx port reads (gui_init), and its
+    // last answer to ITEMS (h_rexx_items).
+    entry_p Script;
+    char *ItemsBuf;
 };
 
 //------------------------------------------------------------------------------
@@ -692,47 +719,49 @@ struct MUIP_IG_GetWindowProp
 #define B_NONE                   5
 
 //------------------------------------------------------------------------------
-// The page that is up, for InstallerLG's ARexx port (h_rexx): its kind, the
-// number of pages shown so far and its text. Set by the methods that show a
-// page, while they run (IGPageBegin), and IGPageSet.
+// The kind of page that is up between pages, for the ARexx port (IGData's
+// PageKind).
 //------------------------------------------------------------------------------
 static const char h_page_none[] = "NONE";
-static const char *h_page_kind = h_page_none, *h_page_text;
-static const char *const *h_page_items;
-static unsigned long h_page_num;
 
 // A page's kind, text and items, the one a page was shown over.
 typedef struct { const char *kind, *text; const char *const *items; } h_page_t;
 
 //------------------------------------------------------------------------------
 // IGPageBegin - [PRIVATE] A page of this kind is up, the next one.
-// Input:        kind - ASKCHOICE, MESSAGE...
+// Input:        cls, obj - The window.
+//               kind - ASKCHOICE, MESSAGE...
+//               items - Its items, for ITEMS (h_rexx_items), or NULL.
 // Return:       The page it is shown over, for IGPageEnd: NONE, or e.g. the
 //               COPYFILES of a copy that asks to overwrite a file.
 //------------------------------------------------------------------------------
-static h_page_t IGPageBegin(const char *kind)
+static h_page_t IGPageBegin(Class *cls, Object *obj, const char *kind,
+                            const char *const *items)
 {
-    h_page_t old = { h_page_kind, h_page_text, h_page_items };
-    h_page_kind = kind;
-    h_page_text = NULL;
-    h_page_items = NULL;
-    h_page_num++;
+    struct IGData *my = INST_DATA(cls, obj);
+    h_page_t old = { my->PageKind, my->PageText, my->PageItems };
+    my->PageKind = kind;
+    my->PageText = NULL;
+    my->PageItems = items;
+    my->PageNum++;
     return old;
 }
 
 //------------------------------------------------------------------------------
 // IGPageEnd - [PRIVATE] The page is gone. The one it was shown over is up
 //             again, as the next page; else NONE, with the last number.
-// Input:      old - From IGPageBegin.
+// Input:      cls, obj - The window.
+//             old - From IGPageBegin.
 //             ret - What the method that showed it returns.
 // Return:     ret
 //------------------------------------------------------------------------------
-static IPTR IGPageEnd(h_page_t old, IPTR ret)
+static IPTR IGPageEnd(Class *cls, Object *obj, h_page_t old, IPTR ret)
 {
-    h_page_kind = old.kind;
-    h_page_text = old.text;
-    h_page_items = old.items;
-    h_page_num += old.kind != h_page_none;
+    struct IGData *my = INST_DATA(cls, obj);
+    my->PageKind = old.kind;
+    my->PageText = old.text;
+    my->PageItems = old.items;
+    my->PageNum += old.kind != h_page_none;
     return ret;
 }
 
@@ -776,19 +805,6 @@ static bool Asleep;
 // The button pager (IGData's Bottom), for IGWait: an answer hides the buttons.
 static Object *Buttons;
 
-// The buttons IGWait waits for, while it waits for an answer, for the ARexx
-// port: the return id of the first one and how many (0 the rest of the time);
-// and the one an ARexx command pressed (h_rexx_press), until IGWait has it.
-static IPTR WaitFirst, WaitRange, Pressed;
-
-// The gadget that holds the value of the page that waits, for the ARexx port's
-// ANSWER (h_rexx_answer): the radio buttons of an ASKCHOICE, the slider of an
-// ASKNUMBER, the string of an ASKSTRING, ASKDIR or ASKFILE; or the check boxes
-// of an ASKOPTIONS, one for each of its choices, and how many. Set by the
-// methods of those pages while they wait.
-static Object *Answer, **AnswerBox;
-static size_t AnswerBoxes;
-
 // Is (copyfiles) copying (IGCopyFilesStart to IGCopyFilesEnd)? A confirmation
 // it asks for meanwhile, such as whether to overwrite a file, interrupts its
 // progress page, which IGConfirm puts back afterwards.
@@ -810,12 +826,13 @@ static void h_window_keep(void);
 //------------------------------------------------------------------------------
 static IPTR IGInput(Object *obj, IPTR *sig)
 {
+    struct IGData *my = INST_DATA(IGClass->mcc_Class, obj);
     IPTR ret = DoMethod(_app(obj), MUIM_Application_NewInput, sig);
 
-    if(Pressed)
+    if(my->Pressed)
     {
-        ret = Pressed;
-        Pressed = 0;
+        ret = my->Pressed;
+        my->Pressed = 0;
     }
 
     return ret;
@@ -829,6 +846,7 @@ static IPTR IGInput(Object *obj, IPTR *sig)
 //------------------------------------------------------------------------------
 static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
 {
+    struct IGData *my = INST_DATA(IGClass->mcc_Class, obj);
     IPTR sig = 0, ret = 0, n;
 
     if(Asleep)
@@ -896,8 +914,8 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
     }
 
     // Waiting for an answer, which the ARexx port may give too.
-    WaitFirst = notif;
-    WaitRange = range;
+    my->WaitFirst = notif;
+    my->WaitRange = range;
     ret = IGInput(obj, &sig);
 
     // Enter message loop.
@@ -913,7 +931,7 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
             }
 
             // No longer waiting.
-            WaitRange = 0;
+            my->WaitRange = 0;
 
             if(ret == MUIV_IG_Tick)
             {
@@ -981,7 +999,7 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
     }
 
     // Quit application.
-    WaitRange = 0;
+    my->WaitRange = 0;
     return 0;
 }
 
@@ -1385,7 +1403,7 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
 
     // The text as the script gave it, for the ARexx port's TEXT. First: the
     // layout below (IGSettle) runs MUI's input loop, which may answer a TEXT.
-    h_page_text = (const char *) msg->Message;
+    my->PageText = (const char *) msg->Message;
 
     // Select top and buttons, only if they change: a page group may be drawn
     // again when set to the page it shows, and (working) and (copyfiles) ask
@@ -1563,7 +1581,7 @@ MUIDSP IGWelcome(Class *cls, Object *obj, struct MUIP_IG_Welcome *msg)
     if(*((int32_t *) msg->Level))
     {
         // Show pretend / log page, a page of its own for the ARexx port.
-        (void) IGPageBegin("SETTINGS");
+        (void) IGPageBegin(cls, obj, "SETTINGS", NULL);
         if(!DoMethod(obj, MUIM_IG_PageSet, NULL, NULL, P_PRETEND_LOG,
            B_PROCEED_ABORT))
         {
@@ -1677,9 +1695,9 @@ MUIDSP IGAskFile(Class *cls, Object *obj, struct MUIP_IG_AskFile *msg)
             DoMethod(my->Ask, MUIM_Group_ExitChange);
 
             // Wait for proceed or abort.
-            Answer = str;
+            my->Answer = str;
             inp_t rc = IGTrans(IGWait(obj, MUIV_IG_Proceed, 2));
-            Answer = NULL;
+            my->Answer = NULL;
 
             if(rc == G_TRUE)
             {
@@ -4551,9 +4569,9 @@ MUIDSP IGRadio(Class *cls, Object *obj, struct MUIP_IG_Radio *msg)
                 DoMethod(my->Empty, MUIM_Group_ExitChange);
 
                 // Wait for 'Proceed' or 'Back'.
-                Answer = r;
+                my->Answer = r;
                 rc = IGTrans(IGWait(obj, MUIV_IG_Proceed, 2));
-                Answer = NULL;
+                my->Answer = NULL;
 
                 if(msg->Back)
                 {
@@ -4698,7 +4716,7 @@ MUIDSP IGString(Class *cls, Object *obj, struct MUIP_IG_String *msg)
 
     // Set initial value of string.
     set(my->String, MUIA_String_Contents, msg->Default);
-    Answer = my->String;
+    my->Answer = my->String;
 
     // Use 'Abort' or 'Back'?
     if(msg->Back)
@@ -4719,7 +4737,7 @@ MUIDSP IGString(Class *cls, Object *obj, struct MUIP_IG_String *msg)
     }
 
     // No matter what, get string.
-    Answer = NULL;
+    my->Answer = NULL;
     get(my->String, MUIA_String_Contents, (char **) msg->String);
 
     // Return status.
@@ -4757,7 +4775,7 @@ MUIDSP IGNumber(Class *cls, Object *obj, struct MUIP_IG_Number *msg)
     set(my->Number, MUIA_Numeric_Min, msg->Min);
     set(my->Number, MUIA_Numeric_Max, msg->Max);
     set(my->Number, MUIA_Numeric_Value, msg->Default);
-    Answer = my->Number;
+    my->Answer = my->Number;
 
     // Use 'Abort' or 'Back'?
     if(msg->Back)
@@ -4778,7 +4796,7 @@ MUIDSP IGNumber(Class *cls, Object *obj, struct MUIP_IG_Number *msg)
     }
 
     // No matter what, get numerical value.
-    Answer = NULL;
+    my->Answer = NULL;
     get(my->Number, MUIA_Numeric_Value, (int32_t *) msg->Number);
 
     // Success or halt.
@@ -4880,11 +4898,11 @@ MUIDSP IGCheckBoxes(Class *cls, Object *obj, struct MUIP_IG_CheckBoxes *msg)
         DoMethod(my->Empty, MUIM_Group_ExitChange);
 
         // Wait for 'Proceed' or 'Back'.
-        AnswerBox = cb;
-        AnswerBoxes = i;
+        my->AnswerBox = cb;
+        my->AnswerBoxes = i;
         inp_t rc = IGTrans(IGWait(obj, MUIV_IG_Proceed, 2));
-        AnswerBox = NULL;
-        AnswerBoxes = 0;
+        my->AnswerBox = NULL;
+        my->AnswerBoxes = 0;
 
         if(msg->Back)
         {
@@ -5484,6 +5502,9 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         my->Scr = scr;
         my->Win = win;
 
+        // No page is up yet, for the ARexx port.
+        my->PageKind = h_page_none;
+
         // The width to widen the window to once it's open.
         my->Keep = kp;
         my->Want = wxs;
@@ -5562,6 +5583,9 @@ MUIDSP IGDispose (Class *cls, Object *obj, Msg msg)
 
     // Close backdrop window, and forget what (effect) left on it.
     free(my->FxOn);
+
+    // The last ITEMS answer of the ARexx port.
+    free(my->ItemsBuf);
 
     if(my->Win)
     {
@@ -5857,13 +5881,13 @@ DISPATCH(IG)
                                   (struct MUIP_IG_GetWindowProp *) msg);
 
         case MUIM_IG_Welcome:
-            old = IGPageBegin("WELCOME");
-            return IGPageEnd(old, IGWelcome(cls, obj, (struct MUIP_IG_Welcome *) msg));
+            old = IGPageBegin(cls, obj, "WELCOME", NULL);
+            return IGPageEnd(cls, obj, old, IGWelcome(cls, obj, (struct MUIP_IG_Welcome *) msg));
 
         case MUIM_IG_AskFile:
-            old = IGPageBegin(((struct MUIP_IG_AskFile *) msg)->Dir ? "ASKDIR" :
-                        "ASKFILE");
-            return IGPageEnd(old, IGAskFile(cls, obj, (struct MUIP_IG_AskFile *)
+            old = IGPageBegin(cls, obj, ((struct MUIP_IG_AskFile *) msg)->Dir ?
+                              "ASKDIR" : "ASKFILE", NULL);
+            return IGPageEnd(cls, obj, old, IGAskFile(cls, obj, (struct MUIP_IG_AskFile *)
                              msg));
 
         case MUIM_IG_PageSet:
@@ -5871,7 +5895,7 @@ DISPATCH(IG)
 
         case MUIM_IG_CopyFilesStart:
             // Up until MUIM_IG_CopyFilesEnd, the copying included.
-            (void) IGPageBegin("COPYFILES");
+            (void) IGPageBegin(cls, obj, "COPYFILES", NULL);
             return IGCopyFilesStart(cls, obj, (struct MUIP_IG_CopyFilesStart *) msg);
 
         case MUIM_IG_CopyFilesSetCur:
@@ -5881,7 +5905,7 @@ DISPATCH(IG)
             old.kind = h_page_none;
             old.text = NULL;
             old.items = NULL;
-            return IGPageEnd(old, IGCopyFilesEnd(cls, obj));
+            return IGPageEnd(cls, obj, old, IGCopyFilesEnd(cls, obj));
 
         case MUIM_IG_CopyFilesAdd:
             return IGCopyFilesAdd(cls, obj, (struct MUIP_IG_CopyFilesAdd *) msg);
@@ -5890,16 +5914,16 @@ DISPATCH(IG)
             return IGExit(cls, obj, (struct MUIP_IG_Exit *) msg);
 
         case MUIM_IG_Message:
-            old = IGPageBegin("MESSAGE");
-            return IGPageEnd(old, IGMessage(cls, obj, (struct MUIP_IG_Message *) msg));
+            old = IGPageBegin(cls, obj, "MESSAGE", NULL);
+            return IGPageEnd(cls, obj, old, IGMessage(cls, obj, (struct MUIP_IG_Message *) msg));
 
         case MUIM_IG_Finish:
-            old = IGPageBegin("FINISH");
-            return IGPageEnd(old, IGFinish(cls, obj, (struct MUIP_IG_Finish *) msg));
+            old = IGPageBegin(cls, obj, "FINISH", NULL);
+            return IGPageEnd(cls, obj, old, IGFinish(cls, obj, (struct MUIP_IG_Finish *) msg));
 
         case MUIM_IG_Working:
-            old = IGPageBegin("WORKING");
-            return IGPageEnd(old, IGWorking(cls, obj, (struct MUIP_IG_Working *) msg));
+            old = IGPageBegin(cls, obj, "WORKING", NULL);
+            return IGPageEnd(cls, obj, old, IGWorking(cls, obj, (struct MUIP_IG_Working *) msg));
 
         case MUIM_IG_Effect:
             return IGEffect(cls, obj, (struct MUIP_IG_Effect *) msg);
@@ -5923,35 +5947,32 @@ DISPATCH(IG)
             return IGCloseAllMedia(cls, obj);
 
         case MUIM_IG_Abort:
-            old = IGPageBegin("ABORT");
-            return IGPageEnd(old, IGAbort(cls, obj, (struct MUIP_IG_Abort *) msg));
+            old = IGPageBegin(cls, obj, "ABORT", NULL);
+            return IGPageEnd(cls, obj, old, IGAbort(cls, obj, (struct MUIP_IG_Abort *) msg));
 
         case MUIM_IG_Radio:
-            old = IGPageBegin("ASKCHOICE");
-            h_page_items = (const char *const *)
-                           ((struct MUIP_IG_Radio *) msg)->Names;
-            return IGPageEnd(old, IGRadio(cls, obj, (struct MUIP_IG_Radio *) msg));
+            old = IGPageBegin(cls, obj, "ASKCHOICE", (const char *const *)
+                              ((struct MUIP_IG_Radio *) msg)->Names);
+            return IGPageEnd(cls, obj, old, IGRadio(cls, obj, (struct MUIP_IG_Radio *) msg));
 
         case MUIM_IG_Bool:
-            old = IGPageBegin("ASKBOOL");
             yesno[0] = (const char *) ((struct MUIP_IG_Bool *) msg)->Yes;
             yesno[1] = (const char *) ((struct MUIP_IG_Bool *) msg)->No;
-            h_page_items = yesno;
-            return IGPageEnd(old, IGBool(cls, obj, (struct MUIP_IG_Bool *) msg));
+            old = IGPageBegin(cls, obj, "ASKBOOL", yesno);
+            return IGPageEnd(cls, obj, old, IGBool(cls, obj, (struct MUIP_IG_Bool *) msg));
 
         case MUIM_IG_String:
-            old = IGPageBegin("ASKSTRING");
-            return IGPageEnd(old, IGString(cls, obj, (struct MUIP_IG_String *) msg));
+            old = IGPageBegin(cls, obj, "ASKSTRING", NULL);
+            return IGPageEnd(cls, obj, old, IGString(cls, obj, (struct MUIP_IG_String *) msg));
 
         case MUIM_IG_Number:
-            old = IGPageBegin("ASKNUMBER");
-            return IGPageEnd(old, IGNumber(cls, obj, (struct MUIP_IG_Number *) msg));
+            old = IGPageBegin(cls, obj, "ASKNUMBER", NULL);
+            return IGPageEnd(cls, obj, old, IGNumber(cls, obj, (struct MUIP_IG_Number *) msg));
 
         case MUIM_IG_CheckBoxes:
-            old = IGPageBegin("ASKOPTIONS");
-            h_page_items = (const char *const *)
-                           ((struct MUIP_IG_CheckBoxes *) msg)->Names;
-            return IGPageEnd(old, IGCheckBoxes(cls, obj, (struct MUIP_IG_CheckBoxes *) msg));
+            old = IGPageBegin(cls, obj, "ASKOPTIONS", (const char *const *)
+                              ((struct MUIP_IG_CheckBoxes *) msg)->Names);
+            return IGPageEnd(cls, obj, old, IGCheckBoxes(cls, obj, (struct MUIP_IG_CheckBoxes *) msg));
 
         case MUIM_IG_Complete:
             return IGComplete(cls, obj, (struct MUIP_IG_Complete *) msg);
@@ -5960,8 +5981,8 @@ DISPATCH(IG)
             return DoMethod(_app(obj), MUIM_Application_ReturnID, MUIV_IG_Tick);
 
         case MUIM_IG_Confirm:
-            old = IGPageBegin("CONFIRM");
-            return IGPageEnd(old, IGConfirm(cls, obj, (struct MUIP_IG_Confirm *) msg));
+            old = IGPageBegin(cls, obj, "CONFIRM", NULL);
+            return IGPageEnd(cls, obj, old, IGConfirm(cls, obj, (struct MUIP_IG_Confirm *) msg));
     }
 
     // Unknown method, promote to parent.
@@ -6083,22 +6104,21 @@ static const struct EmulLibEntry h_rexx_gate =
 # define H_REXX ((HOOKFUNC) h_rexx)
 #endif
 
-// The script, for its variables. Refer to gui_init.
-static entry_p h_rexx_root;
-
 //------------------------------------------------------------------------------
 // h_rexx_var - [PRIVATE] The value of one of the script's variables, for the
 //              ARexx port. Unlike get_str(), never an error, and the order of
 //              the symbols stays as it is, since the script is in the middle
 //              of a statement.
-// Input:       name - The variable.
+// Input:       my - The window's data.
+//              name - The variable.
 //              buf, len - For a number.
 // Return:      The value, a number as a string, or NULL if there is no such
 //              variable or it has no value.
 //------------------------------------------------------------------------------
-static const char *h_rexx_var(const char *name, char *buf, size_t len)
+static const char *h_rexx_var(const struct IGData *my, const char *name,
+                              char *buf, size_t len)
 {
-    entry_p contxt = global(h_rexx_root);
+    entry_p contxt = global(my->Script);
 
     for(entry_p *sym = contxt ? contxt->symbols : NULL; sym && exists(*sym);
         sym++)
@@ -6133,46 +6153,47 @@ static const char *h_rexx_var(const char *name, char *buf, size_t len)
 //                the two buttons of an ASKBOOL. One per line. A choice hidden
 //                by an empty name isn't there: an ASKCHOICE gets only those
 //                shown, an ASKOPTIONS all of them, the hidden ones too.
+// Input:         my - The window's data.
 // Return:        The items, "" if there are none. Valid until the next call.
 //------------------------------------------------------------------------------
-static char *h_rexx_buf;
 
-static const char *h_rexx_items(void)
+static const char *h_rexx_items(struct IGData *my)
 {
     size_t len = 1;
 
-    free(h_rexx_buf);
-    h_rexx_buf = NULL;
+    free(my->ItemsBuf);
+    my->ItemsBuf = NULL;
 
-    for(const char *const *itm = h_page_items; itm && *itm; itm++)
+    for(const char *const *itm = my->PageItems; itm && *itm; itm++)
     {
         len += strlen(*itm) + 1;
     }
 
-    h_rexx_buf = calloc(len, 1);
+    my->ItemsBuf = calloc(len, 1);
 
-    for(const char *const *itm = h_page_items; h_rexx_buf && itm && *itm;
+    for(const char *const *itm = my->PageItems; my->ItemsBuf && itm && *itm;
         itm++)
     {
         if(**itm)
         {
-            (void) strcat(h_rexx_buf, *h_rexx_buf ? "\n" : "");
-            (void) strcat(h_rexx_buf, *itm);
+            (void) strcat(my->ItemsBuf, *my->ItemsBuf ? "\n" : "");
+            (void) strcat(my->ItemsBuf, *itm);
         }
     }
 
-    return h_rexx_buf ? h_rexx_buf : "";
+    return my->ItemsBuf ? my->ItemsBuf : "";
 }
 
 //------------------------------------------------------------------------------
 // h_rexx_ready - [PRIVATE] Is a page waiting for an answer, the one given if
 //                one is, with buttons that can be clicked? For the commands
 //                that answer it.
-// Input:         num - The page meant, from PAGE, or NULL for the one up.
+// Input:         my - The window's data.
+//                num - The page meant, from PAGE, or NULL for the one up.
 // Return:        RC 0 if so; 5 when no page waits for an answer (yet), or it
 //                isn't page num; 10 when num isn't a number.
 //------------------------------------------------------------------------------
-static IPTR h_rexx_ready(const char *num)
+static IPTR h_rexx_ready(const struct IGData *my, const char *num)
 {
     IPTR off = FALSE;
 
@@ -6186,14 +6207,14 @@ static IPTR h_rexx_ready(const char *num)
             return 10;
         }
 
-        if(pag != h_page_num)
+        if(pag != my->PageNum)
         {
             return 5;
         }
     }
 
     // A page that waits for an answer, whose buttons can be clicked.
-    return !WaitRange || (Buttons && get(Buttons, MUIA_Disabled, &off) && off) ?
+    return !my->WaitRange || (Buttons && get(Buttons, MUIA_Disabled, &off) && off) ?
            5 : 0;
 }
 
@@ -6202,21 +6223,22 @@ static IPTR h_rexx_ready(const char *num)
 //                for PROCEED, SKIP, BACK and ABORT, as a click does: IGWait
 //                gets it once the command has its reply. ABORT and BACK are
 //                the same button, named by the page.
-// Input:         cmd - R_PROCEED, R_SKIP, R_BACK or R_ABORT.
+// Input:         my - The window's data.
+//                cmd - R_PROCEED, R_SKIP, R_BACK or R_ABORT.
 //                num - The page meant, from PAGE, or NULL for the one up.
 // Return:        RC 0; 5 and 10 as h_rexx_ready; 10 when the page has no such
 //                button, such as PROCEED on an ASKBOOL page.
 //------------------------------------------------------------------------------
-static IPTR h_rexx_press(IPTR cmd, const char *num)
+static IPTR h_rexx_press(struct IGData *my, IPTR cmd, const char *num)
 {
-    IPTR rc = h_rexx_ready(num);
+    IPTR rc = h_rexx_ready(my, num);
 
     if(rc)
     {
         return rc;
     }
 
-    for(IPTR id = WaitFirst; id < WaitFirst + WaitRange; id++)
+    for(IPTR id = my->WaitFirst; id < my->WaitFirst + my->WaitRange; id++)
     {
         Object *but = (Object *) DoMethod(Win, MUIM_FindUData, id);
         const char *txt = NULL;
@@ -6250,7 +6272,7 @@ static IPTR h_rexx_press(IPTR cmd, const char *num)
 
         if(but && is == cmd)
         {
-            Pressed = id;
+            my->Pressed = id;
             return 0;
         }
     }
@@ -6283,11 +6305,12 @@ static bool h_rexx_number(const char *str, long *val)
 // h_rexx_ticks - [PRIVATE] Tick the choices of an ASKOPTIONS page given by
 //                their lines in ITEMS, and untick the others shown. Nothing
 //                changes unless each is the number of a line.
-// Input:         val - The lines, apart by commas, or spaces in a value in
+// Input:         my - The window's data.
+//                val - The lines, apart by commas, or spaces in a value in
 //                       quotes, "" for none.
 // Return:        true, or false if one isn't the number of a line.
 //------------------------------------------------------------------------------
-static bool h_rexx_ticks(const char *val)
+static bool h_rexx_ticks(const struct IGData *my, const char *val)
 {
     uint32_t tck = 0;
 
@@ -6320,12 +6343,12 @@ static bool h_rexx_ticks(const char *val)
         // The choice of that line: hidden ones have none (h_rexx_items).
         size_t ndx = 0;
 
-        while(ndx < AnswerBoxes && (!*h_page_items[ndx] || --num))
+        while(ndx < my->AnswerBoxes && (!*my->PageItems[ndx] || --num))
         {
             ndx++;
         }
 
-        if(ndx == AnswerBoxes)
+        if(ndx == my->AnswerBoxes)
         {
             return false;
         }
@@ -6333,11 +6356,11 @@ static bool h_rexx_ticks(const char *val)
         tck |= 1u << ndx;
     }
 
-    for(size_t ndx = 0; ndx < AnswerBoxes; ndx++)
+    for(size_t ndx = 0; ndx < my->AnswerBoxes; ndx++)
     {
-        if(*h_page_items[ndx])
+        if(*my->PageItems[ndx])
         {
-            set(AnswerBox[ndx], MUIA_Selected, (tck & (1u << ndx)) ? TRUE :
+            set(my->AnswerBox[ndx], MUIA_Selected, (tck & (1u << ndx)) ? TRUE :
                 FALSE);
         }
     }
@@ -6357,14 +6380,16 @@ static bool h_rexx_ticks(const char *val)
 //                             unticked.
 //                 ASKNUMBER   A number within the range.
 //                 ASKSTRING   The string, also for ASKDIR and ASKFILE.
-// Input:          val - The value, NULL if none was given.
+// Input:          my - The window's data.
+//                 val - The value, NULL if none was given.
 //                 num - The page meant, from PAGE, or NULL for the one up.
 // Return:         RC 0; 5 and 10 as h_rexx_ready; 10 without a value, with one
 //                 the page can't take, or on a page that takes none.
 //------------------------------------------------------------------------------
-static IPTR h_rexx_answer(const char *val, const char *num)
+static IPTR h_rexx_answer(struct IGData *my, const char *val,
+                          const char *num)
 {
-    IPTR rc = h_rexx_ready(num);
+    IPTR rc = h_rexx_ready(my, num);
     long lin = 0;
 
     if(rc || !val)
@@ -6373,35 +6398,35 @@ static IPTR h_rexx_answer(const char *val, const char *num)
     }
 
     // An ASKBOOL's buttons are its answers.
-    if(WaitFirst == MUIV_IG_Yes)
+    if(my->WaitFirst == MUIV_IG_Yes)
     {
         if(!h_rexx_number(val, &lin) || lin < 1 || lin > 2)
         {
             return 10;
         }
 
-        Pressed = lin == 1 ? MUIV_IG_Yes : MUIV_IG_No;
+        my->Pressed = lin == 1 ? MUIV_IG_Yes : MUIV_IG_No;
         return 0;
     }
 
     // The others go on with Proceed.
-    if(WaitFirst != MUIV_IG_Proceed || (!Answer && !AnswerBox))
+    if(my->WaitFirst != MUIV_IG_Proceed || (!my->Answer && !my->AnswerBox))
     {
         return 10;
     }
 
-    if(AnswerBox)
+    if(my->AnswerBox)
     {
-        if(!h_rexx_ticks(val))
+        if(!h_rexx_ticks(my, val))
         {
             return 10;
         }
     }
-    else if(!strcmp(h_page_kind, "ASKCHOICE"))
+    else if(!strcmp(my->PageKind, "ASKCHOICE"))
     {
         long cnt = 0;
 
-        while(h_page_items && h_page_items[cnt])
+        while(my->PageItems && my->PageItems[cnt])
         {
             cnt++;
         }
@@ -6411,28 +6436,28 @@ static IPTR h_rexx_answer(const char *val, const char *num)
             return 10;
         }
 
-        set(Answer, MUIA_Radio_Active, lin - 1);
+        set(my->Answer, MUIA_Radio_Active, lin - 1);
     }
-    else if(!strcmp(h_page_kind, "ASKNUMBER"))
+    else if(!strcmp(my->PageKind, "ASKNUMBER"))
     {
         IPTR min = 0, max = 0;
 
-        if(!h_rexx_number(val, &lin) || !get(Answer, MUIA_Numeric_Min, &min) ||
-           !get(Answer, MUIA_Numeric_Max, &max) || lin < (LONG) min ||
+        if(!h_rexx_number(val, &lin) || !get(my->Answer, MUIA_Numeric_Min, &min) ||
+           !get(my->Answer, MUIA_Numeric_Max, &max) || lin < (LONG) min ||
            lin > (LONG) max)
         {
             return 10;
         }
 
-        set(Answer, MUIA_Numeric_Value, lin);
+        set(my->Answer, MUIA_Numeric_Value, lin);
     }
     else
     {
         // ASKSTRING, ASKDIR and ASKFILE, as if typed.
-        set(Answer, MUIA_String_Contents, val);
+        set(my->Answer, MUIA_String_Contents, val);
     }
 
-    Pressed = MUIV_IG_Proceed;
+    my->Pressed = MUIV_IG_Proceed;
     return 0;
 }
 
@@ -6449,6 +6474,7 @@ static IPTR h_rexx_answer(const char *val, const char *num)
 static IPTR h_rexx(DISPATCH_ARGS)
 {
     DISPATCH_HEAD;
+    struct IGData *my = INST_DATA(IGClass->mcc_Class, Win);
     const struct Hook *hook = (const struct Hook *) cls;
     const IPTR *arg = (const IPTR *) msg;
     static char res[32];
@@ -6467,9 +6493,9 @@ static IPTR h_rexx(DISPATCH_ARGS)
     {
         set(obj, MUIA_Application_RexxString, "");
         return cmd == R_ANSWER ?
-               h_rexx_answer(arg ? (const char *) arg[0] : NULL,
+               h_rexx_answer(my, arg ? (const char *) arg[0] : NULL,
                              arg ? (const char *) arg[1] : NULL) :
-               h_rexx_press(cmd, arg ? (const char *) arg[0] : NULL);
+               h_rexx_press(my, cmd, arg ? (const char *) arg[0] : NULL);
     }
 
     switch(cmd)
@@ -6477,14 +6503,14 @@ static IPTR h_rexx(DISPATCH_ARGS)
         case R_PAGE:
             // KIND N: the page that is up and its number, NONE between pages
             // with the number of the last one.
-            (void) snprintf(res, sizeof(res), "%s %lu", h_page_kind,
-                            h_page_num);
+            (void) snprintf(res, sizeof(res), "%s %lu", my->PageKind,
+                            my->PageNum);
             ans = res;
             break;
 
         case R_TEXT:
             // The text of the page as the script gave it.
-            ans = h_page_text;
+            ans = my->PageText;
             break;
 
         case R_SCRIPT:
@@ -6493,12 +6519,12 @@ static IPTR h_rexx(DISPATCH_ARGS)
 
         case R_APPNAME:
             // As the welcome page has it: (set @app-name) included.
-            ans = h_rexx_var("@app-name", res, sizeof(res));
+            ans = h_rexx_var(my, "@app-name", res, sizeof(res));
             break;
 
         case R_ITEMS:
             // The choices of the page, one per line.
-            ans = h_rexx_items();
+            ans = h_rexx_items(my);
             break;
 
         case R_GET:
@@ -6510,7 +6536,7 @@ static IPTR h_rexx(DISPATCH_ARGS)
                 return 10;
             }
 
-            ans = h_rexx_var((const char *) arg[0], res, sizeof(res));
+            ans = h_rexx_var(my, (const char *) arg[0], res, sizeof(res));
 
             if(!ans)
             {
@@ -6552,9 +6578,6 @@ static struct MUI_Command h_rexx_cmd[] =
 //------------------------------------------------------------------------------
 inp_t gui_init(bool scr, entry_p contxt)
 {
-    // For the ARexx port.
-    h_rexx_root = contxt;
-
 # if defined(__amigaos3__) || defined(__amigaos4__)
     MUIMasterBase = OpenLibrary("muimaster.library", LG_MUI_VMIN);
 # endif /* __amigaos3__ || __amigaos4__ */
@@ -6652,6 +6675,9 @@ inp_t gui_init(bool scr, entry_p contxt)
         return h_init_fail(tr(S_MAPP), "", __LINE__);
     }
 
+    // The script, for the ARexx port.
+    ((struct IGData *) INST_DATA(IGClass->mcc_Class, Win))->Script = contxt;
+
     // Internal initialization.
     if(!DoMethod(Win, MUIM_IG_Init))
     {
@@ -6689,10 +6715,6 @@ void gui_exit(void)
 
         // Destroy application.
         MUI_DisposeObject(_app(Win));
-
-        // The last ITEMS answer of the ARexx port.
-        free(h_rexx_buf);
-        h_rexx_buf = NULL;
 
         // Destroy custom class.
         MUI_DeleteCustomClass(IGClass);
