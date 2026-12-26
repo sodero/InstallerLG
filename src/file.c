@@ -824,14 +824,16 @@ static int32_t h_filetree_exists(const char *src)
 //              LG_NONE if it doesn't match the pattern.
 // Input:       entry_p pattern:    * File / dir pattern.
 //              const char *src:    The directory entry.
+//              int32_t known:      Its type if the directory listing gave it
+//                                  (LG_FILE or LG_DIR), or LG_NONE to look.
 // Return:      int32_t:            LG_NONE, LG_FILE or LG_DIR.
 //------------------------------------------------------------------------------
-static int32_t h_filetree_type(entry_p pattern, const char *src)
+static int32_t h_filetree_type(entry_p pattern, const char *src, int32_t known)
 {
     // File or directory?
     if(!pattern)
     {
-        return h_filetree_exists(src);
+        return known != LG_NONE ? known : h_filetree_exists(src);
     }
 
     // Like the CBM installer, match the pattern against the name of the
@@ -856,13 +858,13 @@ static int32_t h_filetree_type(entry_p pattern, const char *src)
     if(w == 0 && strcasecmp(pat, nam) == 0)
     {
         // Get type of match.
-        type = h_filetree_exists(src);
+        type = known != LG_NONE ? known : h_filetree_exists(src);
     }
     // Use pattern matching if we have any wildcards.
     else if(w > 0 && MatchPatternNoCase(buf_get(B_KEY), (STRPTR) nam))
     {
         // Get type of match.
-        type = h_filetree_exists(src);
+        type = known != LG_NONE ? known : h_filetree_exists(src);
     }
     else
     {
@@ -872,7 +874,7 @@ static int32_t h_filetree_type(entry_p pattern, const char *src)
     #else
     // Get rid of warning and increase test coverage.
     snprintf(buf_get(B_KEY), buf_len(), "%s", pat);
-    type = h_filetree_exists(src);
+    type = known != LG_NONE ? known : h_filetree_exists(src);
     #endif
 
     // Unlock buffer.
@@ -939,7 +941,7 @@ static bool h_filetree_skip(const char *src, const char *nam, entry_p files,
     own[len - 5] = '\0';
 
     // Is it copied?
-    int32_t type = infos ? h_filetree_type(pattern, own) : LG_NONE;
+    int32_t type = infos ? h_filetree_type(pattern, own, LG_NONE) : LG_NONE;
 
     // Is it a file? With (files), neither (infos) nor the (pattern) matter.
     bool skip = type == LG_FILE || (type == LG_DIR && !files) ||
@@ -947,6 +949,127 @@ static bool h_filetree_skip(const char *src, const char *nam, entry_p files,
     free(own);
 
     return skip;
+}
+
+//------------------------------------------------------------------------------
+// A directory read by h_filetree(). On the Amiga with Examine() and ExNext():
+// each entry's FileInfoBlock gives its type, protection bits and date with its
+// name, where readdir() gave only the name and each entry was looked at again,
+// a Lock() and an Examine() for its type and again for its copy (#274).
+// Elsewhere with opendir() and readdir().
+//------------------------------------------------------------------------------
+typedef struct
+{
+    #if defined(AMIGA) && !defined(LG_TEST)
+    BPTR lock;
+    struct FileInfoBlock *fib;
+    #else
+    DIR *dir;
+    #endif
+} hdir_t;
+
+//------------------------------------------------------------------------------
+// Name:        h_dir_open
+// Description: Open a directory for h_dir_next().
+// Input:       hdir_t *hdr:        The directory.
+//              const char *src:    Its name.
+// Return:      bool:               'true' if it can be read.
+//------------------------------------------------------------------------------
+static bool h_dir_open(hdir_t *hdr, const char *src)
+{
+    #if defined(AMIGA) && !defined(LG_TEST)
+    hdr->fib = (struct FileInfoBlock *) AllocDosObject(DOS_FIB, NULL);
+    hdr->lock = hdr->fib ? (BPTR) Lock(src, ACCESS_READ) : (BPTR) 0;
+
+    if(hdr->lock && Examine(hdr->lock, hdr->fib))
+    {
+        return true;
+    }
+
+    UnLock(hdr->lock);
+    hdr->lock = (BPTR) 0;
+
+    if(hdr->fib)
+    {
+        FreeDosObject(DOS_FIB, hdr->fib);
+        hdr->fib = NULL;
+    }
+
+    return false;
+    #else
+    hdr->dir = DBG_DOPEN(opendir(src));
+    return hdr->dir != NULL;
+    #endif
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_dir_next
+// Description: The next entry of a directory opened by h_dir_open().
+// Input:       hdir_t *hdr:        The directory.
+//              int32_t *type:      LG_FILE or LG_DIR if the listing tells,
+//                                  LG_NONE if the entry must be looked at: a
+//                                  soft link, or anything but on the Amiga.
+//              struct pnode_t *fnd: Gets the protection bits and date of a
+//                                  file without a comment (met), see pnode_t.
+// Return:      const char *:       Its name, valid until the next call, or
+//                                  NULL when there are no more.
+//------------------------------------------------------------------------------
+static const char *h_dir_next(hdir_t *hdr, int32_t *type, struct pnode_t *fnd)
+{
+    *type = LG_NONE;
+    fnd->met = false;
+
+    #if defined(AMIGA) && !defined(LG_TEST)
+    if(!ExNext(hdr->lock, hdr->fib))
+    {
+        // No more entries, or an error: readdir() stopped there too.
+        return NULL;
+    }
+
+    const struct FileInfoBlock *fib = hdr->fib;
+
+    // Files are < 0. Directories are > 0, but a soft link says nothing of
+    // what it points to: h_exists() follows it.
+    *type = fib->fib_DirEntryType < 0 ? LG_FILE :
+            fib->fib_DirEntryType > 0 && fib->fib_DirEntryType != ST_SOFTLINK ?
+            LG_DIR : LG_NONE;
+
+    if(*type == LG_FILE && !*fib->fib_Comment)
+    {
+        fnd->met = true;
+        fnd->prm = fib->fib_Protection;
+        fnd->date[0] = fib->fib_Date.ds_Days;
+        fnd->date[1] = fib->fib_Date.ds_Minute;
+        fnd->date[2] = fib->fib_Date.ds_Tick;
+    }
+
+    return (const char *) fib->fib_FileName;
+    #else
+    const struct dirent *entry = DBG_ADDR(readdir(hdr->dir));
+    return entry ? entry->d_name : NULL;
+    #endif
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_dir_close
+// Description: Close a directory opened by h_dir_open().
+// Input:       hdir_t *hdr:        The directory.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_dir_close(hdir_t *hdr)
+{
+    #if defined(AMIGA) && !defined(LG_TEST)
+    UnLock(hdr->lock);
+    hdr->lock = (BPTR) 0;
+
+    if(hdr->fib)
+    {
+        FreeDosObject(DOS_FIB, hdr->fib);
+        hdr->fib = NULL;
+    }
+    #else
+    h_dclose(&hdr->dir);
+    #endif
 }
 
 //------------------------------------------------------------------------------
@@ -1013,9 +1136,9 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
     // Is source a directory?
     if(type == LG_DIR)
     {
-        DIR *dir = DBG_DOPEN(opendir(src));
+        hdir_t dir;
 
-        if(!dir)
+        if(!h_dir_open(&dir, src))
         {
             // Could not read from dir.
             ERR(ERR_READ_DIR, src);
@@ -1028,7 +1151,10 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
 
         if(node)
         {
-            const struct dirent *entry = DBG_ADDR(readdir(dir));
+            // What the listing tells of the entry, see h_dir_next().
+            struct pnode_t fnd = { .met = false };
+            int32_t known = LG_NONE;
+            const char *ent = h_dir_next(&dir, &known, &fnd);
 
             // The type of the first element is known; it's a directory. The
             // icon of the directory itself isn't copied, only its contents,
@@ -1039,11 +1165,11 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
             node->type = LG_DIR;
 
             // Iterate over all entries in the source directory.
-            while(entry)
+            while(ent)
             {
                 // Create the source destination tuple
-                n_src = DBG_ALLOC(h_tackon(contxt, src, entry->d_name)),
-                n_dst = DBG_ALLOC(h_dest_tackon(contxt, dst, entry->d_name));
+                n_src = DBG_ALLOC(h_tackon(contxt, src, ent)),
+                n_dst = DBG_ALLOC(h_dest_tackon(contxt, dst, ent));
 
                 if(!n_src || !n_dst)
                 {
@@ -1054,12 +1180,11 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                 }
 
                 // File or directory, if it matches the pattern?
-                type = h_filetree_type(pattern, n_src);
+                type = h_filetree_type(pattern, n_src, known);
 
                 // Some entries are left out.
-                if(type != LG_NONE && (h_filetree_skip(n_src, entry->d_name,
-                   files, pattern, infos) ||
-                   (pick && h_font_name(entry->d_name))))
+                if(type != LG_NONE && (h_filetree_skip(n_src, ent, files,
+                   pattern, infos) || (pick && h_font_name(ent))))
                 {
                     type = LG_NONE;
                 }
@@ -1068,7 +1193,7 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                 if(type == LG_DIR)
                 {
                     // Unless the (files) option is set.
-                    if(!files && !h_dir_special(entry->d_name))
+                    if(!files && !h_dir_special(ent))
                     {
                         // Keep track of recursion depth.
                         static size_t dep;
@@ -1094,8 +1219,10 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                             // with it (see h_filetree_skip).
                             if(infos)
                             {
-                                struct pnode_t icn = { NULL, n_src, n_dst,
-                                                       LG_DIR, POS_NONE };
+                                struct pnode_t icn = { .name = n_src,
+                                                       .copy = n_dst,
+                                                       .type = LG_DIR,
+                                                       .pos = POS_NONE };
 
                                 (void) h_suffix_append(&icn, "info");
 
@@ -1111,8 +1238,10 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                             // So does its .font file, see 'pick' above.
                             if(pick)
                             {
-                                struct pnode_t fnt = { NULL, n_src, n_dst,
-                                                       LG_DIR, POS_NONE };
+                                struct pnode_t fnt = { .name = n_src,
+                                                       .copy = n_dst,
+                                                       .type = LG_DIR,
+                                                       .pos = POS_NONE };
 
                                 (void) h_suffix_append(&fnt, "font");
                                 node->next = fnt.next;
@@ -1146,6 +1275,15 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                     node->next->name = n_src;
                     node->next->copy = n_dst;
                     node->next->pos = top ? POS_WITH : POS_NONE;
+
+                    // What the listing found, for the copy.
+                    if(type == LG_FILE && fnd.met)
+                    {
+                        node->next->met = true;
+                        node->next->prm = fnd.prm;
+                        memcpy(node->next->date, fnd.date, sizeof(fnd.date));
+                    }
+
                     node = node->next;
 
                     // Its .font file goes with it, see 'pick' above, but only
@@ -1157,12 +1295,12 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                 }
 
                 // Get next entry.
-                entry = DBG_ADDR(readdir(dir));
+                ent = h_dir_next(&dir, &known, &fnd);
             }
         }
 
         // No more entries.
-        h_dclose(&dir);
+        h_dir_close(&dir);
 
         // The list is complete.
         return head;
@@ -1848,10 +1986,12 @@ static FILE *h_fopen_look(entry_p contxt, const char *name, const char *mode,
 //              bool sln:           Silent mode.
 //              bool pos:           (noposition) resets the icon copied with
 //                                  the file, see POS_WITH.
+//              const struct pnode_t *fnd: What the directory scan found on
+//                                  the source (met), or NULL.
 // Return:      inp_t:              G_TRUE / G_FALSE / G_ABORT / G_ERR.
 //------------------------------------------------------------------------------
 static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
-    bool bck, bool sln, bool pos)
+    bool bck, bool sln, bool pos, const struct pnode_t *fnd)
 {
     // Validate input.
     LG_ASSERT(contxt && src && dst, G_ERR);
@@ -1874,8 +2014,31 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
 
     static char buf[BUFSIZ];
     meta_t met = { .ok = false };
-    FILE *file = h_copybuf(DBG_FOPEN(h_fopen_look(contxt, src, "r", false,
-                                                  &met)));
+    FILE *file = NULL;
+
+    if(fnd && fnd->met)
+    {
+        // The directory scan has the bits and date of the source, and it has
+        // no comment: no need to look again (#274). As h_fopen() does without
+        // force, a file that is protected from reading isn't opened.
+        met.ok = true;
+        met.prm = fnd->prm;
+
+        #if defined(AMIGA)
+        met.date.ds_Days = fnd->date[0];
+        met.date.ds_Minute = fnd->date[1];
+        met.date.ds_Tick = fnd->date[2];
+        met.note[0] = '\0';
+        #endif
+
+        file = (met.prm & READ_MASK) == 0 ? DBG_FOPEN(fopen(src, "r")) : NULL;
+    }
+    else
+    {
+        file = DBG_FOPEN(h_fopen_look(contxt, src, "r", false, &met));
+    }
+
+    file = h_copybuf(file);
     size_t cnt = file ? fread(buf, 1, BUFSIZ, file) : 0;
     int err = file ? DBG_ZERO(ferror(file)) : 0;
 
@@ -2051,7 +2214,7 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
 
             // Recur to copy icon. If info.[...].info exist, they will all be
             // copied as well.
-            grc = h_copyfile(contxt, icon, copy, bck, sln, false);
+            grc = h_copyfile(contxt, icon, copy, bck, sln, false, NULL);
 
             // Reset icon position?
             if(grc == G_TRUE && pos && opt(contxt, OPT_NOPOSITION))
@@ -2762,7 +2925,7 @@ entry_p n_copyfiles(entry_p contxt)
             if(cur->type == LG_FILE)
             {
                 grc = h_copyfile(contxt, cur->name, cur->copy, back != false,
-                                 false, cur->pos == POS_WITH);
+                                 false, cur->pos == POS_WITH, cur);
 
                 // The icon of a drawer copied on its own loses its position
                 // with (noposition) too, like in the CBM installer.
@@ -2891,7 +3054,7 @@ static inp_t h_copylib_known_none(entry_p contxt, const char *src,
     }
 
     // User confirmed. Go ahead and copy file.
-    return h_copyfile(contxt, src, dst, false, true, true);
+    return h_copyfile(contxt, src, dst, false, true, true, NULL);
 }
 
 //------------------------------------------------------------------------------
@@ -2930,7 +3093,7 @@ static inp_t h_copylib_none(entry_p contxt, const char *src, const char *dst,
     if(!opt(contxt, OPT_CONFIRM))
     {
         // No confirmation needed.
-        return h_copyfile(contxt, src, dst, false, true, true);
+        return h_copyfile(contxt, src, dst, false, true, true, NULL);
     }
 
     // Source version is known, or unknown.
@@ -2970,7 +3133,7 @@ static inp_t h_copylib_unknown_known(entry_p contxt, const char *src,
     }
 
     // User confirmed. Go ahead and copy file.
-    return h_copyfile(contxt, src, dst, false, true, true);
+    return h_copyfile(contxt, src, dst, false, true, true, NULL);
 }
 
 //------------------------------------------------------------------------------
@@ -3020,7 +3183,7 @@ static inp_t h_copylib_known_unknown(entry_p contxt, const char *src,
 {
     // Copy the file if the user confirms.
     return h_copylib_ask_unknown(contxt, ver) ?
-           h_copyfile(contxt, src, dst, false, true, true) : G_FALSE;
+           h_copyfile(contxt, src, dst, false, true, true, NULL) : G_FALSE;
 }
 
 //------------------------------------------------------------------------------
@@ -3075,7 +3238,7 @@ static inp_t h_copylib_dir(entry_p contxt, const char *src, const char *dst)
         snprintf(copy, csz, "%s.info", dst);
 
         inp_t grc = h_exists(icon) == LG_FILE ?
-                    h_copyfile(contxt, icon, copy, false, true, false) :
+                    h_copyfile(contxt, icon, copy, false, true, false, NULL) :
                     G_TRUE;
 
         // Reset icon position?
@@ -3095,7 +3258,7 @@ static inp_t h_copylib_dir(entry_p contxt, const char *src, const char *dst)
     }
 
     // The copy, which fails: the destination is a drawer.
-    return h_copyfile(contxt, src, dst, false, true, true);
+    return h_copyfile(contxt, src, dst, false, true, true, NULL);
 }
 
 //------------------------------------------------------------------------------
@@ -3133,7 +3296,7 @@ static inp_t h_copylib_known_known(entry_p contxt, const char *src,
     }
 
     // User confirmed. Go ahead and copy file.
-    return h_copyfile(contxt, src, dst, false, true, true);
+    return h_copyfile(contxt, src, dst, false, true, true, NULL);
 }
 
 //------------------------------------------------------------------------------
@@ -3164,7 +3327,7 @@ static inp_t h_copylib_file(entry_p contxt, const char *src,
     if(!opt(contxt, OPT_CONFIRM))
     {
         // No confirmation. Copy file if it's newer than the destination.
-        return nnm > onm ? h_copyfile(contxt, src, dst, false, true, true) :
+        return nnm > onm ? h_copyfile(contxt, src, dst, false, true, true, NULL) :
                G_FALSE;
     }
 
