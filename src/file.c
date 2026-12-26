@@ -973,6 +973,153 @@ static bool h_filetree_skip(const char *src, const char *nam, entry_p files,
 }
 
 //------------------------------------------------------------------------------
+// What h_filetree() finds of the icons in a drawer: the files of the drawer,
+// and the names that its icons belong to (a file named as one with .info), so
+// that h_filetree_icons() can tell each file if it has one and (infos) needn't
+// look (#274). If there's no memory for it, the files are left to look.
+//------------------------------------------------------------------------------
+typedef struct
+{
+    char **name;                // Names of icons without .info.
+    size_t names, maxn;
+    pnode_p *file;              // The files of the drawer.
+    size_t files, maxf;
+    bool lost;                  // Out of memory.
+} hicon_t;
+
+//------------------------------------------------------------------------------
+// Name:        h_filetree_grow
+// Description: Make room for one more element in an array of hicon_t.
+// Input:       void **arr:         The array.
+//              size_t *max:        Its size, in elements.
+//              size_t num:         The number of elements in it.
+//              size_t len:         The size of an element.
+// Return:      bool:               'true' if there's room, else 'false'.
+//------------------------------------------------------------------------------
+static bool h_filetree_grow(void **arr, size_t *max, size_t num, size_t len)
+{
+    if(num < *max)
+    {
+        return true;
+    }
+
+    size_t new = *max ? *max * 2 : 16;
+    void *mem = realloc(*arr, new * len);
+
+    if(!mem)
+    {
+        return false;
+    }
+
+    *arr = mem;
+    *max = new;
+    return true;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_filetree_icon
+// Description: Note an entry of a drawer for h_filetree_icons(): a file in
+//              the copy, or an icon, a file whose name ends in .info.
+// Input:       hicon_t *icn:       What is found so far.
+//              const char *src:    The entry.
+//              int32_t known:      Its type, if the listing tells, see
+//                                  h_dir_next().
+//              pnode_p file:       Its node if it's a file that is copied,
+//                                  or NULL.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_filetree_icon(hicon_t *icn, const char *src, int32_t known,
+                            pnode_p file)
+{
+    if(icn->lost)
+    {
+        return;
+    }
+
+    if(file)
+    {
+        if(!h_filetree_grow((void **) &icn->file, &icn->maxf, icn->files,
+                            sizeof(pnode_p)))
+        {
+            icn->lost = true;
+            return;
+        }
+
+        icn->file[icn->files++] = file;
+        return;
+    }
+
+    size_t len = strlen(src);
+
+    // Only files named something.info, as h_copyfile() looks for.
+    if(len <= 5 || strcasecmp(src + len - 5, ".info") ||
+       (known != LG_NONE ? known : h_exists(src)) != LG_FILE)
+    {
+        return;
+    }
+
+    char *own = DBG_ALLOC(strdup(src));
+
+    if(!own || !h_filetree_grow((void **) &icn->name, &icn->maxn,
+                                icn->names, sizeof(char *)))
+    {
+        free(own);
+        icn->lost = true;
+        return;
+    }
+
+    own[len - 5] = '\0';
+    icn->name[icn->names++] = own;
+}
+
+//------------------------------------------------------------------------------
+// Names compared as the file system does: on the Amiga without case.
+//------------------------------------------------------------------------------
+static int h_filetree_cmp(const void *a, const void *b)
+{
+    #if defined(AMIGA)
+    return strcasecmp(*(char * const *) a, *(char * const *) b);
+    #else
+    return strcmp(*(char * const *) a, *(char * const *) b);
+    #endif
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_filetree_icons
+// Description: Tell each file of a drawer that h_filetree() has read if it has
+//              an icon, see pnode_t, and free what h_filetree_icon() noted.
+// Input:       hicon_t *icn:       What it noted.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_filetree_icons(hicon_t *icn)
+{
+    if(!icn->lost)
+    {
+        if(icn->names)
+        {
+            qsort(icn->name, icn->names, sizeof(char *), h_filetree_cmp);
+        }
+
+        for(size_t i = 0; i < icn->files; i++)
+        {
+            pnode_p cur = icn->file[i];
+
+            cur->scanned = true;
+            cur->icon = icn->names && bsearch(&cur->name, icn->name,
+                        icn->names, sizeof(char *), h_filetree_cmp);
+        }
+    }
+
+    for(size_t i = 0; i < icn->names; i++)
+    {
+        free(icn->name[i]);
+    }
+
+    free(icn->name);
+    free(icn->file);
+}
+
+//------------------------------------------------------------------------------
 // A directory read by h_filetree(). On the Amiga with Examine() and ExNext():
 // each entry's FileInfoBlock gives its type, protection bits and date with its
 // name, where readdir() gave only the name and each entry was looked at again,
@@ -1161,6 +1308,7 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
     if(type == LG_DIR)
     {
         hdir_t dir;
+        hicon_t icons = { .lost = false };
 
         if(!h_dir_open(&dir, src))
         {
@@ -1205,6 +1353,12 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
 
                 // File or directory, if it matches the pattern?
                 type = h_filetree_type(pattern, n_src, known);
+
+                // The icon of a file, for (infos), see h_filetree_icons().
+                if(infos)
+                {
+                    h_filetree_icon(&icons, n_src, known, NULL);
+                }
 
                 // Some entries are left out.
                 if(type != LG_NONE && (h_filetree_skip(n_src, ent, files,
@@ -1315,6 +1469,12 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                     node->next->top = top;
                     node->next->dir = head;
 
+                    // Has it an icon? See h_filetree_icons().
+                    if(infos && type == LG_FILE)
+                    {
+                        h_filetree_icon(&icons, NULL, LG_NONE, node->next);
+                    }
+
                     // What the listing found, for the copy.
                     if(type == LG_FILE && fnd.met)
                     {
@@ -1337,6 +1497,9 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                 // Get next entry.
                 ent = h_dir_next(&dir, &known, &fnd);
             }
+
+            // Which of its files have icons.
+            h_filetree_icons(&icons);
         }
 
         // No more entries.
@@ -2305,8 +2468,9 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
 
         snprintf(icon, len, "%s.info", src);
 
-        // Only if it exists, it's not an error if it's missing.
-        if(h_exists(icon) == LG_FILE)
+        // Only if it exists, it's not an error if it's missing. The directory
+        // scan has seen the icons of the files it found (#274).
+        if(fnd && fnd->scanned ? fnd->icon : h_exists(icon) == LG_FILE)
         {
             // The destination icon.
             len = strlen(dst) + sizeof(".info");
