@@ -64,7 +64,7 @@ typedef unsigned long IPTR;
 #define LG_NUMLEN   16       // Max string length of numerical values
 #define LG_MAXDEP   32       // Max recursion depth
 #define LG_STRLEN   64       // Default string length.
-#define LG_CPYBUF   32768    // Stream buffer size of (copyfiles) / (copylib)
+#define LG_CPYBUF   65536    // Buffer size of (copyfiles) / (copylib)
 
 //------------------------------------------------------------------------------
 // Data types.
