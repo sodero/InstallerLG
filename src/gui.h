@@ -95,5 +95,4 @@ inp_t gui_confirm(const char *msg, const char *hlp, bool bck);
 inp_t gui_copyfiles_setcur(const char *cur, bool nga, bool bck);
 inp_t gui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst, bool cnf, bool bck);
 
-
 #endif
