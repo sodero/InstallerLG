@@ -51,3 +51,4 @@
 (askoptions (prompt "p") (help "h") (default 1) (choices "a" (if 1 ("b" (default 3)) "") "c")) ; "","|","p 1 [x] a 2 [x] b 3 [ ] c [Proceed] / Abort / ? > 3",""
 (askoptions (prompt "p") (help "h") (default 1) (choices "a" (if 0 ("b" (default 3)) "") "c")) ; "","|","p 1 [x] a 2 [ ] c [Proceed] / Abort / ? > 1",""
 (askoptions (prompt "p") (help "h") (choices "a" "b" ("c%s" (default 4))) (default 1)) ; "","|","p 1 [x] a 2 [ ] b 3 [ ] c [Proceed] / Abort / ? > 1",""
+(askoptions (prompt "p") (help "h") (choices "\\x1B[2pa" "b")) ; "","|","p 1 [x] a 2 [x] b [Proceed] / Abort / ? > 3",""

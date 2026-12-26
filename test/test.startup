@@ -76,3 +76,6 @@
 (set @user-startup "_st_") (startup "app" (prompt "p") (help "h") (command "new")) ; "cp ../test/data.startup.i15 _st_","","1","cmp _st_ ../test/data.startup.o24 && rm -f _st_"
 (set @user-startup "_st_") (startup "APP" (prompt "p") (help "h")) ; "cp ../test/data.startup.i13 _st_","","1","cmp _st_ ../test/data.startup.o25 && rm -f _st_"
 (set @app-name "ace") (user 2) (set @user-startup "_st_") (startup (confirm) (prompt "p") (help "h") (command "paul" "gene" "ace" "peter")) (+ 7) ; "cp ../test/data.startup.i3 _st_","abort|","p [Proceed] / Skip / Abort / ? > abort 0","cmp _st_ ../test/data.startup.i3 && rm -f _st_"
+(set @app-name "ace") (user 2) (set @user-startup "_st_") (startup (confirm) (prompt "p") (help "h") (command "paul" "gene" "ace" "peter")) ; "cp ../test/data.startup.i3 _st_","s|","p [Proceed] / Skip / Abort / ? > s 0","cmp _st_ ../test/data.startup.i3 && rm -f _st_"
+(set @pretend 1) (set @user-startup "_st_") (startup (prompt "p") (help "h") (command "paul" "gene" "ace" "peter")) ; "cp ../test/data.startup.i3 _st_","","1","cmp _st_ ../test/data.startup.i3 && rm -f _st_"
+(set @pretend 1) (set @user-startup "_st_") (startup (prompt "p") (help "h") (command "paul" "gene" "ace" "peter")) ; "rm -f _st_","","1","test ! -e _st_"
