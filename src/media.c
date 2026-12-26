@@ -11,8 +11,8 @@
 #include "error.h"
 #include "eval.h"
 #include "file.h"
-#include "gui.h"
 #include "media.h"
+#include "ui.h"
 #include "util.h"
 #include <string.h>
 #if defined(__MORPHOS__) || defined(__VBCC__) || defined(__MINGW32__) || \
@@ -57,7 +57,7 @@ entry_p n_closemedia(entry_p contxt)
     int32_t mid = num(C_ARG(1));
 
     // Invoke GUI to close media. Like 44.10, return an empty string.
-    gui_closemedia(mid);
+    ui_closemedia(mid);
     R_EST;
 }
 
@@ -142,7 +142,7 @@ entry_p n_effect(entry_p contxt)
     if(ief != oef || ic1 != oc1 || ic2 != oc2)
     {
         // Show gradient.
-        gui_effect(ief, ic1, ic2);
+        ui_effect(ief, ic1, ic2);
 
         // Save current values.
         oef = ief;
@@ -237,7 +237,7 @@ entry_p n_setmedia(entry_p contxt)
     int32_t mid = num(C_ARG(1));
 
     // Invoke GUI to perform action.
-    R_NUM(gui_setmedia(mid, cmd, par, pvl) == G_TRUE ? 1 : 0);
+    R_NUM(ui_setmedia(mid, cmd, par, pvl) == G_TRUE ? 1 : 0);
 }
 
 //------------------------------------------------------------------------------
@@ -362,7 +362,7 @@ entry_p n_showmedia(entry_p contxt)
     // Invalid media ID.
     int32_t mid = -1;
 
-    if(gui_showmedia(&mid, str(C_ARG(2)), msk) != G_TRUE)
+    if(ui_showmedia(&mid, str(C_ARG(2)), msk) != G_TRUE)
     {
         // Could not open file.
         R_NUM(LG_FALSE);

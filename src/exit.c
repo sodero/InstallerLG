@@ -11,9 +11,9 @@
 #include "error.h"
 #include "eval.h"
 #include "exit.h"
-#include "gui.h"
 #include "procedure.h"
 #include "resource.h"
+#include "ui.h"
 #include "util.h"
 #include <stdio.h>
 #include <string.h>
@@ -54,7 +54,7 @@ entry_p n_abort(entry_p contxt)
         // Show the result of the concatenation unless it's empty.
         if(*msg)
         {
-            gui_abort(msg);
+            ui_abort(msg);
         }
 
         // Free temporary buffer.
@@ -90,12 +90,12 @@ static void h_exit(entry_p contxt)
     {
         // Display the full message.
         snprintf(buf_get(B_KEY), buf_len(), tr(S_CBFI), tr(S_ICPL), app, dst);
-        gui_finish(buf_put(B_KEY));
+        ui_finish(buf_put(B_KEY));
     }
     else
     {
         // Display the bare minimum.
-        gui_finish(tr(S_ICPL));
+        ui_finish(tr(S_ICPL));
     }
 }
 
@@ -131,7 +131,7 @@ entry_p n_exit(entry_p contxt)
         // Show result unless it's empty.
         if(*msg)
         {
-            gui_finish(msg);
+            ui_finish(msg);
         }
 
         // Free temporary buffer.

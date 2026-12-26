@@ -1,7 +1,7 @@
 VBCC?=vbcc:
 VPATH=../src/:../build/
 
-INTERFACE_OBJ= gui.o tui.o
+INTERFACE_OBJ= gui.o tui.o ui.o
 INTERFACE_FLAGS= -I$(VBCC)MUI/C/include -DMUIA_Dtpic_Name=0x80423d72
 
 CC= vc +aos68k
@@ -20,7 +20,7 @@ parser.o: ../build/parser.c
 lexer.o: ../build/lexer.c
 	$(CC) -o ../build/lexer.o -c $(CFLAGS) $?
 
-media.o: media.c alloc.h error.h eval.h file.h gui.h media.h util.h types.h
+media.o: media.c alloc.h error.h eval.h file.h ui.h gui.h media.h util.h types.h
 
 procedure.o: procedure.c alloc.h error.h eval.h procedure.h strop.h util.h \
              types.h
@@ -29,15 +29,15 @@ strop.o: strop.c alloc.h error.h eval.h strop.h util.h types.h
 
 symbol.o: symbol.c alloc.h error.h eval.h symbol.h util.h types.h
 
-probe.o: probe.c alloc.h error.h eval.h file.h gui.h probe.h util.h types.h
+probe.o: probe.c alloc.h error.h eval.h file.h ui.h gui.h probe.h util.h types.h
 
-information.o: information.c alloc.h args.h error.h eval.h gui.h \
+information.o: information.c alloc.h args.h error.h eval.h ui.h gui.h \
                information.h resource.h util.h types.h file.h
 
-external.o: external.c alloc.h error.h eval.h external.h file.h gui.h \
+external.o: external.c alloc.h error.h eval.h external.h file.h ui.h gui.h \
             resource.h util.h types.h
 
-file.o: file.c alloc.h debug.h error.h eval.h file.h gui.h probe.h resource.h \
+file.o: file.c alloc.h debug.h error.h eval.h file.h ui.h gui.h probe.h resource.h \
         strop.h util.h types.h
 
 util.o: util.c alloc.h debug.h error.h eval.h util.h types.h
@@ -52,26 +52,28 @@ args.o: args.c args.h resource.h strop.h util.h types.h
 
 control.o: control.c alloc.h control.h error.h eval.h util.h types.h
 
-exit.o: exit.c alloc.h error.h eval.h exit.h gui.h procedure.h resource.h \
+exit.o: exit.c alloc.h error.h eval.h exit.h ui.h gui.h procedure.h resource.h \
         util.h types.h file.h
 
-prompt.o: prompt.c alloc.h gui.h error.h eval.h prompt.h resource.h util.h \
+prompt.o: prompt.c alloc.h ui.h gui.h error.h eval.h prompt.h resource.h util.h \
           types.h file.h
 
 alloc.o: alloc.c alloc.h error.h control.h procedure.h util.h types.h
 
-eval.o: eval.c alloc.h args.h error.h eval.h exit.h gui.h media.h resource.h \
+eval.o: eval.c alloc.h args.h error.h eval.h exit.h ui.h gui.h media.h resource.h \
         util.h types.h file.h
 
 debug.o: debug.c alloc.h error.h eval.h debug.h util.h types.h
 
-gui.o: gui.c gui.h tui.h args.h version.h resource.h file.h types.h
+gui.o: gui.c gui.h args.h version.h resource.h file.h types.h
 
 arithmetic.o: arithmetic.c alloc.h arithmetic.h error.h eval.h util.h types.h
 
 tui.o: tui.c tui.h gui.h file.h types.h
 
-error.o: error.c error.h gui.h util.h types.h file.h
+ui.o: ui.c ui.h args.h gui.h tui.h file.h types.h
+
+error.o: error.c error.h ui.h gui.h util.h types.h file.h
 
 logic.o: logic.c alloc.h logic.h error.h eval.h util.h types.h
 

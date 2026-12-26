@@ -8,7 +8,7 @@
 //------------------------------------------------------------------------------
 
 #include "error.h"
-#include "gui.h"
+#include "ui.h"
 #include "util.h"
 #include <errno.h>
 #include <stdio.h>
@@ -333,7 +333,7 @@ err_t error(entry_p contxt, int32_t line, err_t type, const char *info)
     // error puts its message in @error-msg instead, like the CBM Installer.
     if(get_num(contxt, "@trap") == LG_FALSE)
     {
-        gui_error(line, h_error_str(type), info);
+        ui_error(line, h_error_str(type), info);
     }
     else if(contxt)
     {

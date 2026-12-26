@@ -1,7 +1,8 @@
 //------------------------------------------------------------------------------
 // tui.h:
 //
-// Text based user interface, used instead of MUI with the NOGUI switch
+// Text based user interface, used instead of MUI with the NOGUI switch and in
+// the builds without MUI, through the ui_* functions (ui.h)
 //------------------------------------------------------------------------------
 // Copyright (C) 2018-2026 The InstallerLG contributors
 // Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1

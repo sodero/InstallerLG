@@ -12,9 +12,9 @@
 #include "debug.h"
 #include "error.h"
 #include "eval.h"
-#include "gui.h"
 #include "information.h"
 #include "resource.h"
+#include "ui.h"
 #include "util.h"
 #include <stdio.h>
 #include <string.h>
@@ -34,7 +34,7 @@ entry_p n_complete(entry_p contxt)
     int32_t val = num(C_ARG(1));
 
     // Show and update.
-    gui_complete(val);
+    ui_complete(val);
 
     // Success.
     R_NUM(val);
@@ -156,7 +156,7 @@ entry_p n_message(entry_p contxt)
     entry_p back = opt(contxt, OPT_BACK);
 
     // Show the result of the concatenation.
-    inp_t grc = gui_message(msg, back != false);
+    inp_t grc = ui_message(msg, back != false);
 
     // Free the temporary buffer.
     free(msg);
@@ -266,7 +266,7 @@ entry_p n_welcome(entry_p contxt)
     }
 
     // Show welcome dialog.
-    inp_t grc = gui_welcome(msg, &lvl, &lgf, &prt, min,
+    inp_t grc = ui_welcome(msg, &lvl, &lgf, &prt, min,
                             get_num(contxt, "@no-pretend"),
                             get_num(contxt, "@no-log"));
 
@@ -330,7 +330,7 @@ entry_p n_working(entry_p contxt)
     free(msg);
 
     // Show the result.
-    gui_working(all);
+    ui_working(all);
 
     // Free the final message buffer.
     free(all);
