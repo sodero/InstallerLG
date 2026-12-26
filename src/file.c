@@ -61,12 +61,14 @@ struct Device *TimerBase;
 
 enum { P_TOTAL, P_TREE, P_START, P_LOOPALL, P_FILE, P_SETCUR, P_OPENSRC,
        P_EXIST, P_OPENDST, P_LOOP, P_BLOCK, P_CLOSE, P_LOG, P_INFOS, P_META,
-       P_RESET, P_DIR, P_PRESERVE, P_END, P_LAST };
+       P_RESET, P_DIR, P_PRESERVE, P_END, P_GFILL, P_GWAIT, P_GTAG, P_GCLEAR,
+       P_LAST };
 
 static const char *prof_name[P_LAST] = { "total", "filetree", "start",
     "loop-all", "copyfile", "setcur-file", "open-src", "exist-check",
     "open-dst", "rw-loop", "setcur-block", "close", "log", "infos", "meta",
-    "noposition", "makedir", "preserve", "end" };
+    "noposition", "makedir", "preserve", "end", "gui-fill", "gui-wait",
+    "gui-tag", "gui-clear" };
 
 static struct { uint64_t t; uint32_t n; } prof[P_LAST];
 static struct timerequest prof_tr;
@@ -101,7 +103,10 @@ static void prof_dump(void)
     CloseDevice((struct IORequest *) &prof_tr);
 }
 
-static uint64_t prof_now(void)
+uint64_t prof_now(void);
+void prof_add(int key, uint64_t start);
+
+uint64_t prof_now(void)
 {
     if(!prof_state)
     {
@@ -123,6 +128,13 @@ static uint64_t prof_now(void)
     struct EClockVal ecv;
     prof_hz = ReadEClock(&ecv);
     return ((uint64_t) ecv.ev_hi << 32) | ecv.ev_lo;
+}
+
+// For gui.c: the time since 'start' goes to part 'key' (P_GFILL = 19 ..).
+void prof_add(int key, uint64_t start)
+{
+    prof[key].t += prof_now() - start;
+    prof[key].n++;
 }
 
 # define PROF_IN(k) uint64_t prof_##k = prof_now()
