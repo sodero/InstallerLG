@@ -1,6 +1,6 @@
 (askfile (prompt "p") (help "h") (default "file")) ; "","|","p "file" [Proceed] / Abort / ? > file",""
 (askfile (prompt "p") (help "h") (default "file")) ; "","other|","p "file" [Proceed] / Abort / ? > other other",""
-(askfile (prompt "p") (help "h") (default "file") (back (set x 9))) ; "","Back|","p "file" [Proceed] / Back / ? > Back 9",""
+(trace) (askfile (prompt "p") (help "h") (default "file") (back (set x 9))) ; "","Back|","p "file" [Proceed] / Back / ? > Back 9",""
 (askfile (select 0 (prompt "p") (all))); "","","Line 1: Missing option 'help' 0",""
 (askfile (select a (help "p") (all))); "","","Line 1: Undefined variable 'a' 0",""
 (set @strict 0) (askfile (select a (help "p") (all)) (select 0 (help "p") (prompt "p"))); "","","Line 1: Missing option 'default' 0",""

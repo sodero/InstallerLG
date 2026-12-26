@@ -178,9 +178,15 @@ static entry_p *h_retrace(entry_p contxt)
     size_t pos = 0;
 
     // Locate ourselves among the children of our parent.
-    while(chl[pos] != contxt)
+    while(exists(chl[pos]) && chl[pos] != contxt)
     {
         pos++;
+    }
+
+    // Not a child of our parent, then look from the parent.
+    if(!exists(chl[pos]))
+    {
+        return h_retrace(contxt->parent);
     }
 
     // Find trace point before current contxt.
@@ -195,6 +201,21 @@ static entry_p *h_retrace(entry_p contxt)
 
     // No trace point found. Climb up the tree.
     return h_retrace(contxt->parent);
+}
+
+//------------------------------------------------------------------------------
+// Name:        back_opt
+// Description: The (back) option of a command, if its page shows Back. Like the
+//              CBM installer 44.10, a page shows Back in place of Abort only
+//              when a trace point comes before the command (issue #348).
+// Input:       entry_p contxt: The command.
+//              entry_p opts:   Where the options of the command are.
+// Return:      entry_p:        The (back) option, or NULL if Abort shows.
+//------------------------------------------------------------------------------
+entry_p back_opt(entry_p contxt, entry_p opts)
+{
+    entry_p back = opt(opts, OPT_BACK);
+    return back && h_retrace(contxt) ? back : NULL;
 }
 
 //------------------------------------------------------------------------------
