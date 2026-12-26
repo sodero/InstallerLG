@@ -1,7 +1,7 @@
 VBCC?=vbcc:
 VPATH=../src/:../build/
 
-INTERFACE_OBJ= gui.o cli.o
+INTERFACE_OBJ= gui.o tui.o
 INTERFACE_FLAGS= -I$(VBCC)MUI/C/include -DMUIA_Dtpic_Name=0x80423d72
 
 CC= vc +aos68k
@@ -65,11 +65,11 @@ eval.o: eval.c alloc.h args.h error.h eval.h exit.h gui.h media.h resource.h \
 
 debug.o: debug.c alloc.h error.h eval.h debug.h util.h types.h
 
-gui.o: gui.c gui.h cli.h args.h version.h resource.h file.h types.h
+gui.o: gui.c gui.h tui.h args.h version.h resource.h file.h types.h
 
 arithmetic.o: arithmetic.c alloc.h arithmetic.h error.h eval.h util.h types.h
 
-cli.o: cli.c cli.h gui.h file.h types.h
+tui.o: tui.c tui.h gui.h file.h types.h
 
 error.o: error.c error.h gui.h util.h types.h file.h
 

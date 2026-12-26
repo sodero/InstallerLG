@@ -177,7 +177,7 @@ static bool arg_cli(int argc, char **argv)
         }
         else if(!strcasecmp(argv[arg], "NOGUI"))
         {
-            // The text based user interface, refer to cli.c.
+            // The text based user interface, refer to tui.c.
             args[ARG_NOGUI] = argv[arg];
         }
         else if(!args[ARG_SCRIPT])
