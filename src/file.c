@@ -2327,7 +2327,10 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
         }
         else
         {
-            h_newprm.known = h_protect_get(contxt, dst, &h_newprm.prm);
+            // Without an error if it can't be read: then the bits are set
+            // as always.
+            h_newprm.known = h_fopen_type(dst, &h_newprm.prm, NULL) ==
+                             LG_FILE;
         }
     }
     #endif
