@@ -3679,7 +3679,8 @@ entry_p n_delete(entry_p contxt)
         #if defined(AMIGA) && !defined(LG_TEST)
         int wild = ParsePatternNoCase(file, buf_raw(), buf_len());
         #else
-        int wild = get_num(contxt, "@alfa");
+        // No patterns on other systems.
+        int wild = 0;
         #endif
 
         // 0 == no pattern, 1 == pattern, -1 == buffer overflow.
@@ -3948,7 +3949,6 @@ entry_p n_foreach(entry_p contxt)
                     #else
                     cur->type = h_exists(name);
                     cur->name = DBG_ALLOC(strdup(name));
-                    err = get_num(contxt, "@alfa") == LG_TRUE;
                     #endif
 
                     // Empty name indicates a PANIC if the locking failed.
@@ -4140,10 +4140,10 @@ entry_p n_makeassign(entry_p contxt)
             }
         }
 #else /* !AMIGA */
-        // Test mode: the destination is there, and @beta is the outcome of
-        // AssignLock().
+        // No assigns on other systems: the destination is there, and the
+        // assign is made.
         got = true;
-        res = get_num(contxt, "@beta");
+        res = LG_TRUE;
 #endif /* AMIGA */
 
         // Log the outcome.
@@ -4183,7 +4183,8 @@ entry_p n_makeassign(entry_p contxt)
         // Restore auto request.
         p->pr_WindowPtr = w;
 #else /* !AMIGA */
-        res = get_num(contxt, "@gamma");
+        // No assigns on other systems: it's removed.
+        res = LG_TRUE;
 #endif /* AMIGA */
 
         // Log the outcome.
