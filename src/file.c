@@ -2735,7 +2735,7 @@ entry_p n_copyfiles(entry_p contxt)
             }
             else if(cur->type == LG_DIR && !h_makedir_path(cur->copy))
             {
-                ERR(ERR_WRITE_DIR, dst);
+                ERR(ERR_WRITE_DIR, cur->copy);
                 grc = G_FALSE;
             }
             else if(cur->type == LG_NONE && choices &&

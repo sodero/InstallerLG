@@ -264,5 +264,5 @@
 (set @strict 0) (set @pretend 1) (copyfiles (source "_cfn_") (dest "_cfd_")) ; "rm -Rf _cfn_ _cfd_","","Line 1: No such file or directory '_cfn_' 0","test ! -d _cfd_"
 (set @pretend 1) (copyfiles (source "_cfn_") (dest "_cfd_") (optional "nofail")) ; "rm -Rf _cfn_ _cfd_","","_cfd_","test ! -d _cfd_"
 (set @pretend 1) (copyfiles (source "_cfs_") (dest "_cfd_")) ; "rm -Rf _cfs_ _cfd_ && touch _cfs_","","_cfd_","test ! -d _cfd_ && rm -f _cfs_"
-(onerror (cat @ioerr)) (copyfiles (source "_cfs_") (dest "_cfd_") (all)) ; "rm -Rf _cfs_ _cfd_ && mkdir -p _cfs_/s/t _cfd_/s && echo x > _cfs_/s/t/a && chmod 555 _cfd_/s","","Line 1: Could not create directory '_cfd_' 223","chmod 755 _cfd_/s && test ! -e _cfd_/s/t && rm -Rf _cfs_ _cfd_"
+(onerror (cat @ioerr)) (copyfiles (source "_cfs_") (dest "_cfd_") (all)) ; "rm -Rf _cfs_ _cfd_ && mkdir -p _cfs_/s/t _cfd_/s && echo x > _cfs_/s/t/a && chmod 555 _cfd_/s","","Line 1: Could not create directory '_cfd_/s/t' 223","chmod 755 _cfd_/s && test ! -e _cfd_/s/t && rm -Rf _cfs_ _cfd_"
 (trace) (user 2) (copyfiles (confirm) (prompt "p") (help "h") (source "_cfs_") (dest "_cfd_") (back (debug "B"))) (debug "after") ; "rm -Rf _cfs_ _cfd_ && echo abc > _cfs_","b|","p 1 [x] _cfs_ [Proceed] / Skip / Back / ? > b B after 1","test ! -d _cfd_ && rm -Rf _cfs_ _cfd_"
