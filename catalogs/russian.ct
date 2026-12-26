@@ -315,3 +315,7 @@ MUI...
 MSG_LIBRARYVERSION
 %s, версия %d или новее
 ; %s, version %d or newer
+;
+MSG_SENT
+Отправлено '%s' в '%s'.\n
+; Sent '%s' to '%s'.\n

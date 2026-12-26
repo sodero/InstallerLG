@@ -24,7 +24,7 @@ inp_t ui_closemedia(int32_t mid);
 inp_t ui_setmedia(int32_t mid, int32_t act, const char *par,
                   const int32_t *val);
 inp_t ui_showmedia(int32_t *mid, const char* mda, int32_t act);
-inp_t ui_init(bool scr);
+inp_t ui_init(bool scr, entry_p contxt);
 inp_t ui_message(const char *msg, bool bck);
 inp_t ui_finish(const char *msg);
 inp_t ui_working(const char *msg);

@@ -96,6 +96,7 @@ typedef enum
     S_MSET, /* "Settings" */
     S_MMUI, /* "MUI..." */
     S_MUIV, /* "%s, version %d or newer" */
+    S_RXSN, /* "Sent '%s' to '%s'.\n" */
 
     // Out of range.
     S_GONE,

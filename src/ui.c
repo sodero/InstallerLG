@@ -159,12 +159,16 @@ inp_t ui_showmedia(int32_t *mid, const char* mda, int32_t act)
 //------------------------------------------------------------------------------
 // Name:        ui_init
 // Description: Initialize and show GUI.
-// Input:       bool scr: Use custom screen.
+// Input:       bool scr:       Use custom screen.
+//              entry_p contxt: The script, whose variables the GUI's ARexx
+//                              port reads.
 // Return:      inp_t: G_TRUE / G_ERR.
 //------------------------------------------------------------------------------
-inp_t ui_init(bool scr)
+inp_t ui_init(bool scr, entry_p contxt)
 {
-    return UI(gui_init(scr), tui_init(scr));
+    // The text based user interface has no ARexx port.
+    (void) contxt;
+    return UI(gui_init(scr, contxt), tui_init(scr));
 }
 
 //------------------------------------------------------------------------------
