@@ -458,7 +458,6 @@ int main(int argc, char **argv)
 
                 // 1 on syntax error, 0 on success.
                 ret = yyparse(lexer);
-                nul_forget();
 
                 #ifndef AMIGA
                 (void) ret;

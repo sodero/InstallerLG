@@ -77,10 +77,11 @@ entry_p new_number(int32_t num)
 //------------------------------------------------------------------------------
 // String literals with a NUL in them and their lengths in bytes, from the lexer
 // (nul_note) until new_string() takes them (h_nul_take). Two, as the parser may
-// read the next token before it makes a STRING of the one before. Emptied when
-// the script has been parsed (nul_forget), so that a literal that never became
-// a STRING, the format string of a (fmt) call, can't give its length to a later
-// allocation at the same address.
+// read the next token before it makes a STRING of the one before. Emptied by
+// init() (nul_forget), when the script has been parsed and before it runs, so
+// that a literal that never became a STRING, the format string of a (fmt)
+// call, can't give its length to a later allocation at the same address. A
+// parse that fails runs nothing.
 //------------------------------------------------------------------------------
 static struct { const char *name; int32_t len; } h_nul[2];
 
