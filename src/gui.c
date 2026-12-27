@@ -1237,12 +1237,16 @@ MUIDSP IGWrapString(const char *src, size_t len, bool chomp)
 //             lines, or a line wider than the text. A text with fewer lines
 //             gets empty lines above it, to be centred in the room it has as
 //             it would be after a new layout, which gives the room it doesn't
-//             use to the space above and below it.
+//             use to the space above and below it. Unless 'fresh' asks for a
+//             new layout in any case: when the pager's weight changed (see
+//             IGPagerWeight), the text must give the room it doesn't use
+//             back, for the pager to get it.
 // Input:         struct IGData *my:    Class data.
 //                const char *txt:      Wrapped text.
+//                bool fresh:           A new layout in any case.
 // Return:        -
 //------------------------------------------------------------------------------
-static void IGSetText(struct IGData *my, const char *txt)
+static void IGSetText(struct IGData *my, const char *txt, bool fresh)
 {
     static char buf[(1 << 12) + (1 << 6)];
     size_t len = strlen(txt), lines = 1;
@@ -1266,7 +1270,7 @@ static void IGSetText(struct IGData *my, const char *txt)
     // an answer gets a new layout. The texts that a script shows many times
     // in a row, (working) between (copyfiles), come while the window is
     // awake.
-    bool fits = !Asleep && my->Lines && lines <= my->Lines &&
+    bool fits = !fresh && !Asleep && my->Lines && lines <= my->Lines &&
                 !strchr(txt, '\033') &&
                 len + (my->Lines - lines) / 2 < sizeof(buf) &&
                 get(Win, MUIA_Window_Window, &win) && win;
@@ -1338,28 +1342,26 @@ static bool IGLaidOut(void)
 //                 fills its window: the pager weighs more than the text and
 //                 the spaces around it while that page is up, and as much as
 //                 they do on the other pages. Without it the list got about
-//                 three lines (MUI-Vim at Expert, 2026-12-27).
+//                 three lines (MUI-Vim at Expert, 2026-12-27). The new weight
+//                 counts from the next layout, which the caller asks for
+//                 (IGSetText): the window is laid out at its smallest, so the
+//                 room to give is what the text doesn't use.
 // Input:          IGData *my:  The instance data.
 //                 ULONG page:  The page to be shown.
-// Return:         -
+// Return:         bool:        'true' if the weight changed.
 //------------------------------------------------------------------------------
-static void IGPagerWeight(struct IGData *my, ULONG page)
+static bool IGPagerWeight(struct IGData *my, ULONG page)
 {
-    IPTR root = 0, wgt = page == P_FILEDEST ? 1000 : 100;
+    IPTR wgt = page == P_FILEDEST ? 1000 : 100;
 
-    if(my->PagerWeight == wgt || !get(Win, MUIA_Window_RootObject, &root) ||
-       !root)
+    if(my->PagerWeight == wgt)
     {
-        return;
+        return false;
     }
 
-    // A new layout of the window, its size as it is.
-    if(DoMethod((Object *) root, MUIM_Group_InitChange))
-    {
-        set(my->Top, MUIA_VertWeight, wgt);
-        DoMethod((Object *) root, MUIM_Group_ExitChange);
-        my->PagerWeight = wgt;
-    }
+    set(my->Top, MUIA_VertWeight, wgt);
+    my->PagerWeight = wgt;
+    return true;
 }
 
 //------------------------------------------------------------------------------
@@ -1473,15 +1475,18 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
     // boxes of (askoptions).
     IGSettle(obj);
 
+    // A new layout with the text if the pager's weight changes.
+    bool fresh = false;
+
     if(!get(my->Top, MUIA_Group_ActivePage, &top) || top != (IPTR) msg->Top)
     {
-        IGPagerWeight(my, (ULONG) msg->Top);
+        fresh = IGPagerWeight(my, (ULONG) msg->Top);
         set(my->Top, MUIA_Group_ActivePage, msg->Top);
     }
 
     // Show message. Wrap at 53 characters like the CBM installer.
     IGSetText(my, (const char *) IGWrapString(msg->Message ? (const char *)
-        msg->Message : "", 53, false));
+        msg->Message : "", 53, false), fresh);
 
     // And the one the text asked for.
     IGSettle(obj);
