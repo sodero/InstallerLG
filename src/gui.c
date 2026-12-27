@@ -250,6 +250,10 @@ CLASS_DEF(IG)
     size_t Lines;
     IPTR Complete;
 
+    // The vertical weight of the top pager, see IGPagerWeight: kept here
+    // rather than read back, which not every MUI may answer.
+    IPTR PagerWeight;
+
     // The page that is up, for the ARexx port (h_rexx): its kind (h_page_none
     // between pages), its text and items, and the number of pages shown so
     // far. Set by the methods that show a page while they run (IGPageBegin)
@@ -1233,12 +1237,16 @@ MUIDSP IGWrapString(const char *src, size_t len, bool chomp)
 //             lines, or a line wider than the text. A text with fewer lines
 //             gets empty lines above it, to be centred in the room it has as
 //             it would be after a new layout, which gives the room it doesn't
-//             use to the space above and below it.
+//             use to the space above and below it. Unless 'fresh' asks for a
+//             new layout in any case: when the pager's weight changed (see
+//             IGPagerWeight), the text must give the room it doesn't use
+//             back, for the pager to get it.
 // Input:         struct IGData *my:    Class data.
 //                const char *txt:      Wrapped text.
+//                bool fresh:           A new layout in any case.
 // Return:        -
 //------------------------------------------------------------------------------
-static void IGSetText(struct IGData *my, const char *txt)
+static void IGSetText(struct IGData *my, const char *txt, bool fresh)
 {
     static char buf[(1 << 12) + (1 << 6)];
     size_t len = strlen(txt), lines = 1;
@@ -1262,7 +1270,7 @@ static void IGSetText(struct IGData *my, const char *txt)
     // an answer gets a new layout. The texts that a script shows many times
     // in a row, (working) between (copyfiles), come while the window is
     // awake.
-    bool fits = !Asleep && my->Lines && lines <= my->Lines &&
+    bool fits = !fresh && !Asleep && my->Lines && lines <= my->Lines &&
                 !strchr(txt, '\033') &&
                 len + (my->Lines - lines) / 2 < sizeof(buf) &&
                 get(Win, MUIA_Window_Window, &win) && win;
@@ -1326,6 +1334,34 @@ static bool IGLaidOut(void)
 
     return _width((Object *) root) >= _minwidth((Object *) root) &&
            _height((Object *) root) >= _minheight((Object *) root);
+}
+
+//------------------------------------------------------------------------------
+// IGPagerWeight - [PRIVATE] Give the file list of (copyfiles ... (confirm))
+//                 the spare height of the window, as the CBM installer's list
+//                 fills its window: the pager weighs more than the text and
+//                 the spaces around it while that page is up, and as much as
+//                 they do on the other pages. Without it the list got about
+//                 three lines (MUI-Vim at Expert, 2026-12-27). The new weight
+//                 counts from the next layout, which the caller asks for
+//                 (IGSetText): the window is laid out at its smallest, so the
+//                 room to give is what the text doesn't use.
+// Input:          IGData *my:  The instance data.
+//                 ULONG page:  The page to be shown.
+// Return:         bool:        'true' if the weight changed.
+//------------------------------------------------------------------------------
+static bool IGPagerWeight(struct IGData *my, ULONG page)
+{
+    IPTR wgt = page == P_FILEDEST ? 1000 : 100;
+
+    if(my->PagerWeight == wgt)
+    {
+        return false;
+    }
+
+    set(my->Top, MUIA_VertWeight, wgt);
+    my->PagerWeight = wgt;
+    return true;
 }
 
 //------------------------------------------------------------------------------
@@ -1439,14 +1475,18 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
     // boxes of (askoptions).
     IGSettle(obj);
 
+    // A new layout with the text if the pager's weight changes.
+    bool fresh = false;
+
     if(!get(my->Top, MUIA_Group_ActivePage, &top) || top != (IPTR) msg->Top)
     {
+        fresh = IGPagerWeight(my, (ULONG) msg->Top);
         set(my->Top, MUIA_Group_ActivePage, msg->Top);
     }
 
     // Show message. Wrap at 53 characters like the CBM installer.
     IGSetText(my, (const char *) IGWrapString(msg->Message ? (const char *)
-        msg->Message : "", 53, false));
+        msg->Message : "", 53, false), fresh);
 
     // And the one the text asked for.
     IGSettle(obj);
@@ -5257,7 +5297,10 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                 MUIA_Text_SetMax, FALSE,
                 MUIA_Text_PreParse, "\33c",
                 TAG_END),
-            /* Top pager */
+            /* Top pager. A page group can be no taller than the least tall
+               of its pages can be (MUI 3.8 and Zune alike), so every page can
+               stretch, its contents between spaces, for the file list's page
+               to have the room (IGPagerWeight). */
             MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
             MUIA_Group_Child, tp = MUI_NewObject(
                 MUIC_Group,
@@ -5286,10 +5329,12 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                             TAG_END),
                         MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
                         TAG_END),
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
                 /* Page 1 - P_COPYFILES */
                 MUIA_Group_Child, MUI_NewObject(
                     MUIC_Group,
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     MUIA_Group_Child, fp = MUI_NewObject(
                         MUIC_Gauge,
                         MUIA_Frame, MUIV_Frame_Gauge,
@@ -5297,6 +5342,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                         MUIA_Gauge_Horiz, TRUE,
                         MUIA_Gauge_InfoText, "-",
                         TAG_END),
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
                 /* Page 2 - P_FILEDEST */
                 MUIA_Group_Child, MUI_NewObject(
@@ -5316,6 +5362,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                 /* Page 3 - P_PRETEND_LOG */
                 MUIA_Group_Child, MUI_NewObject(
                     MUIC_Group,
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     MUIA_Group_Child, MUI_NewObject(
                         MUIC_Group,
                         MUIA_Group_Horiz, TRUE,
@@ -5331,17 +5378,32 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                             TAG_END),
                         MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
                         TAG_END),
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
                 /* Page 4 - P_MESSAGE */
                 MUIA_Group_Child, MUI_NewObject(
                     MUIC_Group,
-                    MUIA_Group_Horiz, TRUE,
-                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
-                    MUIA_Group_Child, em = (Object *) MUI_NewObject(
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
+                    // At its smallest, for the spaces around it to centre it.
+                    MUIA_Group_Child, MUI_NewObject(
                         MUIC_Group,
-                        MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
+                        MUIA_Group_Horiz, TRUE,
+                        MUIA_VertWeight, 0,
+                        MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
+                        // The radio buttons and checkboxes of (askchoice) and
+                        // (askoptions) go below this, which holds the group
+                        // open while empty and doesn't stretch.
+                        MUIA_Group_Child, em = (Object *) MUI_NewObject(
+                            MUIC_Group,
+                            MUIA_Group_Child, (Object *) MUI_NewObject(
+                                MUIC_Rectangle,
+                                MUIA_HorizWeight, 0,
+                                MUIA_VertWeight, 0,
+                                TAG_END),
+                            TAG_END),
+                        MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
                         TAG_END),
-                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
                 /* Page 5 - P_STRING */
                 MUIA_Group_Child, MUI_NewObject(
@@ -5365,8 +5427,14 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
                 /* Page 7 - P_ASKFILE */
-                MUIA_Group_Child, af = MUI_NewObject(
+                MUIA_Group_Child, MUI_NewObject(
                     MUIC_Group,
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
+                    MUIA_Group_Child, af = MUI_NewObject(
+                        MUIC_Group,
+                        MUIA_VertWeight, 0,
+                        TAG_END),
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
                 TAG_END),
             /* Bottom pager */
@@ -5564,6 +5632,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
             my->List = ls;
             my->Log = lg;
             my->Top = tp;
+            my->PagerWeight = 100;
             my->Ask = af;
             my->Yes = ys;
             my->No = no;
