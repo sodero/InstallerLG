@@ -37,6 +37,11 @@ void h_fclose(FILE **file);
 void h_log(entry_p contxt, const char *fmt, ...);
 bool h_confirm(entry_p contxt, const char *hlp, const char *msg, ...);
 
+struct pnode_t;
+bool h_entry(const struct pnode_t *node);
+const char *h_entry_name(const struct pnode_t *node);
+int32_t h_entry_drop(struct pnode_t *ent);
+
 //------------------------------------------------------------------------------
 // Exchange (GUI) datatypes
 //------------------------------------------------------------------------------
@@ -72,6 +77,10 @@ struct pnode_t
     // so that (infos) needn't look for one (#274).
     bool scanned;
     bool icon;
+
+    // Copied or left out with the node before it, not an entry of its own:
+    // the icon of a drawer with (infos), a .font file (see h_entry).
+    bool along;
 };
 
 //------------------------------------------------------------------------------
