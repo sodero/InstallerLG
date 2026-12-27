@@ -5298,7 +5298,10 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                 MUIA_Text_SetMax, FALSE,
                 MUIA_Text_PreParse, "\33c",
                 TAG_END),
-            /* Top pager */
+            /* Top pager. A page group can be no taller than the least tall
+               of its pages can be (MUI 3.8 and Zune alike), so every page can
+               stretch, its contents between spaces, for the file list's page
+               to have the room (IGPagerWeight). */
             MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
             MUIA_Group_Child, tp = MUI_NewObject(
                 MUIC_Group,
@@ -5327,10 +5330,12 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                             TAG_END),
                         MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
                         TAG_END),
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
                 /* Page 1 - P_COPYFILES */
                 MUIA_Group_Child, MUI_NewObject(
                     MUIC_Group,
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     MUIA_Group_Child, fp = MUI_NewObject(
                         MUIC_Gauge,
                         MUIA_Frame, MUIV_Frame_Gauge,
@@ -5338,6 +5343,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                         MUIA_Gauge_Horiz, TRUE,
                         MUIA_Gauge_InfoText, "-",
                         TAG_END),
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
                 /* Page 2 - P_FILEDEST */
                 MUIA_Group_Child, MUI_NewObject(
@@ -5357,6 +5363,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                 /* Page 3 - P_PRETEND_LOG */
                 MUIA_Group_Child, MUI_NewObject(
                     MUIC_Group,
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     MUIA_Group_Child, MUI_NewObject(
                         MUIC_Group,
                         MUIA_Group_Horiz, TRUE,
@@ -5372,17 +5379,31 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                             TAG_END),
                         MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
                         TAG_END),
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
                 /* Page 4 - P_MESSAGE */
                 MUIA_Group_Child, MUI_NewObject(
                     MUIC_Group,
-                    MUIA_Group_Horiz, TRUE,
-                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
-                    MUIA_Group_Child, em = (Object *) MUI_NewObject(
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
+                    MUIA_Group_Child, MUI_NewObject(
                         MUIC_Group,
-                        MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
+                        MUIA_Group_Horiz, TRUE,
+                        MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
+                        // The radio buttons and checkboxes of (askchoice) and
+                        // (askoptions) go below this, which holds the group
+                        // open while empty and doesn't stretch, so that they
+                        // are centred by the spaces around the group.
+                        MUIA_Group_Child, em = (Object *) MUI_NewObject(
+                            MUIC_Group,
+                            MUIA_Group_Child, (Object *) MUI_NewObject(
+                                MUIC_Rectangle,
+                                MUIA_HorizWeight, 0,
+                                MUIA_VertWeight, 0,
+                                TAG_END),
+                            TAG_END),
+                        MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
                         TAG_END),
-                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
                 /* Page 5 - P_STRING */
                 MUIA_Group_Child, MUI_NewObject(
@@ -5406,8 +5427,13 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
                 /* Page 7 - P_ASKFILE */
-                MUIA_Group_Child, af = MUI_NewObject(
+                MUIA_Group_Child, MUI_NewObject(
                     MUIC_Group,
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
+                    MUIA_Group_Child, af = MUI_NewObject(
+                        MUIC_Group,
+                        TAG_END),
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
                 TAG_END),
             /* Bottom pager */
