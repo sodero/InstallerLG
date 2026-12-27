@@ -1497,6 +1497,15 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                 ent = h_dir_next(&dir, &known, &fnd);
             }
 
+            // Only a whole listing tells which files have icons: not after a
+            // break above, nor when ExNext() stopped on an error.
+            #if defined(AMIGA) && !defined(LG_TEST)
+            icons.lost = icons.lost || ent != NULL ||
+                         IoErr() != ERROR_NO_MORE_ENTRIES;
+            #else
+            icons.lost = icons.lost || ent != NULL;
+            #endif
+
             // Which of its files have icons.
             h_filetree_icons(&icons);
         }
