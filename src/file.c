@@ -1313,6 +1313,7 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                     node->next->copy = n_dst;
                     node->next->pos = top ? POS_WITH : POS_NONE;
                     node->next->top = top;
+                    node->next->dir = head;
 
                     // What the listing found, for the copy.
                     if(type == LG_FILE && fnd.met)
@@ -2146,8 +2147,10 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
 
     // One look at the destination (#274): is it there, and its protection
     // bits, for the check below and for opening it. Looked at again only if
-    // the bits are changed below.
-    int32_t dpr = 0, dty = h_fopen_type(dst, &dpr, NULL);
+    // the bits are changed below. None in a drawer that this (copyfiles) has
+    // made: nothing was there (pnode_t).
+    int32_t dpr = 0, dty = fnd && fnd->dir && fnd->dir->fresh ? LG_NONE :
+                           h_fopen_type(dst, &dpr, NULL);
     bool again = false;
 
     // Is there an existing destination file that is protected from writing or
@@ -2486,9 +2489,11 @@ static bool h_mkdir(const char *dir)
 // Name:        h_makedir_path
 // Description: Create directory and all its parent directories.
 // Input:       const char *dst:    Directory to be created.
+//              bool *made:         Set if the directory is made here, if not
+//                                  NULL.
 // Return:      bool:               On success 'true', else 'false'.
 //------------------------------------------------------------------------------
-static bool h_makedir_path(const char *dst)
+static bool h_makedir_path(const char *dst, bool *made)
 {
     if(h_exists(dst) == LG_DIR)
     {
@@ -2531,7 +2536,22 @@ static bool h_makedir_path(const char *dst)
     buf_put(B_KEY);
 
     // The path as a whole exists or the final directory needs to be created.
-    return h_exists(dst) == LG_DIR || h_mkdir(dst);
+    if(h_exists(dst) == LG_DIR)
+    {
+        return true;
+    }
+
+    if(!h_mkdir(dst))
+    {
+        return false;
+    }
+
+    if(made)
+    {
+        *made = true;
+    }
+
+    return true;
 }
 
 //------------------------------------------------------------------------------
@@ -2547,7 +2567,7 @@ static bool h_makedir(entry_p contxt, const char *dst)
     LG_ASSERT(dst, false);
 
     // Make full path if it doesn't exist.
-    if(!h_makedir_path(dst))
+    if(!h_makedir_path(dst, NULL))
     {
         return false;
     }
@@ -2671,15 +2691,16 @@ static char *h_dest_icon(const char *dst)
 //              h_dest_icon().
 // Input:       entry_p contxt:     The execution context.
 //              const char *dst:    The directory.
+//              bool *made:         Set if the directory is made here.
 // Return:      bool:               'true' on success, 'false' otherwise.
 //------------------------------------------------------------------------------
-static bool h_makedir_dest(entry_p contxt, const char *dst)
+static bool h_makedir_dest(entry_p contxt, const char *dst, bool *made)
 {
     // Validate input.
     LG_ASSERT(dst, false);
 
     // Make full path if it doesn't exist.
-    if(!h_makedir_path(dst))
+    if(!h_makedir_path(dst, made))
     {
         return false;
     }
@@ -3023,7 +3044,8 @@ entry_p n_copyfiles(entry_p contxt)
             {
                 made = true;
 
-                if(gone || !h_makedir_dest(contxt, dex ? dst : tree->copy))
+                if(gone || !h_makedir_dest(contxt, dex ? dst : tree->copy,
+                                           &tree->fresh))
                 {
                     // Like the CBM installer, skip the copy without a word if
                     // the destination can't be made and (nofail) is set, e.g.
@@ -3069,7 +3091,8 @@ entry_p n_copyfiles(entry_p contxt)
                     grc = h_copyfile_reset(contxt, cur->copy);
                 }
             }
-            else if(cur->type == LG_DIR && !h_makedir_path(cur->copy))
+            else if(cur->type == LG_DIR && !h_makedir_path(cur->copy,
+                                                           &cur->fresh))
             {
                 ERR(ERR_WRITE_DIR, cur->copy);
                 grc = G_FALSE;
@@ -3607,7 +3630,7 @@ entry_p n_copylib(entry_p contxt)
         #ifndef __clang_analyzer__
         // Create non-existing directory. If its volume is missing, the
         // h_exists() above has asked for it already.
-        if(h_vol_gone(dst) || !h_makedir_path(rdst))
+        if(h_vol_gone(dst) || !h_makedir_path(rdst, NULL))
         {
             // Permission problems.
             ERR(ERR_WRITE_DIR, dst);
