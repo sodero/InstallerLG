@@ -2104,9 +2104,6 @@ MUIDSP IGCopyFilesAdd(Class *cls, Object *obj,
     DoMethod(my->List, MUIM_List_Insert, &(msg->File), 1,
         MUIV_List_Insert_Bottom);
 
-    // The lister must be visible.
-    set(my->List, MUIA_ShowMe, TRUE);
-
     // Always true.
     return (IPTR) TRUE;
 }
@@ -5305,11 +5302,14 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                 /* Page 2 - P_FILEDEST */
                 MUIA_Group_Child, MUI_NewObject(
                     MUIC_Group,
+                    // Always shown: the page is used for this list only, and
+                    // only with files in it. Hidden until the first file was
+                    // added, it stayed at no size on Zune, a dot in an empty
+                    // page (AROS x86_64, MUI-Vim at Expert, 2026-12-27).
                     MUIA_Group_Child, MUI_NewObject(
                         MUIC_Listview,
                         MUIA_Listview_List, ls = MUI_NewObject(
                             MUIC_List,
-                            MUIA_ShowMe, FALSE,
                             TAG_END),
                         MUIA_Listview_MultiSelect, MUIV_Listview_MultiSelect_Always,
                         TAG_END),
