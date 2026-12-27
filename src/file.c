@@ -1313,6 +1313,7 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                     node->next->copy = n_dst;
                     node->next->pos = top ? POS_WITH : POS_NONE;
                     node->next->top = top;
+                    node->next->dir = head;
 
                     // What the listing found, for the copy.
                     if(type == LG_FILE && fnd.met)
@@ -2146,48 +2147,64 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
 
     // One look at the destination (#274): is it there, and its protection
     // bits, for the check below and for opening it. Looked at again only if
-    // the bits are changed below.
-    int32_t dpr = 0, dty = h_fopen_type(dst, &dpr, NULL);
-    bool again = false;
+    // the bits are changed below. None in a drawer that this (copyfiles) has
+    // made, where nothing was (pnode_t), unless the file can't be made there:
+    // one that this copy has written under the same name, a name cut to 30
+    // characters on FFS or one that differs only in case, may be protected.
+    bool look = !fnd || !fnd->dir || !fnd->dir->fresh, retry = false;
+    int32_t dpr = 0, dty = LG_NONE;
+    FILE *dest = NULL;
 
-    // Is there an existing destination file that is protected from writing or
-    // deletion? Like (delete), look at the protection bits: on the Amiga,
-    // access() passes such a file, and (force) and (askuser) never got a say.
-    // The CBM installer asks "The file ... is protected from deletion. Can the
-    // file be deleted and/or overwritten?" there (issue #265).
-    if(dty != LG_NONE && !h_delete_perm_bits(dst, dpr))
+    do
     {
-        // No need to ask if only (force).
-        if(opt(contxt, OPT_FORCE) && !opt(contxt, OPT_ASKUSER))
+        dty = look ? h_fopen_type(dst, &dpr, NULL) : LG_NONE;
+        bool again = false;
+
+        // Is there an existing destination file that is protected from writing
+        // or deletion? Like (delete), look at the protection bits: on the
+        // Amiga, access() passes such a file, and (force) and (askuser) never
+        // got a say. The CBM installer asks "The file ... is protected from
+        // deletion. Can the file be deleted and/or overwritten?" there (issue
+        // #265).
+        if(dty != LG_NONE && !h_delete_perm_bits(dst, dpr))
         {
-            // Unprotect file.
-            (void) chmod(dst, POSIX_RWX_MASK);
-            again = true;
-        }
-        else
-        // Confirm if (askuser) unless we're running in novice mode and (force)
-        // at the same time.
-        if(opt(contxt, OPT_ASKUSER) && (opt(contxt, OPT_FORCE) ||
-           get_level(contxt) != LG_NOVICE))
-        {
-            if(h_confirm(contxt, "", tr(S_OWRT), dst))
+            // No need to ask if only (force).
+            if(opt(contxt, OPT_FORCE) && !opt(contxt, OPT_ASKUSER))
             {
                 // Unprotect file.
                 (void) chmod(dst, POSIX_RWX_MASK);
                 again = true;
             }
             else
+            // Confirm if (askuser) unless we're running in novice mode and
+            // (force) at the same time.
+            if(opt(contxt, OPT_ASKUSER) && (opt(contxt, OPT_FORCE) ||
+               get_level(contxt) != LG_NOVICE))
             {
-                // Skip file or abort.
-                h_fclose(&file);
-                return DID_HALT ? G_ABORT : G_TRUE;
+                if(h_confirm(contxt, "", tr(S_OWRT), dst))
+                {
+                    // Unprotect file.
+                    (void) chmod(dst, POSIX_RWX_MASK);
+                    again = true;
+                }
+                else
+                {
+                    // Skip file or abort.
+                    h_fclose(&file);
+                    return DID_HALT ? G_ABORT : G_TRUE;
+                }
             }
         }
-    }
 
-    // Create / overwrite file.
-    FILE *dest = h_copybuf(DBG_FOPEN(again ? h_fopen(contxt, dst, "w", false) :
-                           h_fopen_as(contxt, dst, "w", false, dty, dpr)));
+        // Create / overwrite file.
+        dest = h_copybuf(DBG_FOPEN(again ? h_fopen(contxt, dst, "w", false) :
+                         h_fopen_as(contxt, dst, "w", false, dty, dpr)));
+
+        // Not made without a look? Then once more with one, see above.
+        retry = !dest && !look;
+        look = true;
+    }
+    while(retry);
 
     if(!dest)
     {
@@ -2486,9 +2503,11 @@ static bool h_mkdir(const char *dir)
 // Name:        h_makedir_path
 // Description: Create directory and all its parent directories.
 // Input:       const char *dst:    Directory to be created.
+//              bool *made:         Set if the directory is made here, if not
+//                                  NULL.
 // Return:      bool:               On success 'true', else 'false'.
 //------------------------------------------------------------------------------
-static bool h_makedir_path(const char *dst)
+static bool h_makedir_path(const char *dst, bool *made)
 {
     if(h_exists(dst) == LG_DIR)
     {
@@ -2531,7 +2550,22 @@ static bool h_makedir_path(const char *dst)
     buf_put(B_KEY);
 
     // The path as a whole exists or the final directory needs to be created.
-    return h_exists(dst) == LG_DIR || h_mkdir(dst);
+    if(h_exists(dst) == LG_DIR)
+    {
+        return true;
+    }
+
+    if(!h_mkdir(dst))
+    {
+        return false;
+    }
+
+    if(made)
+    {
+        *made = true;
+    }
+
+    return true;
 }
 
 //------------------------------------------------------------------------------
@@ -2547,7 +2581,7 @@ static bool h_makedir(entry_p contxt, const char *dst)
     LG_ASSERT(dst, false);
 
     // Make full path if it doesn't exist.
-    if(!h_makedir_path(dst))
+    if(!h_makedir_path(dst, NULL))
     {
         return false;
     }
@@ -2671,15 +2705,16 @@ static char *h_dest_icon(const char *dst)
 //              h_dest_icon().
 // Input:       entry_p contxt:     The execution context.
 //              const char *dst:    The directory.
+//              bool *made:         Set if the directory is made here.
 // Return:      bool:               'true' on success, 'false' otherwise.
 //------------------------------------------------------------------------------
-static bool h_makedir_dest(entry_p contxt, const char *dst)
+static bool h_makedir_dest(entry_p contxt, const char *dst, bool *made)
 {
     // Validate input.
     LG_ASSERT(dst, false);
 
     // Make full path if it doesn't exist.
-    if(!h_makedir_path(dst))
+    if(!h_makedir_path(dst, made))
     {
         return false;
     }
@@ -3023,7 +3058,8 @@ entry_p n_copyfiles(entry_p contxt)
             {
                 made = true;
 
-                if(gone || !h_makedir_dest(contxt, dex ? dst : tree->copy))
+                if(gone || !h_makedir_dest(contxt, dex ? dst : tree->copy,
+                                           &tree->fresh))
                 {
                     // Like the CBM installer, skip the copy without a word if
                     // the destination can't be made and (nofail) is set, e.g.
@@ -3069,7 +3105,8 @@ entry_p n_copyfiles(entry_p contxt)
                     grc = h_copyfile_reset(contxt, cur->copy);
                 }
             }
-            else if(cur->type == LG_DIR && !h_makedir_path(cur->copy))
+            else if(cur->type == LG_DIR && !h_makedir_path(cur->copy,
+                                                           &cur->fresh))
             {
                 ERR(ERR_WRITE_DIR, cur->copy);
                 grc = G_FALSE;
@@ -3607,7 +3644,7 @@ entry_p n_copylib(entry_p contxt)
         #ifndef __clang_analyzer__
         // Create non-existing directory. If its volume is missing, the
         // h_exists() above has asked for it already.
-        if(h_vol_gone(dst) || !h_makedir_path(rdst))
+        if(h_vol_gone(dst) || !h_makedir_path(rdst, NULL))
         {
             // Permission problems.
             ERR(ERR_WRITE_DIR, dst);

@@ -60,6 +60,12 @@ struct pnode_t
     // installer, only these are logged (#274): 44.10 logs a drawer as one
     // line, not each file in it.
     bool top;
+
+    // The drawer of the scan that a file is in, and for a drawer whether this
+    // (copyfiles) made it: then nothing was in it, and its files needn't look
+    // for one there before they are written (#274).
+    struct pnode_t *dir;
+    bool fresh;
 };
 
 //------------------------------------------------------------------------------
