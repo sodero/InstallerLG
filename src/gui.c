@@ -311,6 +311,43 @@ CLASS_DEF(IGKeep)
 };
 
 //------------------------------------------------------------------------------
+// IGTick - Class members. The file list of (copyfiles ... (confirm)), as in
+//          CBM Installer 44.10: each entry a line with a checkbox in front,
+//          ticked at first, which a click on the line ticks or unticks. No
+//          line is selected or has the cursor: its listview takes no input
+//          (MUIA_Listview_Input FALSE), and the clicks are its own
+//          (MUIM_HandleEvent). An entry is an IGTickEntry made from the name
+//          inserted (MUIA_List_ConstructHook).
+//------------------------------------------------------------------------------
+CLASS_DEF(IGTick)
+{
+    // The checkboxes, unticked and ticked, and their handles in the list
+    // (MUIM_List_CreateImage) while it is set up.
+    Object *Box[2];
+    APTR Img[2];
+
+    // The hooks of the entries and of their lines.
+    struct Hook Make, Kill, Show;
+
+    // The line drawn last.
+    char Line[1 << 9];
+
+    // The handler of the clicks while the list is set up, and the time of
+    // the click handled last, not to take one click twice.
+    struct MUI_EventHandlerNode Click;
+    BOOL Added;
+    ULONG Sec, Mic;
+};
+
+// An entry of IGTick: its size, ticked or not, its name.
+struct IGTickEntry
+{
+    ULONG Size;
+    BOOL On;
+    char Name[];
+};
+
+//------------------------------------------------------------------------------
 // IGScroll - Class members. The scrollers of a media window with a border, as
 //            in CBM Installer 44.10: a modelclass (BOOPSI, not MUI) that holds
 //            what the datatype object shows. The props and the object update
@@ -1833,32 +1870,6 @@ MUIDSP IGAskFile(Class *cls, Object *obj, struct MUIP_IG_AskFile *msg)
 }
 
 //------------------------------------------------------------------------------
-// IGNextSelected - [PRIVATE] The next selected entry of a list, as
-//                  MUIM_List_NextSelected gives it, but only one that is
-//                  selected: when none is, MUI hands back the active entry
-//                  as if it were (its autodoc; Zune's too). Then nothing is.
-// Input:           List - The list.
-//                  Id - The entry before, MUIV_List_NextSelected_Start first.
-// Return:          -
-//------------------------------------------------------------------------------
-static void IGNextSelected(Object *list, LONG *id)
-{
-    LONG sel = FALSE;
-
-    DoMethod(list, MUIM_List_NextSelected, id);
-
-    if(*id != MUIV_List_NextSelected_End)
-    {
-        DoMethod(list, MUIM_List_Select, *id, MUIV_List_Select_Ask, &sel);
-
-        if(!sel)
-        {
-            *id = MUIV_List_NextSelected_End;
-        }
-    }
-}
-
-//------------------------------------------------------------------------------
 // IGCopyFilesStart - Show file copy requester
 // Input:             Message - The prompt
 //                    List - File / dir list
@@ -1900,12 +1911,7 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
 
     if(msg->Confirm)
     {
-        // All files are selected by default, once they're all in: selecting
-        // them all after each one took time in the square of their number
-        // (#274, 4,229 files).
-        DoMethod(my->List, MUIM_List_Select, MUIV_List_Select_All,
-                 MUIV_List_Select_On, NULL);
-
+        // All ticked, as they were made (IGTick).
         set(my->List, MUIA_List_Quiet, FALSE);
     }
 
@@ -1940,16 +1946,13 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
             // Did the user confirm?
             if(rc == G_TRUE)
             {
-                LONG id = MUIV_List_NextSelected_Start, pos = 0;
+                LONG pos = 0;
 
-                // The list has the entries in the order of 'our' list, and
-                // selected ones come in that order too: walk both at once.
-                // An entry that isn't selected is left out with all that goes
-                // with it, a drawer with what's in it (h_entry_drop). Looking
-                // up each one by name from the start took time in the square
-                // of their number (#274).
-                IGNextSelected(my->List, &id);
-
+                // The list has the entries in the order of 'our' list: walk
+                // both at once. An entry that isn't ticked is left out with
+                // all that goes with it, a drawer with what's in it
+                // (h_entry_drop). Looking up each one by name from the start
+                // took time in the square of their number (#274).
                 for(cur = lst; cur; cur = cur->next)
                 {
                     if(!h_entry(cur))
@@ -1957,12 +1960,10 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
                         continue;
                     }
 
-                    if(pos++ == id)
-                    {
-                        // Kept. Get the next selected one.
-                        IGNextSelected(my->List, &id);
-                    }
-                    else
+                    struct IGTickEntry *ent = NULL;
+                    DoMethod(my->List, MUIM_List_GetEntry, pos++, &ent);
+
+                    if(!ent || !ent->On)
                     {
                         // Left out, and the files that go with it.
                         n -= h_entry_drop(cur);
@@ -2139,7 +2140,7 @@ MUIDSP IGCopyFilesAdd(Class *cls, Object *obj,
 {
     struct IGData *my = INST_DATA(cls, obj);
 
-    // Insert filename. IGCopyFilesStart() selects them all at the end.
+    // Insert filename, ticked (IGTick).
     DoMethod(my->List, MUIM_List_Insert, &(msg->File), 1,
         MUIV_List_Insert_Bottom);
 
@@ -5353,10 +5354,12 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                     // page (AROS x86_64, MUI-Vim at Expert, 2026-12-27).
                     MUIA_Group_Child, MUI_NewObject(
                         MUIC_Listview,
-                        MUIA_Listview_List, ls = MUI_NewObject(
-                            MUIC_List,
+                        MUIA_Listview_Input, FALSE,
+                        MUIA_Listview_List, ls = NewObject(
+                            IGTickClass->mcc_Class, NULL,
+                            MUIA_Frame, MUIV_Frame_InputList,
+                            MUIA_Background, MUII_ListBack,
                             TAG_END),
-                        MUIA_Listview_MultiSelect, MUIV_Listview_MultiSelect_Always,
                         TAG_END),
                     TAG_END),
                 /* Page 3 - P_PRETEND_LOG */
@@ -5749,6 +5752,296 @@ DISPATCH(IGKeep)
     }
 
     return ret;
+}
+
+//------------------------------------------------------------------------------
+// The hooks of IGTick's entries, called as dispatchers are: the hook in a0,
+// the object in a2, the message in a1.
+//------------------------------------------------------------------------------
+#ifdef __MORPHOS__
+# define TICK_HOOK(F) \
+  static IPTR F(void); \
+  static const struct EmulLibEntry F ## _gate = \
+  { TRAP_LIB, 0, (void (*) (void)) F }
+# define TICK_ENTRY(F) ((HOOKFUNC) &F ## _gate)
+#else
+# define TICK_HOOK(F) static IPTR F(DISPATCH_ARGS)
+# define TICK_ENTRY(F) ((HOOKFUNC) F)
+#endif
+
+TICK_HOOK(h_tick_make);
+TICK_HOOK(h_tick_kill);
+TICK_HOOK(h_tick_show);
+
+//------------------------------------------------------------------------------
+// h_tick_make - [PRIVATE] An entry of IGTick, ticked, from a name.
+// Input:        The pool in a2, the name in a1.
+// Return:       The entry, or NULL if out of memory.
+//------------------------------------------------------------------------------
+// cppcheck-suppress constParameterCallback
+static IPTR h_tick_make(DISPATCH_ARGS)
+{
+    DISPATCH_HEAD;
+    const char *name = (const char *) msg;
+    ULONG size = sizeof(struct IGTickEntry) + strlen(name ? name : "") + 1;
+    struct IGTickEntry *ent = AllocPooled((APTR) obj, size);
+
+    (void) cls;
+
+    if(ent)
+    {
+        ent->Size = size;
+        ent->On = TRUE;
+        strcpy(ent->Name, name ? name : "");
+    }
+
+    return (IPTR) ent;
+}
+
+//------------------------------------------------------------------------------
+// h_tick_kill - [PRIVATE] Free an entry of IGTick.
+// Input:        The pool in a2, the entry in a1.
+// Return:       0
+//------------------------------------------------------------------------------
+// cppcheck-suppress constParameterCallback
+static IPTR h_tick_kill(DISPATCH_ARGS)
+{
+    DISPATCH_HEAD;
+    struct IGTickEntry *ent = (struct IGTickEntry *) msg;
+
+    (void) cls;
+
+    if(ent)
+    {
+        FreePooled((APTR) obj, ent, ent->Size);
+    }
+
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+// h_tick_show - [PRIVATE] The line of an entry of IGTick: its checkbox, as
+//               an image of the list (MUIM_List_CreateImage), and its name.
+// Input:        The hook in a0, its data the class data; the columns in a2,
+//               the entry in a1 (NULL for a title, which there is none of).
+// Return:       0
+//------------------------------------------------------------------------------
+// cppcheck-suppress constParameterCallback
+static IPTR h_tick_show(DISPATCH_ARGS)
+{
+    DISPATCH_HEAD;
+    struct IGTickData *my = ((struct Hook *) cls)->h_Data;
+    const struct IGTickEntry *ent = (const struct IGTickEntry *) msg;
+    char **col = (char **) obj;
+
+    if(!ent)
+    {
+        col[0] = "";
+        return 0;
+    }
+
+    APTR img = my->Img[ent->On ? 1 : 0];
+
+    if(img)
+    {
+        snprintf(my->Line, sizeof(my->Line), "\033O[%08lx] %s",
+                 (unsigned long) (IPTR) img, ent->Name);
+        col[0] = my->Line;
+    }
+    else
+    {
+        col[0] = (char *) ent->Name;
+    }
+
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+// h_tick_click - [PRIVATE] Tick or untick the entry clicked on, if a click.
+// Input:        Class *cls:             IGTick.
+//               Object *obj:            The list.
+//               struct IntuiMessage *im: The input.
+// Return:       bool:                   'true' if it was taken.
+//------------------------------------------------------------------------------
+static bool h_tick_click(Class *cls, Object *obj, const struct IntuiMessage *im)
+{
+    struct IGTickData *my = INST_DATA(cls, obj);
+    struct MUI_List_TestPos_Result pos = { 0 };
+    struct IGTickEntry *ent = NULL;
+
+    if(!im || im->Class != IDCMP_MOUSEBUTTONS || im->Code != SELECTDOWN ||
+       im->MouseX < _mleft(obj) || im->MouseX > _mright(obj) ||
+       im->MouseY < _mtop(obj) || im->MouseY > _mbottom(obj))
+    {
+        return false;
+    }
+
+    // Once per click, if it comes twice: from this handler and the list's.
+    if(im->Seconds == my->Sec && im->Micros == my->Mic)
+    {
+        return true;
+    }
+
+    my->Sec = im->Seconds;
+    my->Mic = im->Micros;
+
+    pos.entry = -1;
+    DoMethod(obj, MUIM_List_TestPos, im->MouseX, im->MouseY, &pos);
+
+    if(pos.entry < 0)
+    {
+        return false;
+    }
+
+    DoMethod(obj, MUIM_List_GetEntry, pos.entry, &ent);
+
+    if(ent)
+    {
+        ent->On = !ent->On;
+        DoMethod(obj, MUIM_List_Redraw, pos.entry);
+    }
+
+    return true;
+}
+
+//------------------------------------------------------------------------------
+// IGTickDispatch - The dispatcher of the (confirm) file list (see
+//                  CLASS_DEF(IGTick)).
+// Input:           Pass through
+// Return:          Pass through
+//------------------------------------------------------------------------------
+DISPATCH(IGTick)
+{
+    DISPATCH_HEAD;
+
+    switch(msg->MethodID)
+    {
+        case OM_NEW:
+        {
+            Object *box[2] = { NULL, NULL };
+
+            for(int i = 0; i < 2; i++)
+            {
+                box[i] = MUI_NewObject(
+                    MUIC_Image,
+                    MUIA_Frame, MUIV_Frame_ImageButton,
+                    MUIA_Image_Spec, MUII_CheckMark,
+                    MUIA_Background, MUII_ButtonBack,
+                    MUIA_ShowSelState, FALSE,
+                    MUIA_Selected, i ? TRUE : FALSE,
+                    TAG_END);
+            }
+
+            obj = (Object *) DoSuperMethodA(cls, obj, msg);
+
+            if(!obj)
+            {
+                for(int i = 0; i < 2; i++)
+                {
+                    if(box[i])
+                    {
+                        MUI_DisposeObject(box[i]);
+                    }
+                }
+
+                return 0;
+            }
+
+            struct IGTickData *my = INST_DATA(cls, obj);
+            memset(my, 0, sizeof(*my));
+            my->Box[0] = box[0];
+            my->Box[1] = box[1];
+            my->Make.h_Entry = TICK_ENTRY(h_tick_make);
+            my->Kill.h_Entry = TICK_ENTRY(h_tick_kill);
+            my->Show.h_Entry = TICK_ENTRY(h_tick_show);
+            my->Show.h_Data = my;
+
+            SetAttrs(obj,
+                     MUIA_List_ConstructHook, &my->Make,
+                     MUIA_List_DestructHook, &my->Kill,
+                     MUIA_List_DisplayHook, &my->Show,
+                     TAG_END);
+
+            return (IPTR) obj;
+        }
+
+        case OM_DISPOSE:
+        {
+            struct IGTickData *my = INST_DATA(cls, obj);
+
+            // The entries go first, then the boxes they show.
+            DoMethod(obj, MUIM_List_Clear);
+
+            for(int i = 0; i < 2; i++)
+            {
+                if(my->Box[i])
+                {
+                    MUI_DisposeObject(my->Box[i]);
+                }
+            }
+
+            break;
+        }
+
+        case MUIM_Setup:
+        {
+            struct IGTickData *my = INST_DATA(cls, obj);
+
+            if(!DoSuperMethodA(cls, obj, msg))
+            {
+                return FALSE;
+            }
+
+            for(int i = 0; i < 2; i++)
+            {
+                my->Img[i] = my->Box[i] ? (APTR) DoMethod(obj,
+                    MUIM_List_CreateImage, my->Box[i], 0) : NULL;
+            }
+
+            my->Click.ehn_Priority = 0;
+            my->Click.ehn_Flags = 0;
+            my->Click.ehn_Object = obj;
+            my->Click.ehn_Class = cls;
+            my->Click.ehn_Events = IDCMP_MOUSEBUTTONS;
+            DoMethod(_win(obj), MUIM_Window_AddEventHandler, &my->Click);
+            my->Added = TRUE;
+            return TRUE;
+        }
+
+        case MUIM_Cleanup:
+        {
+            struct IGTickData *my = INST_DATA(cls, obj);
+
+            if(my->Added)
+            {
+                DoMethod(_win(obj), MUIM_Window_RemEventHandler, &my->Click);
+                my->Added = FALSE;
+            }
+
+            for(int i = 0; i < 2; i++)
+            {
+                if(my->Img[i])
+                {
+                    DoMethod(obj, MUIM_List_DeleteImage, my->Img[i]);
+                    my->Img[i] = NULL;
+                }
+            }
+
+            break;
+        }
+
+        case MUIM_HandleEvent:
+            if(h_tick_click(cls, obj, ((struct MUIP_HandleEvent *) msg)->imsg))
+            {
+                return MUI_EventHandlerRC_Eat;
+            }
+            break;
+
+        default:
+            break;
+    }
+
+    return DoSuperMethodA(cls, obj, msg);
 }
 
 //------------------------------------------------------------------------------
@@ -6716,6 +7009,19 @@ inp_t gui_init(bool scr, entry_p contxt)
         return h_init_fail(tr(S_FMCC), "", __LINE__);
     }
 
+    // The class of the (confirm) file list (IGTick), used by the window.
+    IGTickClass = (struct MUI_CustomClass *) MUI_CreateCustomClass
+    (
+        NULL, MUIC_List, NULL,
+        sizeof (struct CLASS_DATA(IGTick)),
+        (APTR) DISPATCH_GATE (IGTick)
+    );
+
+    if(!IGTickClass)
+    {
+        return h_init_fail(tr(S_FMCC), "", __LINE__);
+    }
+
     // The class of the media windows' scrollers' model (IGScroll), BOOPSI.
     IGScrollClass = MakeClass(NULL, (ClassID) MODELCLASS, NULL,
                               sizeof(struct CLASS_DATA(IGScroll)), 0);
@@ -6828,6 +7134,12 @@ void gui_exit(void)
     if(IGKeepClass)
     {
         MUI_DeleteCustomClass(IGKeepClass);
+    }
+
+    // The (confirm) file list's class, once the window is gone.
+    if(IGTickClass)
+    {
+        MUI_DeleteCustomClass(IGTickClass);
     }
 
     // The scrollers' class, once the media windows are gone.
