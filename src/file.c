@@ -68,7 +68,9 @@ static struct
 {
     bool on;                    // In n_copyfiles().
     bool known;                 // prm is found.
+    #if defined(AMIGA)
     int32_t prm;                // The bits of a new file.
+    #endif
 } h_newprm;
 
 //------------------------------------------------------------------------------
@@ -2324,7 +2326,7 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     // one that this copy has written under the same name, a name cut to 30
     // characters on FFS or one that differs only in case, may be protected.
     bool look = !fnd || !fnd->dir || !fnd->dir->fresh, retry = false;
-    int32_t dpr = 0, dty = LG_NONE;
+    int32_t dpr = 0, dty;
     FILE *dest = NULL;
 
     do
