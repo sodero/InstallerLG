@@ -1329,6 +1329,35 @@ static bool IGLaidOut(void)
 }
 
 //------------------------------------------------------------------------------
+// IGPagerWeight - [PRIVATE] Give the file list of (copyfiles ... (confirm))
+//                 the spare height of the window, as the CBM installer's list
+//                 fills its window: the pager weighs more than the text and
+//                 the spaces around it while that page is up, and as much as
+//                 they do on the other pages. Without it the list got about
+//                 three lines (MUI-Vim at Expert, 2026-12-27).
+// Input:          IGData *my:  The instance data.
+//                 ULONG page:  The page to be shown.
+// Return:         -
+//------------------------------------------------------------------------------
+static void IGPagerWeight(struct IGData *my, ULONG page)
+{
+    IPTR root = 0, old = 0, wgt = page == P_FILEDEST ? 1000 : 100;
+
+    if(!get(my->Top, MUIA_VertWeight, &old) || old == wgt ||
+       !get(Win, MUIA_Window_RootObject, &root) || !root)
+    {
+        return;
+    }
+
+    // A new layout of the window, its size as it is.
+    if(DoMethod((Object *) root, MUIM_Group_InitChange))
+    {
+        set(my->Top, MUIA_VertWeight, wgt);
+        DoMethod((Object *) root, MUIM_Group_ExitChange);
+    }
+}
+
+//------------------------------------------------------------------------------
 // IGSettle - [PRIVATE] Let a layout that needs a larger window finish before
 //            the next one is asked for. MUI 3.8 lost the second of two such
 //            layouts in a row: IGBool's new labels made the window grow, and
@@ -1441,6 +1470,7 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
 
     if(!get(my->Top, MUIA_Group_ActivePage, &top) || top != (IPTR) msg->Top)
     {
+        IGPagerWeight(my, (ULONG) msg->Top);
         set(my->Top, MUIA_Group_ActivePage, msg->Top);
     }
 
