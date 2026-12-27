@@ -5385,14 +5385,15 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                 MUIA_Group_Child, MUI_NewObject(
                     MUIC_Group,
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
+                    // At its smallest, for the spaces around it to centre it.
                     MUIA_Group_Child, MUI_NewObject(
                         MUIC_Group,
                         MUIA_Group_Horiz, TRUE,
+                        MUIA_VertWeight, 0,
                         MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
                         // The radio buttons and checkboxes of (askchoice) and
                         // (askoptions) go below this, which holds the group
-                        // open while empty and doesn't stretch, so that they
-                        // are centred by the spaces around the group.
+                        // open while empty and doesn't stretch.
                         MUIA_Group_Child, em = (Object *) MUI_NewObject(
                             MUIC_Group,
                             MUIA_Group_Child, (Object *) MUI_NewObject(
@@ -5432,6 +5433,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     MUIA_Group_Child, af = MUI_NewObject(
                         MUIC_Group,
+                        MUIA_VertWeight, 0,
                         TAG_END),
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
