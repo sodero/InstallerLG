@@ -1793,6 +1793,32 @@ MUIDSP IGAskFile(Class *cls, Object *obj, struct MUIP_IG_AskFile *msg)
 }
 
 //------------------------------------------------------------------------------
+// IGNextSelected - [PRIVATE] The next selected entry of a list, as
+//                  MUIM_List_NextSelected gives it, but only one that is
+//                  selected: when none is, MUI hands back the active entry
+//                  as if it were (its autodoc; Zune's too). Then nothing is.
+// Input:           List - The list.
+//                  Id - The entry before, MUIV_List_NextSelected_Start first.
+// Return:          -
+//------------------------------------------------------------------------------
+static void IGNextSelected(Object *list, LONG *id)
+{
+    LONG sel = FALSE;
+
+    DoMethod(list, MUIM_List_NextSelected, id);
+
+    if(*id != MUIV_List_NextSelected_End)
+    {
+        DoMethod(list, MUIM_List_Select, *id, MUIV_List_Select_Ask, &sel);
+
+        if(!sel)
+        {
+            *id = MUIV_List_NextSelected_End;
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
 // IGCopyFilesStart - Show file copy requester
 // Input:             Message - The prompt
 //                    List - File / dir list
@@ -1882,7 +1908,7 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
                 // with it, a drawer with what's in it (h_entry_drop). Looking
                 // up each one by name from the start took time in the square
                 // of their number (#274).
-                DoMethod(my->List, MUIM_List_NextSelected, &id);
+                IGNextSelected(my->List, &id);
 
                 for(cur = lst; cur; cur = cur->next)
                 {
@@ -1894,7 +1920,7 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
                     if(pos++ == id)
                     {
                         // Kept. Get the next selected one.
-                        DoMethod(my->List, MUIM_List_NextSelected, &id);
+                        IGNextSelected(my->List, &id);
                     }
                     else
                     {
