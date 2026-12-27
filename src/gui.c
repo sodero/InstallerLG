@@ -250,6 +250,10 @@ CLASS_DEF(IG)
     size_t Lines;
     IPTR Complete;
 
+    // The vertical weight of the top pager, see IGPagerWeight: kept here
+    // rather than read back, which not every MUI may answer.
+    IPTR PagerWeight;
+
     // The page that is up, for the ARexx port (h_rexx): its kind (h_page_none
     // between pages), its text and items, and the number of pages shown so
     // far. Set by the methods that show a page while they run (IGPageBegin)
@@ -1341,12 +1345,10 @@ static bool IGLaidOut(void)
 //------------------------------------------------------------------------------
 static void IGPagerWeight(struct IGData *my, ULONG page)
 {
-    // The weight set last, MUI's default at first: kept here rather than read
-    // back, which not every MUI may answer.
-    static IPTR old = 100;
     IPTR root = 0, wgt = page == P_FILEDEST ? 1000 : 100;
 
-    if(old == wgt || !get(Win, MUIA_Window_RootObject, &root) || !root)
+    if(my->PagerWeight == wgt || !get(Win, MUIA_Window_RootObject, &root) ||
+       !root)
     {
         return;
     }
@@ -1356,7 +1358,7 @@ static void IGPagerWeight(struct IGData *my, ULONG page)
     {
         set(my->Top, MUIA_VertWeight, wgt);
         DoMethod((Object *) root, MUIM_Group_ExitChange);
-        old = wgt;
+        my->PagerWeight = wgt;
     }
 }
 
@@ -5598,6 +5600,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
             my->List = ls;
             my->Log = lg;
             my->Top = tp;
+            my->PagerWeight = 100;
             my->Ask = af;
             my->Yes = ys;
             my->No = no;
