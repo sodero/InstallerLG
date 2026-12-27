@@ -1341,10 +1341,12 @@ static bool IGLaidOut(void)
 //------------------------------------------------------------------------------
 static void IGPagerWeight(struct IGData *my, ULONG page)
 {
-    IPTR root = 0, old = 0, wgt = page == P_FILEDEST ? 1000 : 100;
+    // The weight set last, MUI's default at first: kept here rather than read
+    // back, which not every MUI may answer.
+    static IPTR old = 100;
+    IPTR root = 0, wgt = page == P_FILEDEST ? 1000 : 100;
 
-    if(!get(my->Top, MUIA_VertWeight, &old) || old == wgt ||
-       !get(Win, MUIA_Window_RootObject, &root) || !root)
+    if(old == wgt || !get(Win, MUIA_Window_RootObject, &root) || !root)
     {
         return;
     }
@@ -1354,6 +1356,7 @@ static void IGPagerWeight(struct IGData *my, ULONG page)
     {
         set(my->Top, MUIA_VertWeight, wgt);
         DoMethod((Object *) root, MUIM_Group_ExitChange);
+        old = wgt;
     }
 }
 
