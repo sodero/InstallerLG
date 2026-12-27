@@ -595,8 +595,66 @@ static pnode_p h_suffix_append(pnode_p node, const char *suffix)
     tail->name = DBG_ALLOC(strdup(h_suffix(node->name, suffix)));
     tail->copy = DBG_ALLOC(strdup(h_suffix(node->copy, suffix)));
     tail->type = type;
+    tail->along = true;
 
     return tail;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_entry
+// Description: Is this node a line of the (confirm) list? Like the CBM
+//              installer (44.10), that lists the source's own entries, or the
+//              (choices), one line each: not what is in a drawer, which goes
+//              with it, nor the icon of a drawer or a .font file, which go
+//              with the entry before them, nor what the scan left out.
+// Input:       const struct pnode_t *node: Node of the (copyfiles) list.
+// Return:      bool:                       'true' if so, 'false' otherwise.
+//------------------------------------------------------------------------------
+bool h_entry(const struct pnode_t *node)
+{
+    return node && node->top && !node->along && node->type != LG_NONE;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_entry_name
+// Description: The name of an entry of the (confirm) list, without the path
+//              of the source, as the CBM installer shows it.
+// Input:       const struct pnode_t *node: The entry (h_entry).
+// Return:      const char *:               Its name.
+//------------------------------------------------------------------------------
+const char *h_entry_name(const struct pnode_t *node)
+{
+    const char *nam = node->name, *sep = nam;
+
+    for(const char *chr = nam; *chr; chr++)
+    {
+        sep = (*chr == '/' || *chr == ':') ? chr + 1 : sep;
+    }
+
+    return *sep ? sep : nam;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_entry_drop
+// Description: Leave out an entry of the (confirm) list (h_entry) and all that
+//              goes with it, up to the next entry: a drawer with all in it, its
+//              icon, a .font file. Like the CBM installer, which copies each
+//              entry that is kept as a whole, and nothing of the others.
+// Input:       struct pnode_t *ent: The entry.
+// Return:      int32_t:             The number of files left out.
+//------------------------------------------------------------------------------
+int32_t h_entry_drop(struct pnode_t *ent)
+{
+    int32_t cnt = 0;
+
+    for(pnode_p cur = ent; cur && (cur == ent || !h_entry(cur));
+        cur = cur->next)
+    {
+        cnt += cur->type == LG_FILE ? 1 : 0;
+        cur->type = LG_NONE;
+    }
+
+    return cnt;
 }
 
 //------------------------------------------------------------------------------
@@ -1579,6 +1637,7 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                             {
                                 font->type = LG_FILE;
                                 font->top = true;
+                                font->along = true;
                                 file->next = font;
 
                                 // Unlock before return.

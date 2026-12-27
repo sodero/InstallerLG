@@ -947,10 +947,12 @@ inp_t tui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
 {
     int32_t cnt = 0;
 
-    // Count the files.
+    // Count the entries. Like the CBM installer (44.10), the list has the
+    // source's own entries, or the (choices), not what is in a drawer, which
+    // goes with it (h_entry).
     for(pnode_p cur = lst; cur; cur = cur->next)
     {
-        cnt += cur->type == 1 ? 1 : 0;
+        cnt += h_entry(cur) ? 1 : 0;
     }
 
     // Without confirmation, the message of the copy page, if any.
@@ -970,18 +972,18 @@ inp_t tui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
 
     h_page(msg);
 
-    // Files are marked by their type while the page is shown, 1 to copy and
-    // -1 not to.
+    // Entries are marked by their type while the page is shown: as it is to
+    // copy, negated not to.
     for(;;)
     {
         int32_t num = 0;
 
         for(pnode_p cur = lst; cur; cur = cur->next)
         {
-            if(cur->type == 1 || cur->type == -1)
+            if(h_entry(cur))
             {
-                printf("  %d %s %s\n", (int) ++num, cur->type == 1 ? "[x]" :
-                       "[ ]", cur->name);
+                printf("  %d %s %s\n", (int) ++num, cur->type > 0 ? "[x]" :
+                       "[ ]", h_entry_name(cur));
             }
         }
 
@@ -994,8 +996,8 @@ inp_t tui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
             break;
         }
 
-        // Toggle the files of the numbers, apart by spaces or commas. What
-        // isn't the number of a file is left out.
+        // Toggle the entries of the numbers, apart by spaces or commas. What
+        // isn't the number of an entry is left out.
         char *str = (char *) val;
 
         while(*str)
@@ -1009,7 +1011,7 @@ inp_t tui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
             {
                 for(pnode_p cur = lst; cur; cur = cur->next)
                 {
-                    if((cur->type == 1 || cur->type == -1) && --num == 0)
+                    if(h_entry(cur) && --num == 0)
                     {
                         cur->type = -cur->type;
                         break;
@@ -1021,13 +1023,19 @@ inp_t tui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
         }
     }
 
-    // Like MUI, on 'Proceed' the files not marked get type 0 and aren't
-    // copied. Otherwise they're all left as they were.
+    // Like MUI, on 'Proceed' the entries not marked are left out, with all
+    // that goes with them, a drawer with what's in it (h_entry_drop).
+    // Otherwise they're all left as they were.
     for(pnode_p cur = lst; cur; cur = cur->next)
     {
-        if(cur->type == -1)
+        if(h_entry(cur) && cur->type < 0)
         {
-            cur->type = ans ? 1 : 0;
+            cur->type = -cur->type;
+
+            if(!ans)
+            {
+                (void) h_entry_drop(cur);
+            }
         }
     }
 

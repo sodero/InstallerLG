@@ -1793,6 +1793,32 @@ MUIDSP IGAskFile(Class *cls, Object *obj, struct MUIP_IG_AskFile *msg)
 }
 
 //------------------------------------------------------------------------------
+// IGNextSelected - [PRIVATE] The next selected entry of a list, as
+//                  MUIM_List_NextSelected gives it, but only one that is
+//                  selected: when none is, MUI hands back the active entry
+//                  as if it were (its autodoc; Zune's too). Then nothing is.
+// Input:           List - The list.
+//                  Id - The entry before, MUIV_List_NextSelected_Start first.
+// Return:          -
+//------------------------------------------------------------------------------
+static void IGNextSelected(Object *list, LONG *id)
+{
+    LONG sel = FALSE;
+
+    DoMethod(list, MUIM_List_NextSelected, id);
+
+    if(*id != MUIV_List_NextSelected_End)
+    {
+        DoMethod(list, MUIM_List_Select, *id, MUIV_List_Select_Ask, &sel);
+
+        if(!sel)
+        {
+            *id = MUIV_List_NextSelected_End;
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
 // IGCopyFilesStart - Show file copy requester
 // Input:             Message - The prompt
 //                    List - File / dir list
@@ -1804,7 +1830,7 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
 {
     struct IGData *my = INST_DATA(cls, obj);
     pnode_p cur = (pnode_p) msg->List, lst = cur;
-    int n = 0;
+    int n = 0, e = 0;
 
     // No redraws while the list fills up.
     if(msg->Confirm)
@@ -1813,21 +1839,19 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
     }
 
     // For all files and directories to be copied; count the files, and if
-    // confirmation is needed, add them to the selection / deselection list.
+    // confirmation is needed, put the entries in the selection list: like the
+    // CBM installer (44.10), the source's own entries, or the (choices), not
+    // what is in a drawer, which goes with it (h_entry).
     while(cur)
     {
-        // Is this a file?
-        if(cur->type == 1)
-        {
-            // Do we need confirmation?
-            if(msg->Confirm)
-            {
-                // Add file to the selection / deselection list.
-                DoMethod(Win, MUIM_IG_CopyFilesAdd, cur->name);
-            }
+        // Increase the total file count.
+        n += cur->type == LG_FILE ? 1 : 0;
 
-            // Increase the total file count.
-            n++;
+        // Add an entry to the selection / deselection list.
+        if(msg->Confirm && h_entry(cur))
+        {
+            DoMethod(Win, MUIM_IG_CopyFilesAdd, h_entry_name(cur));
+            e++;
         }
 
         // Next file / directory.
@@ -1847,7 +1871,7 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
 
     Copying = true;
 
-    if(msg->Confirm && n)
+    if(msg->Confirm && e)
     {
         // Show the file selection page.
         if(DoMethod(Win, MUIM_IG_PageSet, msg->Message,
@@ -1878,55 +1902,30 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
             {
                 LONG id = MUIV_List_NextSelected_Start, pos = 0;
 
-                // The list has the files in the order of 'our' list, one
-                // entry each: entry n is file node n. Selected entries come
-                // in that order too, so walk both at once and give each
-                // selected file a 'copy' tag. Looking up each entry by name
-                // from the start took time in the square of the number of
-                // files (#274, 4,229 files).
-                cur = lst;
+                // The list has the entries in the order of 'our' list, and
+                // selected ones come in that order too: walk both at once.
+                // An entry that isn't selected is left out with all that goes
+                // with it, a drawer with what's in it (h_entry_drop). Looking
+                // up each one by name from the start took time in the square
+                // of their number (#274).
+                IGNextSelected(my->List, &id);
 
-                for(;;)
-                {
-                    // Get the next selected element in the list.
-                    DoMethod(my->List, MUIM_List_NextSelected, &id);
-
-                    // Are we done with all of the files?
-                    if(id == MUIV_List_NextSelected_End)
-                    {
-                        break;
-                    }
-
-                    // Go on to file node 'id'.
-                    for(; cur; cur = cur->next)
-                    {
-                        if(cur->type == 1 && pos++ == id)
-                        {
-                            cur->type = -1;
-                            cur = cur->next;
-                            break;
-                        }
-                    }
-                }
-
-                // Iterate over nodes in 'our' list and tag everything that
-                // we're NOT going to copy.
                 for(cur = lst; cur; cur = cur->next)
                 {
-                    // Is this a file that's not going to be copied?
-                    if(cur->type == 1)
+                    if(!h_entry(cur))
                     {
-                        // Give it an 'ignore' tag and decrease the number of
-                        // files to be copied.
-                        cur->type = 0;
-                        n--;
+                        continue;
                     }
-                    // Is this a file that's going to be copied?
-                    else if(cur->type == -1)
+
+                    if(pos++ == id)
                     {
-                        // Restore the file type so that the rest of the world
-                        // understands that this is a file.
-                        cur->type = 1;
+                        // Kept. Get the next selected one.
+                        IGNextSelected(my->List, &id);
+                    }
+                    else
+                    {
+                        // Left out, and the files that go with it.
+                        n -= h_entry_drop(cur);
                     }
                 }
             }
