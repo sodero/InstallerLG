@@ -5407,9 +5407,22 @@ entry_p n_startup(entry_p contxt)
                 free(buf);
                 buf = NULL;
 
+                // The new file takes the old one's protection bits and
+                // comment: made anew, it would get the file system's own,
+                // which on OS 4.1 has no 'e' (Installer 53.2 keeps them,
+                // issue #381). The archive bit goes, the file has changed.
+                int32_t prm = 0;
+                bool old = h_protect_get(contxt, fln, &prm);
+                (void) h_copy_comment(contxt, fln, tmp);
+
                 // Delete target and rename temporary file to target.
                 if(!DBG_ZERO(remove(fln)) && !DBG_ZERO(rename(tmp, fln)))
                 {
+                    if(old)
+                    {
+                        (void) h_protect_set(contxt, fln, prm & ~FIBF_ARCHIVE);
+                    }
+
                     // We're done.
                     free(tmp);
                     tmp = NULL;
