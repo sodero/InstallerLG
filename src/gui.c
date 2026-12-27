@@ -4663,19 +4663,30 @@ MUIDSP IGBool(Class *cls, Object *obj, struct MUIP_IG_Bool *msg)
     // the window grows if it must. This comes before MUIM_IG_PageSet, which
     // shows the page: done after it, the page was drawn first with the
     // previous labels and then laid out again (Art Expression v1.04, caught
-    // half drawn by the test machine's screenshot).
+    // half drawn by the test machine's screenshot). Not on AROS: Zune lays
+    // the window out anew on every ExitChange, and it counts disables. The
+    // buttons of the page before are still disabled here (IGWait), and a
+    // child added to a disabled group gets one more that taking it out
+    // doesn't undo, so the page's enable left Yes, No and Abort disabled:
+    // MUI-Vim's (askbool) at average on AROS x86_64 hung there with dead
+    // buttons.
     if(DoMethod(my->YesNo, MUIM_Group_InitChange))
     {
+        #if !defined(__AROS__)
         DoMethod(my->YesNo, OM_REMMEMBER, my->Yes);
         DoMethod(my->YesNo, OM_REMMEMBER, my->No);
         DoMethod(my->YesNo, OM_REMMEMBER, my->AbortYes);
+        #endif
 
         set(my->No, MUIA_Text_Contents, msg->No);
         set(my->Yes, MUIA_Text_Contents, msg->Yes);
 
+        #if !defined(__AROS__)
         DoMethod(my->YesNo, OM_ADDMEMBER, my->Yes);
         DoMethod(my->YesNo, OM_ADDMEMBER, my->No);
         DoMethod(my->YesNo, OM_ADDMEMBER, my->AbortYes);
+        #endif
+
         DoMethod(my->YesNo, MUIM_Group_ExitChange);
     }
     else
