@@ -994,13 +994,13 @@ typedef struct
 // Description: Make room for one more element in an array of hicon_t.
 // Input:       void **arr:         The array.
 //              size_t *max:        Its size, in elements.
-//              size_t num:         The number of elements in it.
+//              size_t used:        The number of elements in it.
 //              size_t len:         The size of an element.
 // Return:      bool:               'true' if there's room, else 'false'.
 //------------------------------------------------------------------------------
-static bool h_filetree_grow(void **arr, size_t *max, size_t num, size_t len)
+static bool h_filetree_grow(void **arr, size_t *max, size_t used, size_t len)
 {
-    if(num < *max)
+    if(used < *max)
     {
         return true;
     }
