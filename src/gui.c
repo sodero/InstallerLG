@@ -332,8 +332,9 @@ CLASS_DEF(IGTick)
     // The line drawn last.
     char Line[1 << 9];
 
-    // The handler of the clicks while the list is set up, and the time of
-    // the click handled last, not to take one click twice.
+    // The handler of the clicks while the list is shown (a page group sets
+    // up its hidden pages too), and the time of the click handled last, not
+    // to take one click twice.
     struct MUI_EventHandlerNode Click;
     BOOL Added;
     ULONG Sec, Mic;
@@ -5998,17 +5999,33 @@ DISPATCH(IGTick)
                     MUIM_List_CreateImage, my->Box[i], 0) : NULL;
             }
 
-            my->Click.ehn_Priority = 0;
-            my->Click.ehn_Flags = 0;
-            my->Click.ehn_Object = obj;
-            my->Click.ehn_Class = cls;
-            my->Click.ehn_Events = IDCMP_MOUSEBUTTONS;
-            DoMethod(_win(obj), MUIM_Window_AddEventHandler, &my->Click);
-            my->Added = TRUE;
             return TRUE;
         }
 
-        case MUIM_Cleanup:
+        case MUIM_Show:
+        {
+            struct IGTickData *my = INST_DATA(cls, obj);
+
+            if(!DoSuperMethodA(cls, obj, msg))
+            {
+                return FALSE;
+            }
+
+            if(!my->Added)
+            {
+                my->Click.ehn_Priority = 0;
+                my->Click.ehn_Flags = 0;
+                my->Click.ehn_Object = obj;
+                my->Click.ehn_Class = cls;
+                my->Click.ehn_Events = IDCMP_MOUSEBUTTONS;
+                DoMethod(_win(obj), MUIM_Window_AddEventHandler, &my->Click);
+                my->Added = TRUE;
+            }
+
+            return TRUE;
+        }
+
+        case MUIM_Hide:
         {
             struct IGTickData *my = INST_DATA(cls, obj);
 
@@ -6017,6 +6034,13 @@ DISPATCH(IGTick)
                 DoMethod(_win(obj), MUIM_Window_RemEventHandler, &my->Click);
                 my->Added = FALSE;
             }
+
+            break;
+        }
+
+        case MUIM_Cleanup:
+        {
+            struct IGTickData *my = INST_DATA(cls, obj);
 
             for(int i = 0; i < 2; i++)
             {
