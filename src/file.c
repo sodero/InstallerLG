@@ -2148,49 +2148,63 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     // One look at the destination (#274): is it there, and its protection
     // bits, for the check below and for opening it. Looked at again only if
     // the bits are changed below. None in a drawer that this (copyfiles) has
-    // made: nothing was there (pnode_t).
-    int32_t dpr = 0, dty = fnd && fnd->dir && fnd->dir->fresh ? LG_NONE :
-                           h_fopen_type(dst, &dpr, NULL);
-    bool again = false;
+    // made, where nothing was (pnode_t), unless the file can't be made there:
+    // one that this copy has written under the same name, a name cut to 30
+    // characters on FFS or one that differs only in case, may be protected.
+    bool look = !fnd || !fnd->dir || !fnd->dir->fresh, retry = false;
+    int32_t dpr = 0, dty = LG_NONE;
+    FILE *dest = NULL;
 
-    // Is there an existing destination file that is protected from writing or
-    // deletion? Like (delete), look at the protection bits: on the Amiga,
-    // access() passes such a file, and (force) and (askuser) never got a say.
-    // The CBM installer asks "The file ... is protected from deletion. Can the
-    // file be deleted and/or overwritten?" there (issue #265).
-    if(dty != LG_NONE && !h_delete_perm_bits(dst, dpr))
+    do
     {
-        // No need to ask if only (force).
-        if(opt(contxt, OPT_FORCE) && !opt(contxt, OPT_ASKUSER))
+        dty = look ? h_fopen_type(dst, &dpr, NULL) : LG_NONE;
+        bool again = false;
+
+        // Is there an existing destination file that is protected from writing
+        // or deletion? Like (delete), look at the protection bits: on the
+        // Amiga, access() passes such a file, and (force) and (askuser) never
+        // got a say. The CBM installer asks "The file ... is protected from
+        // deletion. Can the file be deleted and/or overwritten?" there (issue
+        // #265).
+        if(dty != LG_NONE && !h_delete_perm_bits(dst, dpr))
         {
-            // Unprotect file.
-            (void) chmod(dst, POSIX_RWX_MASK);
-            again = true;
-        }
-        else
-        // Confirm if (askuser) unless we're running in novice mode and (force)
-        // at the same time.
-        if(opt(contxt, OPT_ASKUSER) && (opt(contxt, OPT_FORCE) ||
-           get_level(contxt) != LG_NOVICE))
-        {
-            if(h_confirm(contxt, "", tr(S_OWRT), dst))
+            // No need to ask if only (force).
+            if(opt(contxt, OPT_FORCE) && !opt(contxt, OPT_ASKUSER))
             {
                 // Unprotect file.
                 (void) chmod(dst, POSIX_RWX_MASK);
                 again = true;
             }
             else
+            // Confirm if (askuser) unless we're running in novice mode and
+            // (force) at the same time.
+            if(opt(contxt, OPT_ASKUSER) && (opt(contxt, OPT_FORCE) ||
+               get_level(contxt) != LG_NOVICE))
             {
-                // Skip file or abort.
-                h_fclose(&file);
-                return DID_HALT ? G_ABORT : G_TRUE;
+                if(h_confirm(contxt, "", tr(S_OWRT), dst))
+                {
+                    // Unprotect file.
+                    (void) chmod(dst, POSIX_RWX_MASK);
+                    again = true;
+                }
+                else
+                {
+                    // Skip file or abort.
+                    h_fclose(&file);
+                    return DID_HALT ? G_ABORT : G_TRUE;
+                }
             }
         }
-    }
 
-    // Create / overwrite file.
-    FILE *dest = h_copybuf(DBG_FOPEN(again ? h_fopen(contxt, dst, "w", false) :
-                           h_fopen_as(contxt, dst, "w", false, dty, dpr)));
+        // Create / overwrite file.
+        dest = h_copybuf(DBG_FOPEN(again ? h_fopen(contxt, dst, "w", false) :
+                         h_fopen_as(contxt, dst, "w", false, dty, dpr)));
+
+        // Not made without a look? Then once more with one, see above.
+        retry = !dest && !look;
+        look = true;
+    }
+    while(retry);
 
     if(!dest)
     {
