@@ -81,9 +81,21 @@ static cpu_t h_cpu_id(void)
         return NONE;
     }
 
-    ULONG fam = 0;
-    struct TagItem tags[] = {{GCIT_Family, (IPTR) &fam}, {TAG_DONE, TAG_DONE}};
+    // The architecture first: the family list below stops at the Pentium 4
+    // and the K10, so later x86 CPUs, QEMU's among them, aren't in it. An x86
+    // that can run in 64-bit mode is an X86_64, as the K8 to K10 are below.
+    ULONG fam = CPUFAMILY_UNKNOWN, arc = PROCESSORARCH_UNKNOWN;
+    BOOL x64 = FALSE;
+    struct TagItem tags[] = {{GCIT_Family, (IPTR) &fam},
+                             {GCIT_Architecture, (IPTR) &arc},
+                             {GCIT_Supports64BitMode, (IPTR) &x64},
+                             {TAG_DONE, TAG_DONE}};
     GetCPUInfo(tags);
+
+    if(arc == PROCESSORARCH_X86)
+    {
+        return x64 ? X86_64 : X86;
+    }
 
     switch(fam)
     {
