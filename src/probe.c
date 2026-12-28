@@ -238,14 +238,17 @@ static char *h_os_name(void)
 //------------------------------------------------------------------------------
 // Name:        h_fpu_name
 // Description: Helper for n_database. Get FPU type.
+//              On OS 4 too, from the 680x0 FPU bits its exec sets, as
+//              Installer 53.2 does ("68881"; issue #390).
 // Input:       bool model: The FPU it is ("fpu-model"), not what CBM
 //                          Installer 44.10 says ("fpu").
 // Return:      char *: FPU type.
 //------------------------------------------------------------------------------
 static char *h_fpu_name(bool model)
 {
-#if defined(__amigaos3__) && !defined(LG_TEST)
-    UWORD flags = SysBase->AttnFlags;
+#if (defined(__amigaos3__) || defined(__amigaos4__)) && !defined(LG_TEST)
+    // SysBase is a struct Library * on OS 4.
+    UWORD flags = ((struct ExecBase *) SysBase)->AttnFlags;
 
     // "fpu-model": the most exact flag first, as exec sets AFF_68881 with
     // every FPU.
@@ -284,14 +287,15 @@ static char *h_fpu_name(bool model)
 
 //------------------------------------------------------------------------------
 // Name:        h_vblank
-// Description: Helper for n_database. Get vblank frequency.
+// Description: Helper for n_database. Get vblank frequency, on OS 4 too, as
+//              Installer 53.2 does (issue #390).
 // Input:       ---
 // Return:      int: vblank frequency.
 //------------------------------------------------------------------------------
 static int h_vblank(void)
 {
-#if defined(__amigaos3__) && !defined(LG_TEST)
-    return SysBase->VBlankFrequency;
+#if (defined(__amigaos3__) || defined(__amigaos4__)) && !defined(LG_TEST)
+    return ((struct ExecBase *) SysBase)->VBlankFrequency;
 #else
     return 50;
 #endif
