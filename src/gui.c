@@ -3305,7 +3305,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 //              (effect) drew there, remapped to the screen by datatypes: pens
 //              on a palette screen, colors on a graphics card's. A picture
 //              larger than the window shows its middle. The picture's object,
-//              and with it its pens, is kept until the next one or the end.
+//              and with it its pens, is kept until the next one is shown or
+//              the end: a picture that fails leaves the last one as it is.
 // Input:       Picture - The file.
 // Return:      G_TRUE / G_FALSE.
 //------------------------------------------------------------------------------
@@ -3317,13 +3318,6 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
     if(!my->Scr || !my->Win || !msg->Picture)
     {
         return G_FALSE;
-    }
-
-    // The last picture's pens are free for this one.
-    if(my->Back)
-    {
-        DisposeDTObject(my->Back);
-        my->Back = NULL;
     }
 
     struct TagItem dtt[] =
@@ -3383,6 +3377,12 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
     for(size_t i = 0; my->FxOn && i < n; i++)
     {
         my->FxOn[i] = FX_NONE;
+    }
+
+    // The last picture's pens go once this one is on the screen.
+    if(my->Back)
+    {
+        DisposeDTObject(my->Back);
     }
 
     my->Back = dto;
