@@ -228,9 +228,9 @@ CLASS_DEF(IG)
     // The picture that (backdrop) put on the window, kept with its pens until
     // the next one or the end, and whether it's still there; the last (effect)
     // that drew a gradient, if one did, for drawing it again around the next
-    // picture.
+    // picture, without placing the window again.
     Object *Back;
-    bool BackOn, FxSet;
+    bool BackOn, FxSet, FxAgain;
     IPTR FxEff, FxCl1, FxCl2;
 
     // Widgets.
@@ -2859,15 +2859,19 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
         my->FxCl1 = msg->ColorStart;
         my->FxCl2 = msg->ColorEnd;
 
-        // The installer window where the effect puts it, as in 44.10.
-        struct Window *iwn = NULL;
-        Place = msg->Effect & G_POSITION;
-        h_window_place(obj, Place);
-
-        if(get(obj, MUIA_Window_Window, &iwn) && iwn)
+        // The installer window where the effect puts it, as in 44.10, unless
+        // the gradient is only drawn again, where the user may have moved it.
+        if(!my->FxAgain)
         {
-            PlaceW = iwn->Width;
-            PlaceH = iwn->Height;
+            struct Window *iwn = NULL;
+            Place = msg->Effect & G_POSITION;
+            h_window_place(obj, Place);
+
+            if(get(obj, MUIA_Window_Window, &iwn) && iwn)
+            {
+                PlaceW = iwn->Width;
+                PlaceH = iwn->Height;
+            }
         }
 
 #ifdef LG_FX_RGB
@@ -3396,7 +3400,9 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
                 MUIM_IG_Effect, my->FxEff, my->FxCl1, my->FxCl2
             };
 
+            my->FxAgain = true;
             IGEffect(cls, obj, &fx);
+            my->FxAgain = false;
         }
         else
         {
