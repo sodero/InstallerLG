@@ -131,8 +131,8 @@ static cpu_t h_cpu_id(void)
 // Name:        h_cpu_id
 // Description: Get host CPU ID. AmigaOS implementation: the 680x0 that exec's
 //              AttnFlags name, on OS 4 too, where Installer 53.2 answers with
-//              the 680x0 its exec sets (68040, 68060), not the PowerPC. Scripts
-//              written for it test only for those names (issue #390).
+//              the 680x0 its exec sets (68020 under QEMU), not the PowerPC.
+//              Scripts written for it test only for 680x0 names (issue #390).
 // Input:       ---
 // Return:      cpu_t: Host CPU architecture ID.
 //------------------------------------------------------------------------------
