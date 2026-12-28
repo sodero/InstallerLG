@@ -228,7 +228,7 @@ static cpu_t h_cpu_aros(void)
 
 //------------------------------------------------------------------------------
 // Name:        h_cpu_true
-// Description: Helper for n_database. The CPU there is ("cpu-model").
+// Description: Helper for n_database. The CPU there is ("cpu-name").
 // Input:       sys_t sys:  The running system.
 // Return:      cpu_t: Host CPU ID.
 //------------------------------------------------------------------------------
@@ -298,7 +298,7 @@ static const char *h_cpu_str(cpu_t cpu)
 //------------------------------------------------------------------------------
 // Name:        h_cpu_detail
 // Description: Helper for n_database. The full CPU model as the system names
-//              it ("cpu-name"), to show and log rather than to compare: OS 4's
+//              it ("cpu-model"), to show and log rather than to compare: OS 4's
 //              and AROS's GCIT_ModelString, MorphOS's SYSTEMINFOTYPE_CPUNAME,
 //              else the CPU there is. A 68k build can't ask the PowerPC of OS 4
 //              or MorphOS.
@@ -622,7 +622,7 @@ entry_p n_database(entry_p contxt)
     char *feat = str(C_ARG(1));
 
     // Two sets (issue #399): "cpu" and "fpu" as the system's own Installer
-    // answers them, "cpu-model" and "fpu-model" the truth, "cpu-name" the full
+    // answers them, "cpu-name" and "fpu-model" the truth, "cpu-model" the full
     // model. From the system InstallerLG runs on, not from the build.
     if(strcasecmp(feat, "cpu") == 0 || strcasecmp(feat, "cpu-model") == 0 ||
        strcasecmp(feat, "cpu-name") == 0)
@@ -630,7 +630,7 @@ entry_p n_database(entry_p contxt)
         sys_t sys = h_system();
         cpu_t cpu = h_cpu_true(sys);
 
-        if(strcasecmp(feat, "cpu-name") == 0)
+        if(strcasecmp(feat, "cpu-model") == 0)
         {
             h_cpu_detail(sys, cpu, buf_get(B_KEY), buf_len());
         }

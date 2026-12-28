@@ -54,7 +54,7 @@ less than the range used by the Commodore implementation.
 Installer does, which is what scripts are written against: the CBM
 installer's reading of the 680x0 on AmigaOS 3, and the emulated 680x0
 that the Installers of AmigaOS 4 ('68020') and MorphOS ('68060') report.
-The true CPU and FPU are in (database 'cpu-model') and (database
+The true CPU and FPU are in (database 'cpu-name') and (database
 'fpu-model'), see below.
 
 @ENDNODE
@@ -140,15 +140,15 @@ The (database) function supports a new attribute, 'os', that makes it
 possible for scripts to get the host OS without the guesswork used by
 many multiplatform installers.
 
-The attributes 'cpu-model' and 'fpu-model' tell the truth. They are
+The attributes 'cpu-name' and 'fpu-model' tell the truth. They are
 decided from the system InstallerLG runs on, not from the build, so a
 68k build under AmigaOS 4 or MorphOS answers as a native one does.
-'cpu-model' is '68000' to '68060', '68080', 'PowerPC', 'X86', 'X86_64',
+'cpu-name' is '68000' to '68060', '68080', 'PowerPC', 'X86', 'X86_64',
 'ARM', 'ARM64' or 'unknown'. 'fpu-model' is 'FPU40' (the FPU of a 68040,
 68060 or 68080), '68882', '68881', 'PowerPC', 'X87', 'VFP', 'NOFPU' or
-'unknown'. The attribute 'cpu-name' is the full model as the system
-names it, e.g. 'PA6T-1682M' or '7447', for showing rather than for
-comparing.
+'unknown'. The attribute 'cpu-model' is the most detailed: the full
+model as the system names it, e.g. 'PA6T-1682M' or '7447', for showing
+rather than for comparing.
 
 The attributes 'cpu' and 'fpu' answer as the system's own Installer
 does. On AmigaOS 3 and AROS m68k that is the CBM installer: 'fpu' is
@@ -156,8 +156,8 @@ does. On AmigaOS 3 and AROS m68k that is the CBM installer: 'fpu' is
 4 it is '68020' and '68881', as Installer 53.2 answers, and under
 MorphOS '68060' and 'FPU40', as its Installer answers. Elsewhere on
 AROS, whose own Installer leaves them unanswered, they tell the truth
-too. The CBM installer answers 'unknown' for 'cpu-model', 'fpu-model'
-and 'cpu-name', so a script that is to run with both installers can
+too. The CBM installer answers 'unknown' for 'cpu-name', 'cpu-model'
+and 'fpu-model', so a script that is to run with both installers can
 fall back to 'cpu' and 'fpu'.
 
 Since InstallerLG is compatible with the latest Installer for AmigaOS
