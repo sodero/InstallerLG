@@ -54,7 +54,9 @@ The CBM installer uses 68060 as a fallback when using (database 'cpu' on
 PowerPC (MorphOS) systems. InstallerLG will return the correct CPU. Some
 scripts have a problem with this. I've considered this to be an unwanted
 limitation of the CBM installer and therefore decided to report the true
-value despite this breaking some scripts.
+value despite this breaking some scripts. The answers are '68000' to
+'68060' and '68080' (from exec, on AmigaOS 3 and AROS m68k alike),
+'PowerPC', 'X86', 'X86_64', 'ARM', 'ARM64' and 'Unknown CPU'.
 
 @ENDNODE
 

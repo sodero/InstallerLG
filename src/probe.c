@@ -45,7 +45,57 @@
 // CPU ID:s
 //------------------------------------------------------------------------------
 typedef enum {NONE, POWERPC, ARM, M68000, M68010, M68020, M68030, M68040,
-              M68060, X86, X86_64} cpu_t;
+              M68060, X86, X86_64, M68080, ARM64} cpu_t;
+
+#if ((defined(__AROS__) && defined(__mc68000__)) || \
+     (defined(AMIGA) && !defined(__AROS__) && !defined(__MORPHOS__))) && \
+    !defined(LG_TEST)
+//------------------------------------------------------------------------------
+// Name:        h_cpu_68k
+// Description: Get the 680x0 from exec's AttnFlags, the Apollo 68080 too.
+//              AmigaOS and AROS m68k (classic Amigas).
+// Input:       UWORD flags:  AttnFlags.
+// Return:      cpu_t: Host CPU ID.
+//------------------------------------------------------------------------------
+static cpu_t h_cpu_68k(UWORD flags)
+{
+    // The Apollo 68080 (Vampire) sets a bit of its own. Not in every NDK.
+#ifndef AFF_68080
+# define AFF_68080 (1L << 10)
+#endif
+    if(flags & AFF_68080)
+    {
+        return M68080;
+    }
+
+    if(flags & AFF_68060)
+    {
+        return M68060;
+    }
+
+    if(flags & AFF_68040)
+    {
+        return M68040;
+    }
+
+    if(flags & AFF_68030)
+    {
+        return M68030;
+    }
+
+    if(flags & AFF_68020)
+    {
+        return M68020;
+    }
+
+    if(flags & AFF_68010)
+    {
+        return M68010;
+    }
+
+    return M68000;
+}
+#endif
 
 #if defined(__MORPHOS__) && !defined(LG_TEST)
 //------------------------------------------------------------------------------
@@ -73,6 +123,11 @@ static cpu_t h_cpu_id(void)
 //------------------------------------------------------------------------------
 static cpu_t h_cpu_id(void)
 {
+#if defined(__mc68000__)
+    // A 68k build runs on a 680x0: exec's AttnFlags tell which, as on
+    // AmigaOS. The processor.resource of AROS m68k gives the family only.
+    return h_cpu_68k(SysBase->AttnFlags);
+#else
     APTR ProcessorBase = OpenResource("processor.resource");
 
     if(!ProcessorBase)
@@ -99,7 +154,12 @@ static cpu_t h_cpu_id(void)
            return x64 ? X86_64 : X86;
 
         case PROCESSORARCH_ARM:
+#if defined(__aarch64__)
+           // A 64-bit build runs on a 64-bit ARM only.
+           return ARM64;
+#else
            return ARM;
+#endif
 
         case PROCESSORARCH_PPC:
            return POWERPC;
@@ -150,6 +210,7 @@ static cpu_t h_cpu_id(void)
         default:
            return NONE;
     }
+#endif
 }
 
 #elif defined(AMIGA) && !defined(LG_TEST)
@@ -175,32 +236,7 @@ static cpu_t h_cpu_id(void)
         return POWERPC;
     }
 #endif
-    if(flags & AFF_68060)
-    {
-        return M68060;
-    }
-
-    if(flags & AFF_68040)
-    {
-        return M68040;
-    }
-
-    if(flags & AFF_68030)
-    {
-        return M68030;
-    }
-
-    if(flags & AFF_68020)
-    {
-        return M68020;
-    }
-
-    if(flags & AFF_68010)
-    {
-        return M68010;
-    }
-
-    return M68000;
+    return h_cpu_68k(flags);
 }
 
 #else
@@ -226,9 +262,10 @@ static cpu_t h_cpu_id(void)
 //------------------------------------------------------------------------------
 static const char *h_cpu_name(void)
 {
-    const char *cpu[X86_64 + 1] = { "Unknown CPU", "PowerPC", "ARM", "68000",
-                                    "68010", "68020", "68030", "68040",
-                                    "68060", "X86", "X86_64"};
+    const char *cpu[ARM64 + 1] = { "Unknown CPU", "PowerPC", "ARM", "68000",
+                                   "68010", "68020", "68030", "68040",
+                                   "68060", "X86", "X86_64", "68080",
+                                   "ARM64"};
     // Trans ID to string.
     return cpu[h_cpu_id()];
 }
