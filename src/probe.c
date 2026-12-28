@@ -27,6 +27,7 @@
 #include <exec/execbase.h>
 #include <exec/memory.h>
 #include <exec/resident.h>
+#include <graphics/gfxbase.h>
 # ifdef __MORPHOS__
 #  include <exec/system.h>
 # endif
@@ -597,30 +598,121 @@ static int h_vblank(void)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_chiprev
-// Description: Helper for n_database. Get chipset.
-// Input:       ---
-// Return:      char *: FPU type.
+// graphics.library's ChipRevBits0 (graphics/gfxbase.h), here for every build.
 //------------------------------------------------------------------------------
-static char *h_chiprev(void)
+enum {C_HR_AGNUS = 1 << 0, C_HR_DENISE = 1 << 1, C_AA_ALICE = 1 << 2,
+      C_AA_LISA = 1 << 3};
+
+//------------------------------------------------------------------------------
+// Name:        h_chipbits
+// Description: Helper for n_database. graphics.library's ChipRevBits0: the
+//              chipset, real or emulated. AmigaOS 4 and MorphOS set it for
+//              their emulation (53.2 answers "AA", MorphOS's Installer "ECS").
+// Input:       ---
+// Return:      unsigned: ChipRevBits0, 0 where there are none.
+//------------------------------------------------------------------------------
+static unsigned h_chipbits(void)
 {
-#if defined(__amigaos3__) && !defined(LG_TEST)
-    UBYTE rev = GfxBase->ChipRevBits0;
-
-    if(rev & GFXF_AA_ALICE)
-    {
-        return "AA";
-    }
-
-    if(rev & GFXF_HR_AGNUS)
-    {
-        return "ECS";
-    }
-
-    return "AGNUS";
+#if defined(AMIGA) && !defined(LG_TEST)
+    return ((struct GfxBase *) GfxBase)->ChipRevBits0;
 #else
-    return "Unknown";
+    return 0;
 #endif
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_chipset
+// Description: Helper for n_database. Is there a chipset: an Amiga, real or
+//              emulated (UAE), or a Vampire, under AmigaOS 3 or AROS m68k? Not
+//              under AmigaOS 4, MorphOS or AROS off the 680x0: RTG only.
+// Input:       sys_t sys:  The running system.
+// Return:      bool: 'true' if there is, 'false' otherwise.
+//------------------------------------------------------------------------------
+static bool h_chipset(sys_t sys)
+{
+    return sys == SYS_680X0 || (sys == SYS_AROS && h_is_68k(h_cpu_true(sys)));
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_chip_word
+// Description: Helper for n_database. The chipset as CBM Installer 44.10 names
+//              it: 'AA' (Alice), 'ECS' (ECS Agnus) or 'AGNUS'.
+// Input:       unsigned bits:  ChipRevBits0.
+// Return:      const char *: The chipset.
+//------------------------------------------------------------------------------
+static const char *h_chip_word(unsigned bits)
+{
+    return (bits & C_AA_ALICE) ? "AA" : (bits & C_HR_AGNUS) ? "ECS" : "AGNUS";
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_chiprev_compat
+// Description: Helper for n_database. The chipset as the system's own Installer
+//              answers it ("chiprev"): 44.10's reading of ChipRevBits0 on
+//              AmigaOS 3 and AROS m68k, and the emulated chipset that AmigaOS
+//              4 and MorphOS set there. AROS's own Installer leaves "chiprev"
+//              unanswered, so off the 680x0 it is the truth: 'RTG'.
+// Input:       sys_t sys:  The running system.
+// Return:      const char *: The chipset.
+//------------------------------------------------------------------------------
+static const char *h_chiprev_compat(sys_t sys)
+{
+    switch(sys)
+    {
+        case SYS_680X0:
+        case SYS_OS4:
+        case SYS_MORPHOS:
+            return h_chip_word(h_chipbits());
+
+        case SYS_AROS:
+            return h_chipset(sys) ? h_chip_word(h_chipbits()) : "RTG";
+
+        default:
+            return "unknown";
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_chiprev_true
+// Description: Helper for n_database. The chipset there is ("chiprev-name"):
+//              'AA', 'ECS' or 'AGNUS' where there is one, 'RTG' where there is
+//              none (AmigaOS 4, MorphOS, AROS off the 680x0).
+// Input:       sys_t sys:  The running system.
+// Return:      const char *: The chipset.
+//------------------------------------------------------------------------------
+static const char *h_chiprev_true(sys_t sys)
+{
+    return sys == SYS_NONE ? "unknown" :
+           h_chipset(sys) ? h_chip_word(h_chipbits()) : "RTG";
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_chiprev_detail
+// Description: Helper for n_database. The chips ("chiprev-model"), to show and
+//              log rather than to compare: 'Alice', 'ECS Agnus' or 'Agnus',
+//              then 'Lisa', 'ECS Denise' or 'Denise', and 'SAGA' on an Apollo
+//              core (the 68080, a Vampire). 'RTG' where there is no chipset.
+// Input:       sys_t sys:  The running system.
+//              char *buf:  Buffer for the names.
+//              size_t len: Size of the buffer.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_chiprev_detail(sys_t sys, char *buf, size_t len)
+{
+    if(!h_chipset(sys))
+    {
+        snprintf(buf, len, "%s", h_chiprev_true(sys));
+        return;
+    }
+
+    unsigned bits = h_chipbits();
+
+    snprintf(buf, len, "%s, %s%s",
+             (bits & C_AA_ALICE) ? "Alice" :
+             (bits & C_HR_AGNUS) ? "ECS Agnus" : "Agnus",
+             (bits & C_AA_LISA) ? "Lisa" :
+             (bits & C_HR_DENISE) ? "ECS Denise" : "Denise",
+             (h_attn() & F_68080) ? ", SAGA" : "");
 }
 
 //------------------------------------------------------------------------------
@@ -724,10 +816,21 @@ entry_p n_database(entry_p contxt)
         // Get host vblank frequency.
         snprintf(buf_get(B_KEY), buf_len(), "%d", (int) h_vblank());
     }
-    else if(strcasecmp(feat, "chiprev") == 0)
+    else if(strcasecmp(feat, "chiprev") == 0 ||
+            strcasecmp(feat, "chiprev-name") == 0)
     {
-        // Get host graphics chip.
-        snprintf(buf_get(B_KEY), buf_len(), "%s", h_chiprev());
+        // Get host graphics chip: as the system's own Installer answers it,
+        // or the truth ('RTG' where there is no chipset).
+        sys_t sys = h_system();
+
+        snprintf(buf_get(B_KEY), buf_len(), "%s",
+                 strcasecmp(feat, "chiprev") == 0 ? h_chiprev_compat(sys) :
+                 h_chiprev_true(sys));
+    }
+    else if(strcasecmp(feat, "chiprev-model") == 0)
+    {
+        // The chips by name, to show and log.
+        h_chiprev_detail(h_system(), buf_get(B_KEY), buf_len());
     }
     else
     {
