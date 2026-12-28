@@ -5306,11 +5306,13 @@ entry_p n_startup(entry_p contxt)
 
     // We don't need to write yet.
     FILE *inp = DBG_FOPEN(h_fopen(contxt, fln, "r", false));
+    bool made = false;
 
     // If the file doesn't exist, try to create it.
     if(!inp && h_exists(fln) == LG_NONE)
     {
         inp = DBG_FOPEN(h_fopen(contxt, fln, "w", false));
+        made = inp != NULL;
 
         // If successful, close and reopen as read only.
         if(inp)
@@ -5414,6 +5416,15 @@ entry_p n_startup(entry_p contxt)
                 int32_t prm = 0;
                 bool old = h_protect_get(contxt, fln, &prm);
                 (void) h_copy_comment(contxt, fln, tmp);
+
+                #if defined(AMIGA)
+                // A file made here gets what Open(MODE_NEWFILE) gives it,
+                // ----rwed, as with the CBM installer and 53.2: the bits the
+                // C library gave it have no 'e' on OS 4.
+                prm = made ? 0 : prm;
+                #else
+                (void) made;
+                #endif
 
                 // Delete target and rename temporary file to target.
                 if(!DBG_ZERO(remove(fln)) && !DBG_ZERO(rename(tmp, fln)))
@@ -5897,6 +5908,15 @@ static int32_t h_textfile(entry_p contxt)
         (void) h_protect_set(contxt, dst, prm & ~(FIBF_ARCHIVE | FIBF_WRITE |
                              FIBF_DELETE));
     }
+    #if defined(AMIGA)
+    else
+    {
+        // A new file gets what Open(MODE_NEWFILE) gives it, ----rwed, as with
+        // the CBM installer and 53.2, not the temp file's: the C library's
+        // bits have no 'e' on OS 4.
+        (void) h_protect_set(contxt, dst, 0);
+    }
+    #endif
 
     free(tnm);
     return LG_TRUE;
