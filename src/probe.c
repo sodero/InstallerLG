@@ -295,6 +295,52 @@ static const char *h_cpu_str(cpu_t cpu)
     return nms[cpu];
 }
 
+#if defined(__MORPHOS__) && !defined(LG_TEST)
+//------------------------------------------------------------------------------
+// Name:        h_cpu_pvr
+// Description: Helper for n_database. MorphOS's PowerPC named from its
+//              processor version, where SYSTEMINFOTYPE_CPUNAME gives none.
+// Input:       ---
+// Return:      const char *: The model, or NULL if unknown.
+//------------------------------------------------------------------------------
+static const char *h_cpu_pvr(void)
+{
+    ULONG pvr = 0;
+
+    if(!NewGetSystemAttrs(&pvr, sizeof(pvr), SYSTEMINFOTYPE_PPC_CPUVERSION,
+                          TAG_DONE))
+    {
+        return NULL;
+    }
+
+    // The version is the upper half of the PVR.
+    switch(pvr > 0xffff ? pvr >> 16 : pvr)
+    {
+        case 0x0001: return "601";
+        case 0x0003: return "603";
+        case 0x0004: return "604";
+        case 0x0006: return "603E";
+        case 0x0007: return "603EV";
+        case 0x0008: return "750";
+        case 0x0009: return "604E";
+        case 0x000a: return "604EV";
+        case 0x000c: return "7400";
+        case 0x0039: return "970";
+        case 0x003c: return "970FX";
+        case 0x0044: return "970MP";
+        case 0x7000: return "750FX";
+        case 0x7002: return "750GX";
+        case 0x8000: return "7450";
+        case 0x8001: return "7455";
+        case 0x8002: return "7447";
+        case 0x8003: return "7447A";
+        case 0x8004: return "7448";
+        case 0x800c: return "7410";
+        default:     return NULL;
+    }
+}
+#endif
+
 //------------------------------------------------------------------------------
 // Name:        h_cpu_detail
 // Description: Helper for n_database. The full CPU model as the system names
@@ -322,13 +368,19 @@ static void h_cpu_detail(sys_t sys, cpu_t cpu, char *buf, size_t len)
         nam = (const char *) mod;
     }
 #elif defined(__MORPHOS__) && !defined(LG_TEST)
-    CONST_STRPTR mod = NULL;
-
-    // exec 51.38 or later.
-    if(sys == SYS_MORPHOS &&
-       NewGetSystemAttrs(&mod, sizeof(mod), SYSTEMINFOTYPE_CPUNAME, TAG_DONE))
+    if(sys == SYS_MORPHOS)
     {
-        nam = (const char *) mod;
+        // exec 51.38 or later copies the name into the buffer. The pointer
+        // form gave nothing on exec 51.68 (_lg_test_'s MorphOS rig).
+        *buf = '\0';
+
+        if(NewGetSystemAttrs(buf, len, SYSTEMINFOTYPE_CPUNAME, TAG_DONE) &&
+           *buf && strcasecmp(buf, "Unknown") != 0)
+        {
+            return;
+        }
+
+        nam = h_cpu_pvr();
     }
 #elif defined(__AROS__) && !defined(LG_TEST)
     APTR ProcessorBase = sys == SYS_AROS ? OpenResource("processor.resource") :
