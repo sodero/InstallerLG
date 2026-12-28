@@ -239,7 +239,7 @@ static char *h_os_name(void)
 // Name:        h_fpu_name
 // Description: Helper for n_database. Get FPU type. Off AmigaOS 3 the true
 //              one, not the FPU of a 680x0 emulation: 'PowerPC' on PowerPCs
-//              with an FPU, 'NOFPU' on those without, 'x87' on x86.
+//              with an FPU, 'NOFPU' on those without, 'X87' on x86.
 // Input:       bool model: The FPU it is ("fpu-model"), not what CBM
 //                          Installer 44.10 says ("fpu").
 // Return:      char *: FPU type.
@@ -276,7 +276,7 @@ static char *h_fpu_name(bool model)
 #elif defined(__AROS__) && (defined(__i386__) || defined(__x86_64__)) && \
       !defined(LG_TEST)
     (void) model;
-    return "x87";
+    return "X87";
 #elif defined(__amigaos3__) && !defined(LG_TEST)
     UWORD flags = SysBase->AttnFlags;
 
