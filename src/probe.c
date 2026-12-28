@@ -284,14 +284,15 @@ static char *h_fpu_name(bool model)
 
 //------------------------------------------------------------------------------
 // Name:        h_vblank
-// Description: Helper for n_database. Get vblank frequency.
+// Description: Helper for n_database. Get vblank frequency, exec's own on
+//              OS 4 too, not a fixed 50.
 // Input:       ---
 // Return:      int: vblank frequency.
 //------------------------------------------------------------------------------
 static int h_vblank(void)
 {
-#if defined(__amigaos3__) && !defined(LG_TEST)
-    return SysBase->VBlankFrequency;
+#if (defined(__amigaos3__) || defined(__amigaos4__)) && !defined(LG_TEST)
+    return ((struct ExecBase *) SysBase)->VBlankFrequency;
 #else
     return 50;
 #endif
