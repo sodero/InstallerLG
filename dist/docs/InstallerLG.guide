@@ -160,6 +160,17 @@ too. The CBM installer answers 'unknown' for 'cpu-name', 'cpu-model'
 and 'fpu-model', so a script that is to run with both installers can
 fall back to 'cpu' and 'fpu'.
 
+The chipset is told the same way. 'chiprev' answers as the system's own
+Installer does: 'AA', 'ECS' or 'AGNUS', as the CBM installer reads it on
+AmigaOS 3 and AROS m68k, and the chipset that AmigaOS 4 ('AA' with
+Installer 53.2) and MorphOS ('ECS' with its Installer) emulate. On AROS
+off the 680x0, whose own Installer leaves it unanswered, it is 'RTG'.
+'chiprev-name' is the truth: 'AA', 'ECS' or 'AGNUS' where there is a
+chipset, 'RTG' where there is none (AmigaOS 4, MorphOS, AROS off the
+680x0). 'chiprev-model' names the chips, e.g. 'Alice, Lisa' or 'ECS
+Agnus, ECS Denise', with 'SAGA' added on an Apollo core, for showing
+rather than for comparing. Each is 'unknown' where it can't be told.
+
 Since InstallerLG is compatible with the latest Installer for AmigaOS
 3, it has features not present in the AmigaOS 4 Installer (which must
 be an older implementation, despite being labeled V53.x), for example
