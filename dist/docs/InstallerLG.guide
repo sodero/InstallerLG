@@ -50,11 +50,12 @@ AmigaOS. Instead of a string gadget, a slider is used to pick a value in
 a given range. For aesthetic reasons the default range is 0-100 which is
 less than the range used by the Commodore implementation.
 
-The CBM installer uses 68060 as a fallback when using (database 'cpu' on
-PowerPC (MorphOS) systems. InstallerLG will return the correct CPU. Some
-scripts have a problem with this. I've considered this to be an unwanted
-limitation of the CBM installer and therefore decided to report the true
-value despite this breaking some scripts.
+(database 'cpu') and (database 'fpu') answer as the system's own
+Installer does, which is what scripts are written against: the CBM
+installer's reading of the 680x0 on AmigaOS 3, and the emulated 680x0
+that the Installers of AmigaOS 4 ('68020') and MorphOS ('68060') report.
+The true CPU and FPU are in (database 'cpu-model') and (database
+'fpu-model'), see below.
 
 @ENDNODE
 
@@ -139,15 +140,25 @@ The (database) function supports a new attribute, 'os', that makes it
 possible for scripts to get the host OS without the guesswork used by
 many multiplatform installers.
 
-The attribute 'fpu-model' tells which FPU there is: 'FPU40' (the FPU of
-a 68040 or 68060), '68882', '68881' or 'NOFPU'. The attribute 'fpu'
-answers as the CBM installer does, '68881' with any FPU, which is what
-many scripts expect. That is on AmigaOS 3. Elsewhere both tell the
-truth, not the FPU of a 680x0 emulation: 'PowerPC' on a PowerPC with an
-FPU (AmigaOS 4, MorphOS), 'NOFPU' on one without, 'X87' on AROS x86 and
-'Unknown' where it can't be told. The CBM installer answers 'unknown'
-for 'fpu-model', so a script that is to run with both installers can
-fall back to 'fpu'.
+The attributes 'cpu-model' and 'fpu-model' tell the truth. They are
+decided from the system InstallerLG runs on, not from the build, so a
+68k build under AmigaOS 4 or MorphOS answers as a native one does.
+'cpu-model' is '68000' to '68060', '68080', 'PowerPC', 'X86', 'X86_64',
+'ARM', 'ARM64' or 'unknown'. 'fpu-model' is 'FPU40' (the FPU of a 68040,
+68060 or 68080), '68882', '68881', 'PowerPC', 'X87', 'VFP', 'NOFPU' or
+'unknown'. The attribute 'cpu-name' is the full model as the system
+names it, e.g. 'PA6T-1682M' or '7447', for showing rather than for
+comparing.
+
+The attributes 'cpu' and 'fpu' answer as the system's own Installer
+does. On AmigaOS 3 and AROS m68k that is the CBM installer: 'fpu' is
+'68881' with any FPU, which is what many scripts expect. Under AmigaOS
+4 it is '68020' and '68881', as Installer 53.2 answers, and under
+MorphOS '68060' and 'FPU40', as its Installer answers. Elsewhere on
+AROS, whose own Installer leaves them unanswered, they tell the truth
+too. The CBM installer answers 'unknown' for 'cpu-model', 'fpu-model'
+and 'cpu-name', so a script that is to run with both installers can
+fall back to 'cpu' and 'fpu'.
 
 Since InstallerLG is compatible with the latest Installer for AmigaOS
 3, it has features not present in the AmigaOS 4 Installer (which must

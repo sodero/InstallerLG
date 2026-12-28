@@ -45,34 +45,103 @@
 // CPU ID:s
 //------------------------------------------------------------------------------
 typedef enum {NONE, POWERPC, ARM, M68000, M68010, M68020, M68030, M68040,
-              M68060, X86, X86_64} cpu_t;
+              M68060, X86, X86_64, M68080, ARM64} cpu_t;
 
-#if defined(__MORPHOS__) && !defined(LG_TEST)
 //------------------------------------------------------------------------------
-// Name:        h_cpu_id
-// Description: Get host CPU ID. MorphOS implementation.
+// The system InstallerLG runs on. Found at run time, not from the build: a 68k
+// build runs under the 680x0 emulation of AmigaOS 4 and MorphOS too.
+//------------------------------------------------------------------------------
+typedef enum {SYS_NONE, SYS_MORPHOS, SYS_AROS, SYS_OS4, SYS_680X0} sys_t;
+
+//------------------------------------------------------------------------------
+// exec's AttnFlags (exec/execbase.h), here for every build. Bit 10 is the
+// Apollo 68080 on a 680x0 only: on AmigaOS 4 it is AFF_750.
+//------------------------------------------------------------------------------
+enum {F_68010 = 1 << 0, F_68020 = 1 << 1, F_68030 = 1 << 2, F_68040 = 1 << 3,
+      F_68881 = 1 << 4, F_68882 = 1 << 5, F_FPU40 = 1 << 6, F_68060 = 1 << 7,
+      F_68080 = 1 << 10};
+
+//------------------------------------------------------------------------------
+// Name:        h_system
+// Description: Helper for n_database. The system InstallerLG runs on, in the
+//              order of h_os_name: MorphOS, AROS (its exec is 51), exec 50 or
+//              above for AmigaOS 4, else a real or emulated 680x0 (AmigaOS 3,
+//              UAE).
 // Input:       ---
-// Return:      cpu_t: Host CPU architecture ID.
+// Return:      sys_t: The running system.
 //------------------------------------------------------------------------------
-static cpu_t h_cpu_id(void)
+static sys_t h_system(void)
 {
-    uint32_t arc = NONE;
+#if defined(AMIGA) && !defined(LG_TEST)
+    if(FindResident("MorphOS"))
+    {
+        return SYS_MORPHOS;
+    }
 
-    NewGetSystemAttrs(&arc, sizeof(arc), SYSTEMINFOTYPE_MACHINE);
+    if(FindResident("processor.resource"))
+    {
+        return SYS_AROS;
+    }
 
-    // On MorphOS, there is only PPC (and no define).
-    return arc == 1 ? POWERPC : NONE;
+    // SysBase is a struct Library * on OS 4.
+    return ((struct Library *) SysBase)->lib_Version >= 50 ? SYS_OS4 :
+           SYS_680X0;
+#else
+    return SYS_NONE;
+#endif
 }
 
-#elif defined(__AROS__) && !defined(LG_TEST)
 //------------------------------------------------------------------------------
-// Name:        h_cpu_id
-// Description: Get host CPU ID. AROS implementation.
+// Name:        h_attn
+// Description: Helper for n_database. exec's AttnFlags: the 680x0 and its FPU,
+//              real or emulated. AmigaOS 4 and MorphOS set them for their 680x0
+//              emulation.
 // Input:       ---
-// Return:      cpu_t: Host CPU architecture ID.
+// Return:      unsigned: AttnFlags, 0 where there are none.
 //------------------------------------------------------------------------------
-static cpu_t h_cpu_id(void)
+static unsigned h_attn(void)
 {
+#if defined(AMIGA) && !defined(LG_TEST)
+    return ((struct ExecBase *) SysBase)->AttnFlags;
+#else
+    return 0;
+#endif
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_cpu_68k
+// Description: Helper for n_database. The 680x0 from AttnFlags. CBM Installer
+//              44.10 tests 68060, 68040, 68030, 68020 and 68010 in this order
+//              (0x904e) and knows no 68080; so do 53.2 and MorphOS's Installer
+//              with their emulation's flags.
+// Input:       unsigned flags: AttnFlags.
+//              bool exact:     The 68080 too (only on a real or emulated
+//                              680x0).
+// Return:      cpu_t: The 680x0.
+//------------------------------------------------------------------------------
+static cpu_t h_cpu_68k(unsigned flags, bool exact)
+{
+    return (exact && (flags & F_68080)) ? M68080 :
+           (flags & F_68060) ? M68060 :
+           (flags & F_68040) ? M68040 :
+           (flags & F_68030) ? M68030 :
+           (flags & F_68020) ? M68020 :
+           (flags & F_68010) ? M68010 : M68000;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_cpu_aros
+// Description: Helper for n_database. The CPU from AROS's processor.resource:
+//              the architecture first, the family for a processor.resource
+//              without it (the list stops at the Pentium 4, the K10 and ARMv7).
+//              An x86 that can run in 64-bit mode is an X86_64, as the K8 to
+//              K10 are. A 680x0 goes by AttnFlags, as on AmigaOS 3.
+// Input:       ---
+// Return:      cpu_t: Host CPU ID.
+//------------------------------------------------------------------------------
+static cpu_t h_cpu_aros(void)
+{
+#if defined(__AROS__) && !defined(LG_TEST)
     APTR ProcessorBase = OpenResource("processor.resource");
 
     if(!ProcessorBase)
@@ -81,9 +150,36 @@ static cpu_t h_cpu_id(void)
         return NONE;
     }
 
-    ULONG fam = 0;
-    struct TagItem tags[] = {{GCIT_Family, (IPTR) &fam}, {TAG_DONE, TAG_DONE}};
+    ULONG fam = CPUFAMILY_UNKNOWN, arc = PROCESSORARCH_UNKNOWN;
+    BOOL x64 = FALSE;
+    struct TagItem tags[] = {{GCIT_Family, (IPTR) &fam},
+                             {GCIT_Architecture, (IPTR) &arc},
+                             {GCIT_Supports64BitMode, (IPTR) &x64},
+                             {TAG_DONE, TAG_DONE}};
     GetCPUInfo(tags);
+
+    switch(arc)
+    {
+        case PROCESSORARCH_X86:
+            return x64 ? X86_64 : X86;
+
+        case PROCESSORARCH_ARM:
+# if defined(__aarch64__)
+            // A 64-bit build runs on a 64-bit ARM only.
+            return ARM64;
+# else
+            return ARM;
+# endif
+
+        case PROCESSORARCH_PPC:
+            return POWERPC;
+
+        case PROCESSORARCH_M68K:
+            return h_cpu_68k(h_attn(), true);
+
+        default:
+            break;
+    }
 
     switch(fam)
     {
@@ -91,7 +187,7 @@ static cpu_t h_cpu_id(void)
         case CPUFAMILY_7X0:
         case CPUFAMILY_74XX:
         case CPUFAMILY_4XX:
-           return POWERPC;
+            return POWERPC;
 
         case CPUFAMILY_ARM_3:
         case CPUFAMILY_ARM_4:
@@ -102,10 +198,10 @@ static cpu_t h_cpu_id(void)
         case CPUFAMILY_ARM_5TEJ:
         case CPUFAMILY_ARM_6:
         case CPUFAMILY_ARM_7:
-           return ARM;
+            return ARM;
 
         case CPUFAMILY_MOTOROLA_68000:
-           return M68000;
+            return h_cpu_68k(h_attn(), true);
 
         case CPUFAMILY_AMD_K5:
         case CPUFAMILY_AMD_K6:
@@ -114,97 +210,147 @@ static cpu_t h_cpu_id(void)
         case CPUFAMILY_INTEL_PENTIUM:
         case CPUFAMILY_INTEL_PENTIUM_PRO:
         case CPUFAMILY_INTEL_PENTIUM4:
-           return X86;
+            return X86;
 
         case CPUFAMILY_AMD_K8:
         case CPUFAMILY_AMD_K9:
         case CPUFAMILY_AMD_K10:
-           return X86_64;
+            return X86_64;
 
         default:
-           return NONE;
+            return NONE;
     }
-}
-
-#elif defined(AMIGA) && !defined(LG_TEST)
-//------------------------------------------------------------------------------
-// Name:        h_cpu_id
-// Description: Get host CPU ID. AmigaOS implementation.
-//
-//              Beware: ### NOT TESTED ###
-//
-// Input:       ---
-// Return:      cpu_t: Host CPU architecture ID.
-//------------------------------------------------------------------------------
-static cpu_t h_cpu_id(void)
-{
-    // This might work on OS3. OS4 probably needs some sugar on top.
-    // cppcheck-suppress intToPointerCast
-    const struct ExecBase *AbsSysBase = *((struct ExecBase **) 4);
-    UWORD flags = AbsSysBase->AttnFlags;
-
-#ifndef __amigaos3__
-    if(flags & (AFF_603|AFF_604|AFF_750|AFF_7400|AFF_ALTIVEC|AFF_4XX|AFF_OTHER))
-    {
-        return POWERPC;
-    }
-#endif
-    if(flags & AFF_68060)
-    {
-        return M68060;
-    }
-
-    if(flags & AFF_68040)
-    {
-        return M68040;
-    }
-
-    if(flags & AFF_68030)
-    {
-        return M68030;
-    }
-
-    if(flags & AFF_68020)
-    {
-        return M68020;
-    }
-
-    if(flags & AFF_68010)
-    {
-        return M68010;
-    }
-
-    return M68000;
-}
-
 #else
-//------------------------------------------------------------------------------
-// Name:        h_cpu_id
-// Description: Get host CPU ID. Dummy / test implementation.
-// Input:       ---
-// Return:      cpu_t: Host CPU architecture ID.
-//------------------------------------------------------------------------------
-static cpu_t h_cpu_id(void)
-{
-    // In test mode / on non Amigas we shouldn't report anything but 'Unknown'.
-    // Doing so would create dependencies between test results and host system.
-    return NONE;
-}
+    // A 68k build for AmigaOS 3 on AROS m68k.
+    return h_cpu_68k(h_attn(), true);
 #endif
+}
 
 //------------------------------------------------------------------------------
-// Name:        h_cpu_name
-// Description: Helper for n_database. Get host CPU architecture.
-// Input:       ---
-// Return:      const char *: Host CPU architecture.
+// Name:        h_cpu_true
+// Description: Helper for n_database. The CPU there is ("cpu-model").
+// Input:       sys_t sys:  The running system.
+// Return:      cpu_t: Host CPU ID.
 //------------------------------------------------------------------------------
-static const char *h_cpu_name(void)
+static cpu_t h_cpu_true(sys_t sys)
 {
-    const char *cpu[X86_64 + 1] = { "Unknown CPU", "PowerPC", "ARM", "68000",
-                                    "68010", "68020", "68030", "68040",
-                                    "68060", "X86", "X86_64"};
-    // Trans ID to string.
-    return cpu[h_cpu_id()];
+    switch(sys)
+    {
+        case SYS_MORPHOS:
+        case SYS_OS4:
+            return POWERPC;
+
+        case SYS_AROS:
+            return h_cpu_aros();
+
+        case SYS_680X0:
+            return h_cpu_68k(h_attn(), true);
+
+        default:
+            return NONE;
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_is_68k
+// Description: Helper for n_database. Is the CPU a 680x0?
+// Input:       cpu_t cpu:  Host CPU ID.
+// Return:      bool: 'true' if it is, 'false' otherwise.
+//------------------------------------------------------------------------------
+static bool h_is_68k(cpu_t cpu)
+{
+    return (cpu >= M68000 && cpu <= M68060) || cpu == M68080;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_cpu_compat
+// Description: Helper for n_database. The CPU as the system's own Installer
+//              answers it ("cpu"), as scripts are written against it: 44.10's
+//              reading of AttnFlags on AmigaOS 3 and AROS m68k, and under the
+//              680x0 emulation of AmigaOS 4 (53.2: "68020") and MorphOS (its
+//              Installer: "68060"). AROS's own Installer leaves "cpu"
+//              unanswered, so elsewhere on AROS it is the truth.
+// Input:       sys_t sys:  The running system.
+//              cpu_t cpu:  The CPU there is.
+// Return:      cpu_t: Host CPU ID.
+//------------------------------------------------------------------------------
+static cpu_t h_cpu_compat(sys_t sys, cpu_t cpu)
+{
+    return (sys == SYS_MORPHOS || sys == SYS_OS4 || h_is_68k(cpu)) ?
+           h_cpu_68k(h_attn(), false) : cpu;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_cpu_str
+// Description: Helper for n_database. Name of a CPU ID.
+// Input:       cpu_t cpu:  Host CPU ID.
+// Return:      const char *: Its name.
+//------------------------------------------------------------------------------
+static const char *h_cpu_str(cpu_t cpu)
+{
+    const char *const nms[ARM64 + 1] = { "unknown", "PowerPC", "ARM",
+                                         "68000", "68010", "68020", "68030",
+                                         "68040", "68060", "X86", "X86_64",
+                                         "68080", "ARM64" };
+    return nms[cpu];
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_cpu_detail
+// Description: Helper for n_database. The full CPU model as the system names
+//              it ("cpu-name"), to show and log rather than to compare: OS 4's
+//              and AROS's GCIT_ModelString, MorphOS's SYSTEMINFOTYPE_CPUNAME,
+//              else the CPU there is. A 68k build can't ask the PowerPC of OS 4
+//              or MorphOS.
+// Input:       sys_t sys:  The running system.
+//              cpu_t cpu:  The CPU there is.
+//              char *buf:  Buffer for the name.
+//              size_t len: Size of the buffer.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_cpu_detail(sys_t sys, cpu_t cpu, char *buf, size_t len)
+{
+    const char *nam = NULL;
+    (void) sys;
+
+#if defined(__amigaos4__) && !defined(LG_TEST)
+    CONST_STRPTR mod = NULL;
+
+    if(sys == SYS_OS4)
+    {
+        GetCPUInfoTags(GCIT_ModelString, &mod, TAG_DONE);
+        nam = (const char *) mod;
+    }
+#elif defined(__MORPHOS__) && !defined(LG_TEST)
+    CONST_STRPTR mod = NULL;
+
+    // exec 51.38 or later.
+    if(sys == SYS_MORPHOS &&
+       NewGetSystemAttrs(&mod, sizeof(mod), SYSTEMINFOTYPE_CPUNAME, TAG_DONE))
+    {
+        nam = (const char *) mod;
+    }
+#elif defined(__AROS__) && !defined(LG_TEST)
+    APTR ProcessorBase = sys == SYS_AROS ? OpenResource("processor.resource") :
+                         NULL;
+
+    if(ProcessorBase)
+    {
+        CONST_STRPTR mod = NULL;
+        struct TagItem tags[] = {{GCIT_ModelString, (IPTR) &mod},
+                                 {TAG_DONE, TAG_DONE}};
+        GetCPUInfo(tags);
+        nam = (const char *) mod;
+    }
+#endif
+
+    // An x86 brand string may begin with blanks.
+    while(nam && isspace((unsigned char) *nam))
+    {
+        nam++;
+    }
+
+    snprintf(buf, len, "%s", (nam && *nam) ? nam : h_cpu_str(cpu));
 }
 
 //------------------------------------------------------------------------------
@@ -236,18 +382,41 @@ static char *h_os_name(void)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_fpu_name
-// Description: Helper for n_database. Get FPU type. Off AmigaOS 3 the true
-//              one, not the FPU of a 680x0 emulation: 'PowerPC' on PowerPCs
-//              with an FPU, 'NOFPU' on those without, 'X87' on x86.
-// Input:       bool model: The FPU it is ("fpu-model"), not what CBM
-//                          Installer 44.10 says ("fpu").
-// Return:      char *: FPU type.
+// Name:        h_fpu_68k
+// Description: Helper for n_database. The FPU from AttnFlags.
+// Input:       unsigned flags: AttnFlags.
+//              bool exact:     The most exact flag first, as exec sets
+//                              AFF_68881 with every FPU ("fpu-model", and
+//                              MorphOS's own Installer: "FPU40"). Otherwise in
+//                              the order of CBM Installer 44.10 (0x90f6):
+//                              68881, 68882, FPU40, so "68881" whenever there
+//                              is one, as scripts written for 44.10 expect:
+//                              some take their FPU binary only on "68881".
+// Return:      const char *: FPU type.
 //------------------------------------------------------------------------------
-static char *h_fpu_name(bool model)
+static const char *h_fpu_68k(unsigned flags, bool exact)
+{
+    if(exact)
+    {
+        return (flags & F_FPU40) ? "FPU40" :
+               (flags & F_68882) ? "68882" :
+               (flags & F_68881) ? "68881" : "NOFPU";
+    }
+
+    return (flags & F_68881) ? "68881" :
+           (flags & F_68882) ? "68882" :
+           (flags & F_FPU40) ? "FPU40" : "NOFPU";
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_fpu_os4
+// Description: Helper for n_database. The FPU of AmigaOS 4's PowerPC.
+// Input:       ---
+// Return:      const char *: FPU type.
+//------------------------------------------------------------------------------
+static const char *h_fpu_os4(void)
 {
 #if defined(__amigaos4__) && !defined(LG_TEST)
-    (void) model;
     uint32 fam = CPUFAMILY_UNKNOWN, typ = CPUTYPE_UNKNOWN;
     GetCPUInfoTags(GCIT_Family, &fam, GCIT_Model, &typ, TAG_DONE);
 
@@ -269,62 +438,106 @@ static char *h_fpu_name(bool model)
         default:
             return fam == CPUFAMILY_E500 ? "NOFPU" : "PowerPC";
     }
-#elif defined(__MORPHOS__) && !defined(LG_TEST)
-    // Every PowerPC MorphOS runs on has an FPU.
-    (void) model;
-    return "PowerPC";
-#elif defined(__AROS__) && (defined(__i386__) || defined(__x86_64__)) && \
-      !defined(LG_TEST)
-    (void) model;
-    return "X87";
-#elif defined(__amigaos3__) && !defined(LG_TEST)
-    UWORD flags = SysBase->AttnFlags;
-
-    // "fpu-model": the most exact flag first, as exec sets AFF_68881 with
-    // every FPU.
-    if(model)
-    {
-        return (flags & AFF_FPU40) ? "FPU40" :
-               (flags & AFF_68882) ? "68882" :
-               (flags & AFF_68881) ? "68881" : "NOFPU";
-    }
-
-    // "fpu": in the order of CBM Installer 44.10 (0x90f6): 68881, 68882,
-    // FPU40. Exec sets AFF_68881 with every FPU, so this is "68881" whenever
-    // there is one, as scripts written for 44.10 expect: some take their FPU
-    // binary only on "68881".
-    if(flags & AFF_68881)
-    {
-        return "68881";
-    }
-
-    if(flags & AFF_68882)
-    {
-        return "68882";
-    }
-
-    if(flags & AFF_FPU40)
-    {
-        return "FPU40";
-    }
-
-    return "NOFPU";
 #else
-    (void) model;
-    return "Unknown";
+    // A 68k build can't ask the PowerPC. Most have an FPU.
+    return "PowerPC";
 #endif
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_fpu_arm
+// Description: Helper for n_database. The FPU of AROS's ARM: VFP or none, as
+//              its processor.resource tells, or 'Unknown'.
+// Input:       ---
+// Return:      const char *: FPU type.
+//------------------------------------------------------------------------------
+static const char *h_fpu_arm(void)
+{
+#if defined(__AROS__) && !defined(LG_TEST)
+    APTR ProcessorBase = OpenResource("processor.resource");
+
+    if(ProcessorBase)
+    {
+        // Neither TRUE nor FALSE: not answered.
+        BOOL vfp = -1;
+        struct TagItem tags[] = {{GCIT_SupportsVFP, (IPTR) &vfp},
+                                 {TAG_DONE, TAG_DONE}};
+        GetCPUInfo(tags);
+
+        if(vfp == TRUE || vfp == FALSE)
+        {
+            return vfp ? "VFP" : "NOFPU";
+        }
+    }
+#endif
+    return "unknown";
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_fpu_true
+// Description: Helper for n_database. The FPU there is ("fpu-model"), not that
+//              of a 680x0 emulation: 'PowerPC', 'X87', 'VFP', the 680x0's, or
+//              'NOFPU'.
+// Input:       sys_t sys:  The running system.
+//              cpu_t cpu:  The CPU there is.
+// Return:      const char *: FPU type.
+//------------------------------------------------------------------------------
+static const char *h_fpu_true(sys_t sys, cpu_t cpu)
+{
+    switch(cpu)
+    {
+        case POWERPC:
+            // Every PowerPC MorphOS and AROS run on has an FPU.
+            return sys == SYS_OS4 ? h_fpu_os4() : "PowerPC";
+
+        case X86:
+        case X86_64:
+            return "X87";
+
+        case ARM:
+        case ARM64:
+            return h_fpu_arm();
+
+        case NONE:
+            return "unknown";
+
+        default:
+            return h_fpu_68k(h_attn(), true);
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_fpu_compat
+// Description: Helper for n_database. The FPU as the system's own Installer
+//              answers it ("fpu"): 44.10's order on AmigaOS 3, AROS m68k and
+//              under AmigaOS 4 (53.2: "68881"), the most exact flag under
+//              MorphOS (its Installer: "FPU40"). Elsewhere on AROS, whose own
+//              Installer leaves it unanswered, the truth.
+// Input:       sys_t sys:  The running system.
+//              cpu_t cpu:  The CPU there is.
+// Return:      const char *: FPU type.
+//------------------------------------------------------------------------------
+static const char *h_fpu_compat(sys_t sys, cpu_t cpu)
+{
+    if(sys == SYS_MORPHOS || sys == SYS_OS4 || h_is_68k(cpu))
+    {
+        return h_fpu_68k(h_attn(), sys == SYS_MORPHOS);
+    }
+
+    return h_fpu_true(sys, cpu);
 }
 
 //------------------------------------------------------------------------------
 // Name:        h_vblank
 // Description: Helper for n_database. Get vblank frequency, exec's own on
-//              OS 4 too, not a fixed 50.
+//              OS 4 and AROS m68k too, not a fixed 50.
 // Input:       ---
 // Return:      int: vblank frequency.
 //------------------------------------------------------------------------------
 static int h_vblank(void)
 {
-#if (defined(__amigaos3__) || defined(__amigaos4__)) && !defined(LG_TEST)
+#if (defined(__amigaos3__) || defined(__amigaos4__) || \
+     (defined(__AROS__) && defined(__mc68000__))) && !defined(LG_TEST)
     return ((struct ExecBase *) SysBase)->VBlankFrequency;
 #else
     return 50;
@@ -408,10 +621,25 @@ entry_p n_database(entry_p contxt)
 
     char *feat = str(C_ARG(1));
 
-    if(strcasecmp(feat, "cpu") == 0)
+    // Two sets (issue #399): "cpu" and "fpu" as the system's own Installer
+    // answers them, "cpu-model" and "fpu-model" the truth, "cpu-name" the full
+    // model. From the system InstallerLG runs on, not from the build.
+    if(strcasecmp(feat, "cpu") == 0 || strcasecmp(feat, "cpu-model") == 0 ||
+       strcasecmp(feat, "cpu-name") == 0)
     {
-        // Get host CPU name.
-        snprintf(buf_get(B_KEY), buf_len(), "%s", h_cpu_name());
+        sys_t sys = h_system();
+        cpu_t cpu = h_cpu_true(sys);
+
+        if(strcasecmp(feat, "cpu-name") == 0)
+        {
+            h_cpu_detail(sys, cpu, buf_get(B_KEY), buf_len());
+        }
+        else
+        {
+            snprintf(buf_get(B_KEY), buf_len(), "%s", h_cpu_str(
+                     strcasecmp(feat, "cpu") == 0 ? h_cpu_compat(sys, cpu) :
+                     cpu));
+        }
     }
     else if(strcasecmp(feat, "os") == 0)
     {
@@ -428,15 +656,14 @@ entry_p n_database(entry_p contxt)
         // Get free fast + chipmem.
         snprintf(buf_get(B_KEY), buf_len(), "%d", (int) h_totalmem());
     }
-    else if(strcasecmp(feat, "fpu") == 0)
+    else if(strcasecmp(feat, "fpu") == 0 || strcasecmp(feat, "fpu-model") == 0)
     {
-        // Get host FPU name, as CBM Installer 44.10 does.
-        snprintf(buf_get(B_KEY), buf_len(), "%s", h_fpu_name(false));
-    }
-    else if(strcasecmp(feat, "fpu-model") == 0)
-    {
-        // Get host FPU name, the FPU it is (an InstallerLG extension).
-        snprintf(buf_get(B_KEY), buf_len(), "%s", h_fpu_name(true));
+        sys_t sys = h_system();
+        cpu_t cpu = h_cpu_true(sys);
+
+        snprintf(buf_get(B_KEY), buf_len(), "%s",
+                 strcasecmp(feat, "fpu") == 0 ? h_fpu_compat(sys, cpu) :
+                 h_fpu_true(sys, cpu));
     }
     else if(strcasecmp(feat, "vblank") == 0)
     {
