@@ -674,8 +674,9 @@ entry_p n_database(entry_p contxt)
     char *feat = str(C_ARG(1));
 
     // Two sets (issue #399): "cpu" and "fpu" as the system's own Installer
-    // answers them, "cpu-name" and "fpu-model" the truth, "cpu-model" the full
-    // model. From the system InstallerLG runs on, not from the build.
+    // answers them, "cpu-name" and "fpu-name" the truth, "cpu-model" and
+    // "fpu-model" the most detailed (for the FPU, the same word). From the
+    // system InstallerLG runs on, not from the build.
     if(strcasecmp(feat, "cpu") == 0 || strcasecmp(feat, "cpu-model") == 0 ||
        strcasecmp(feat, "cpu-name") == 0)
     {
@@ -708,7 +709,8 @@ entry_p n_database(entry_p contxt)
         // Get free fast + chipmem.
         snprintf(buf_get(B_KEY), buf_len(), "%d", (int) h_totalmem());
     }
-    else if(strcasecmp(feat, "fpu") == 0 || strcasecmp(feat, "fpu-model") == 0)
+    else if(strcasecmp(feat, "fpu") == 0 || strcasecmp(feat, "fpu-name") == 0 ||
+            strcasecmp(feat, "fpu-model") == 0)
     {
         sys_t sys = h_system();
         cpu_t cpu = h_cpu_true(sys);
