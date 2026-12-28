@@ -3414,15 +3414,58 @@ static void h_window_place(Object *win, IPTR act)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_window_onscreen
+// Description: Move a window that has grown past the right or bottom edge of
+//              its screen back onto it, as little as it takes: MUI grows a
+//              window from its top left edge, and on MorphOS it lets it go past
+//              the edge, the buttons below it out of reach (#409: AmigaGPT's
+//              (askdir) on a 1280 x 800 screen). A window larger than the
+//              screen goes to its top or left edge.
+// Input:       struct Window *iwn: The window.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_window_onscreen(struct Window *iwn)
+{
+    struct Screen *scr = iwn->WScreen;
+
+    if(!scr)
+    {
+        return;
+    }
+
+    LONG lft = iwn->LeftEdge, top = iwn->TopEdge;
+
+    if(lft + iwn->Width > scr->Width)
+    {
+        lft = scr->Width - iwn->Width;
+        lft = lft < 0 ? 0 : lft;
+    }
+
+    if(top + iwn->Height > scr->Height)
+    {
+        top = scr->Height - iwn->Height;
+        top = top < 0 ? 0 : top;
+    }
+
+    // Only if it moves.
+    if(lft != iwn->LeftEdge || top != iwn->TopEdge)
+    {
+        ChangeWindowBox(iwn, lft, top, iwn->Width, iwn->Height);
+    }
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_window_keep
 // Description: Keep the installer window where (effect) put it, with its
 //              margins, when a page makes it larger: MUI grows it from its top
 //              left edge, which took the lower edge to the bottom of the
-//              screen (#227's screens). Only once the window has its new size
-//              (IGLaidOut): Intuition resizes it later, and placing it before
-//              then would use the old size and, as ChangeWindowBox() sets the
-//              size too, could undo the resize. Only when the size has
-//              changed: a window the user has moved stays there.
+//              screen (#227's screens). Without an (effect) that placed it,
+//              keep it on the screen (h_window_onscreen). Only once the window
+//              has its new size (IGLaidOut): Intuition resizes it later, and
+//              placing it before then would use the old size and, as
+//              ChangeWindowBox() sets the size too, could undo the resize. Only
+//              when the size has changed: a window the user has moved stays
+//              there.
 // Input:       -
 // Return:      -
 //------------------------------------------------------------------------------
@@ -3430,7 +3473,7 @@ static void h_window_keep(void)
 {
     struct Window *iwn = NULL;
 
-    if(!Place || !Win || !get(Win, MUIA_Window_Window, &iwn) || !iwn)
+    if(!Win || !get(Win, MUIA_Window_Window, &iwn) || !iwn)
     {
         return;
     }
@@ -3441,6 +3484,14 @@ static void h_window_keep(void)
     {
         PlaceW = iwn->Width;
         PlaceH = iwn->Height;
+
+        if(!Place)
+        {
+            // Not placed by (effect): on the screen, wherever it is.
+            h_window_onscreen(iwn);
+            return;
+        }
+
         h_window_place(Win, Place);
     }
 }
