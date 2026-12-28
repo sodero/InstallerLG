@@ -5174,6 +5174,55 @@ static bool h_startup_cmp(const char *lin, const char *mrk, size_t len)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_name_kept
+// Description: The name of a file that is there, as its directory keeps it:
+//              'fln' with the last part in the case it was made with, e.g.
+//              's:User-Startup' for 's:user-startup'. A file replaced by
+//              delete and rename takes the name it is renamed to, so rename
+//              onto this one: the CBM installer and Installer 53.2 write such a
+//              file in place, and it keeps its name. Only the case may differ,
+//              so a link is left as it is.
+// Input:       const char *fln: The file name.
+// Return:      char *: A new string, a copy of 'fln' if there is no such file.
+//                      NULL on OOM.
+//------------------------------------------------------------------------------
+static char *h_name_kept(const char *fln)
+{
+    char *name = DBG_ALLOC(strdup(fln));
+#if defined(AMIGA) && !defined(LG_TEST)
+    struct FileInfoBlock *fib = name ? (struct FileInfoBlock *)
+           AllocDosObject(DOS_FIB, NULL) : NULL;
+    BPTR lock = fib ? (BPTR) Lock(fln, ACCESS_READ) : (BPTR) NULL;
+    const char *own = (const char *) FilePart((STRPTR) fln);
+
+    if(lock && Examine(lock, fib) && fib->fib_DirEntryType < 0 &&
+       strcasecmp((const char *) fib->fib_FileName, own) == 0)
+    {
+        // The path as written, then the name as the directory has it.
+        size_t dir = (size_t) (own - fln);
+        size_t len = dir + strlen((const char *) fib->fib_FileName) + 1;
+        char *kept = DBG_ALLOC(malloc(len));
+
+        if(kept)
+        {
+            snprintf(kept, len, "%.*s%s", (int) dir, fln,
+                     (const char *) fib->fib_FileName);
+            free(name);
+            name = kept;
+        }
+    }
+
+    UnLock(lock);
+
+    if(fib)
+    {
+        FreeDosObject(DOS_FIB, fib);
+    }
+#endif
+    return name;
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_startup_put
 // Description: n_startup helper: write a line and a line feed.
 // Input:       char *out:       Where to write.
@@ -5477,12 +5526,15 @@ entry_p n_startup(entry_p contxt)
                 bool old = h_protect_get(contxt, fln, &prm);
                 (void) h_copy_comment(contxt, fln, tmp);
 
-                // Delete target and rename temporary file to target.
-                if(!DBG_ZERO(remove(fln)) && !DBG_ZERO(rename(tmp, fln)))
+                // Delete target and rename temporary file to target, by the
+                // name the old file had, so that it keeps its case.
+                char *dst = h_name_kept(fln);
+
+                if(dst && !DBG_ZERO(remove(fln)) && !DBG_ZERO(rename(tmp, dst)))
                 {
                     if(old)
                     {
-                        (void) h_protect_set(contxt, fln, prm & ~FIBF_ARCHIVE);
+                        (void) h_protect_set(contxt, dst, prm & ~FIBF_ARCHIVE);
                     }
 
                     // We're done.
@@ -5490,6 +5542,8 @@ entry_p n_startup(entry_p contxt)
                     tmp = NULL;
                     D_NUM = LG_TRUE;
                 }
+
+                free(dst);
             }
         }
 
@@ -5951,6 +6005,10 @@ static int32_t h_textfile(entry_p contxt)
     int32_t prm = 0;
     bool old = h_exists(dst) == LG_FILE && h_protect_get(contxt, dst, &prm);
 
+    // Written in place, it keeps its name too, in the case it was made with.
+    char *own = old ? h_name_kept(dst) : NULL;
+    const char *nam = own ? own : dst;
+
     if(old)
     {
         (void) h_copy_comment(contxt, dst, tnm);
@@ -5964,19 +6022,20 @@ static int32_t h_textfile(entry_p contxt)
     // place instead: on AmigaOS 3.2, ENV: brings a file that's in ENVARC: back
     // when it's looked up, so the rename finds it there again (issue #269).
     // If that fails too, nothing is written, so say so (see above).
-    if(rename(tnm, dst))
+    if(rename(tnm, nam))
     {
-        bool put = h_textfile_put(tnm, dst);
+        bool put = h_textfile_put(tnm, nam);
 
         if(put && old)
         {
-            (void) h_copy_comment(contxt, tnm, dst);
+            (void) h_copy_comment(contxt, tnm, nam);
         }
 
         (void) remove(tnm);
 
         if(!put)
         {
+            free(own);
             free(tnm);
             ERR(ERR_WRITE_FILE, dst);
             return LG_FALSE;
@@ -5985,10 +6044,11 @@ static int32_t h_textfile(entry_p contxt)
 
     if(old)
     {
-        (void) h_protect_set(contxt, dst, prm & ~(FIBF_ARCHIVE | FIBF_WRITE |
+        (void) h_protect_set(contxt, nam, prm & ~(FIBF_ARCHIVE | FIBF_WRITE |
                              FIBF_DELETE));
     }
 
+    free(own);
     free(tnm);
     return LG_TRUE;
 }
