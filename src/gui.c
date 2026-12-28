@@ -226,8 +226,12 @@ CLASS_DEF(IG)
     UWORD *FxOn;
 
     // The picture that (backdrop) put on the window, kept with its pens until
-    // the next one or the end.
+    // the next one or the end, and whether it's still there; the last (effect)
+    // that drew a gradient, if one did, for drawing it again around the next
+    // picture.
     Object *Back;
+    bool BackOn, FxSet;
+    IPTR FxEff, FxCl1, FxCl2;
 
     // Widgets.
     Object *ExpertLevel, *UserLevel, *Levels, *Progress, *Pretend, *Bottom, *String,
@@ -2848,6 +2852,14 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
     // Don't trust Init().
     if(my->Scr && my->Win)
     {
+        // The gradient goes over any (backdrop) picture, and is kept for the
+        // next picture (IGBackdrop).
+        my->BackOn = false;
+        my->FxSet = true;
+        my->FxEff = msg->Effect;
+        my->FxCl1 = msg->ColorStart;
+        my->FxCl2 = msg->ColorEnd;
+
         // The installer window where the effect puts it, as in 44.10.
         struct Window *iwn = NULL;
         Place = msg->Effect & G_POSITION;
@@ -3310,9 +3322,12 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 //              fit the window (G_BD_FIT) or to cover it (G_BD_FILL), in the
 //              middle. A picture larger than the window shows its middle; one
 //              the datatype can't scale (picture.datatype before V45) is
-//              shown at its own size. The picture's object, and with it its
-//              pens, is kept until the next one is shown or the end: a picture
-//              that fails leaves the last one as it is.
+//              shown at its own size. A picture replaces the last one: where
+//              it doesn't cover the window, the last (effect)'s gradient is
+//              drawn again, or without one the window is cleared. The
+//              picture's object, and with it its pens, is kept until the next
+//              one is shown or the end: a picture that fails leaves the last
+//              one as it is.
 // Input:       Picture - The file.
 //              Mode - G_BD_*.
 // Return:      G_TRUE / G_FALSE.
@@ -3408,9 +3423,40 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
     pw = pw < bw ? pw : bw;
     ph = ph < bh ? ph : bh;
 
+    // What's drawn of it: all of the window when tiled, else what fits, in
+    // the middle of both.
     struct RastPort *rp = my->Win->RPort;
+    bool tile = msg->Mode == G_BD_TILE;
+    LONG dw = tile || pw > w ? w : pw, dh = tile || ph > h ? h : ph;
 
-    if(msg->Mode == G_BD_TILE)
+    // The last picture's pens are free for the gradient: this one has its own.
+    if(my->Back)
+    {
+        DisposeDTObject(my->Back);
+        my->Back = NULL;
+    }
+
+    // What this one doesn't cover of the last one: the gradient again, all of
+    // it, as the pens under the last picture aren't known (see below), or the
+    // window's background.
+    if(my->BackOn && (dw < w || dh < h))
+    {
+        if(my->FxSet)
+        {
+            struct MUIP_IG_Effect fx =
+            {
+                MUIM_IG_Effect, my->FxEff, my->FxCl1, my->FxCl2
+            };
+
+            IGEffect(cls, obj, &fx);
+        }
+        else
+        {
+            EraseRect(rp, 0, 0, w - 1, h - 1);
+        }
+    }
+
+    if(tile)
     {
         // Whole pictures from the upper left corner, cut at the edges.
         for(LONG y = 0; pw > 0 && ph > 0 && y < h; y += ph)
@@ -3424,9 +3470,6 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
     }
     else
     {
-        // What fits, in the middle of both.
-        LONG dw = pw < w ? pw : w, dh = ph < h ? ph : h;
-
         BltBitMapRastPort(bm, (pw - dw) / 2, (ph - dh) / 2, rp, (w - dw) / 2,
                           (h - dh) / 2, dw, dh, 0xc0);
     }
@@ -3445,13 +3488,8 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
         my->FxOn[i] = FX_NONE;
     }
 
-    // The last picture's pens go once this one is on the screen.
-    if(my->Back)
-    {
-        DisposeDTObject(my->Back);
-    }
-
     my->Back = dto;
+    my->BackOn = true;
     return G_TRUE;
 }
 
