@@ -20,7 +20,7 @@ void ui_copyfiles_end(void);
 void ui_effect(int32_t eff, int32_t cl1, int32_t cl2);
 void ui_query_screen(int32_t *width, int32_t *height, int32_t *depth, int32_t *colors);
 void ui_query_window(int32_t *width, int32_t *height, int32_t *upper, int32_t *lower, int32_t *left, int32_t *right);
-inp_t ui_backdrop(const char *pic);
+inp_t ui_backdrop(const char *pic, int32_t mod);
 inp_t ui_closemedia(int32_t mid);
 inp_t ui_setmedia(int32_t mid, int32_t act, const char *par,
                   const int32_t *val);

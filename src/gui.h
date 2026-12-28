@@ -44,6 +44,9 @@ enum
     G_REPEAT_BIT        // 32768
 };
 
+// (backdrop) modes, in the order n_backdrop() names them.
+enum { G_BD_CENTER, G_BD_TILE, G_BD_FIT, G_BD_FILL };
+
 // Gui effect masks.
 #define G_UPPER (1 << G_UPPER_BIT)
 #define G_LOWER (1 << G_LOWER_BIT)
@@ -75,7 +78,7 @@ void gui_copyfiles_end(void);
 void gui_effect(int32_t eff, int32_t cl1, int32_t cl2);
 void gui_query_screen(int32_t *width, int32_t *height, int32_t *depth, int32_t *colors);
 void gui_query_window(int32_t *width, int32_t *height, int32_t *upper, int32_t *lower, int32_t *left, int32_t *right);
-inp_t gui_backdrop(const char *pic);
+inp_t gui_backdrop(const char *pic, int32_t mod);
 inp_t gui_closemedia(int32_t mid);
 inp_t gui_setmedia(int32_t mid, int32_t act, const char *par,
                    const int32_t *val);

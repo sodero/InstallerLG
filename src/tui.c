@@ -1163,11 +1163,13 @@ void tui_effect(int32_t eff, int32_t cl1, int32_t cl2)
 // Description: Show a picture behind the installer. There is no screen to
 //              show it on.
 // Input:       const char *pic:    The picture.
+//              int32_t mod:        G_BD_* mode.
 // Return:      inp_t:              G_TRUE.
 //------------------------------------------------------------------------------
-inp_t tui_backdrop(const char *pic)
+inp_t tui_backdrop(const char *pic, int32_t mod)
 {
     (void) pic;
+    (void) mod;
 
     return G_TRUE;
 }

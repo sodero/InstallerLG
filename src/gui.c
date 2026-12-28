@@ -583,6 +583,7 @@ struct MUIP_IG_Backdrop
 {
     IPTR MethodID;
     IPTR Picture;
+    IPTR Mode;
 };
 
 //------------------------------------------------------------------------------
@@ -3301,13 +3302,19 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 }
 
 //------------------------------------------------------------------------------
-// IGBackdrop - Show a picture in the middle of the backdrop window, over what
-//              (effect) drew there, remapped to the screen by datatypes: pens
-//              on a palette screen, colors on a graphics card's. A picture
-//              larger than the window shows its middle. The picture's object,
-//              and with it its pens, is kept until the next one is shown or
-//              the end: a picture that fails leaves the last one as it is.
+// IGBackdrop - Show a picture on the backdrop window, over what (effect) drew
+//              there, remapped to the screen by datatypes: pens on a palette
+//              screen, colors on a graphics card's. In the middle at its own
+//              size (G_BD_CENTER), repeated from the upper left corner
+//              (G_BD_TILE), or scaled by the datatype, keeping its aspect, to
+//              fit the window (G_BD_FIT) or to cover it (G_BD_FILL), in the
+//              middle. A picture larger than the window shows its middle; one
+//              the datatype can't scale (picture.datatype before V45) is
+//              shown at its own size. The picture's object, and with it its
+//              pens, is kept until the next one is shown or the end: a picture
+//              that fails leaves the last one as it is.
 // Input:       Picture - The file.
+//              Mode - G_BD_*.
 // Return:      G_TRUE / G_FALSE.
 //------------------------------------------------------------------------------
 MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
@@ -3338,32 +3345,91 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
         return G_FALSE;
     }
 
-    // Remap it to the screen, then get the result and its size.
-    struct BitMap *bm = NULL;
+    // The picture's size.
     struct BitMapHeader *bmh = NULL;
+    struct TagItem htt[] =
+    {
+        { PDTA_BitMapHeader, (IPTR) &bmh },
+        { TAG_DONE, 0 }
+    };
+
+    GetDTAttrsA(dto, htt);
+
+    if(!bmh || !bmh->bmh_Width || !bmh->bmh_Height)
+    {
+        DisposeDTObject(dto);
+        return G_FALSE;
+    }
+
+    LONG w = my->Win->Width, h = my->Win->Height, pw = bmh->bmh_Width,
+         ph = bmh->bmh_Height;
+
+    // Scaled to the window's width or height: the one that keeps the aspect
+    // and fits in the window (fit) or covers it (fill).
+    if(msg->Mode == G_BD_FIT || msg->Mode == G_BD_FILL)
+    {
+        ULONG uw = (ULONG) w, uh = (ULONG) h, upw = (ULONG) pw,
+              uph = (ULONG) ph;
+        bool wide = upw * uh > uph * uw,
+             byw = (msg->Mode == G_BD_FIT) == wide;
+        struct pdtScale scl =
+        {
+            PDTM_SCALE, byw ? uw : upw * uh / uph, byw ? uph * uw / upw : uh, 0
+        };
+
+        if(scl.ps_NewWidth && scl.ps_NewHeight && DoMethodA(dto, (Msg) &scl))
+        {
+            pw = (LONG) scl.ps_NewWidth;
+            ph = (LONG) scl.ps_NewHeight;
+        }
+    }
+
+    // Remap it to the screen, then get the result.
+    struct BitMap *bm = NULL;
     struct gpLayout lay = { DTM_PROCLAYOUT, NULL, TRUE };
     struct TagItem gtt[] =
     {
         { PDTA_DestBitMap, (IPTR) &bm },
-        { PDTA_BitMapHeader, (IPTR) &bmh },
         { TAG_DONE, 0 }
     };
 
     DoDTMethodA(dto, NULL, NULL, (Msg) &lay);
     GetDTAttrsA(dto, gtt);
 
-    if(!bm || !bmh || !bmh->bmh_Width || !bmh->bmh_Height)
+    if(!bm)
     {
         DisposeDTObject(dto);
         return G_FALSE;
     }
 
-    // What fits, in the middle of both.
-    LONG w = my->Win->Width, h = my->Win->Height, pw = bmh->bmh_Width,
-         ph = bmh->bmh_Height, dw = pw < w ? pw : w, dh = ph < h ? ph : h;
+    // Not past the bitmap.
+    LONG bw = (LONG) GetBitMapAttr(bm, BMA_WIDTH),
+         bh = (LONG) GetBitMapAttr(bm, BMA_HEIGHT);
+    pw = pw < bw ? pw : bw;
+    ph = ph < bh ? ph : bh;
 
-    BltBitMapRastPort(bm, (pw - dw) / 2, (ph - dh) / 2, my->Win->RPort,
-                      (w - dw) / 2, (h - dh) / 2, dw, dh, 0xc0);
+    struct RastPort *rp = my->Win->RPort;
+
+    if(msg->Mode == G_BD_TILE)
+    {
+        // Whole pictures from the upper left corner, cut at the edges.
+        for(LONG y = 0; pw > 0 && ph > 0 && y < h; y += ph)
+        {
+            for(LONG x = 0; x < w; x += pw)
+            {
+                BltBitMapRastPort(bm, 0, 0, rp, x, y, pw < w - x ? pw : w - x,
+                                  ph < h - y ? ph : h - y, 0xc0);
+            }
+        }
+    }
+    else
+    {
+        // What fits, in the middle of both.
+        LONG dw = pw < w ? pw : w, dh = ph < h ? ph : h;
+
+        BltBitMapRastPort(bm, (pw - dw) / 2, (ph - dh) / 2, rp, (w - dw) / 2,
+                          (h - dh) / 2, dw, dh, 0xc0);
+    }
 
     // The pens under the picture aren't those (effect) left: the next effect
     // draws all of it, every plane.
@@ -7607,11 +7673,12 @@ void gui_effect(int32_t eff, int32_t cl1, int32_t cl2)
 // Name:        gui_backdrop
 // Description: Show a picture on the installer's screen, behind its window.
 // Input:       const char *pic:    The picture.
+//              int32_t mod:        G_BD_* mode.
 // Return:      inp_t:              G_TRUE if shown, G_FALSE otherwise.
 //------------------------------------------------------------------------------
-inp_t gui_backdrop(const char *pic)
+inp_t gui_backdrop(const char *pic, int32_t mod)
 {
-    return (inp_t) DoMethod(Win, MUIM_IG_Backdrop, (IPTR) pic);
+    return (inp_t) DoMethod(Win, MUIM_IG_Backdrop, (IPTR) pic, (IPTR) mod);
 }
 
 //------------------------------------------------------------------------------
