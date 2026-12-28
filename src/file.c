@@ -5123,9 +5123,19 @@ static FILE *h_fopen_new(const char *name)
         return NULL;
     }
 
-    // Append to the empty file: it keeps the bits it was made with.
+    // Write to the empty file with "r+": it keeps the bits it was made with.
+    // Not "w" or "a": on OS 4 the C library gives a file the bits of its own
+    // mode (no 'e') whenever it opens one to create, if need be.
     Close(fhd);
-    return DBG_FOPEN(fopen(name, "a"));
+    FILE *fil = DBG_FOPEN(fopen(name, "r+"));
+
+    if(!fil)
+    {
+        // Leave nothing behind.
+        (void) remove(name);
+    }
+
+    return fil;
 #else
     return DBG_FOPEN(fopen(name, "w"));
 #endif
@@ -5411,10 +5421,10 @@ entry_p n_startup(entry_p contxt)
     // A file made above, still empty, is written in place: there is no old
     // file to keep safe, and it keeps the protection bits it was made with,
     // as with the CBM installer and 53.2 (a temp file has no 'e' on OS 4).
-    // Append, so that the file isn't made again.
+    // Not "w" or "a", so that it isn't made again (see h_fopen_new).
     if(made)
     {
-        FILE *file = DBG_FOPEN(h_fopen(contxt, fln, "a", false));
+        FILE *file = DBG_FOPEN(h_fopen(contxt, fln, "r+", false));
         bool done = file && fputs(buf, file) != EOF;
         h_fclose(&file);
         free(buf);
