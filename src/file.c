@@ -5102,6 +5102,36 @@ entry_p n_protect(entry_p contxt)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_fopen_new
+// Description: Make a file that isn't there and open it for writing. On the
+//              Amiga it is made with Open(MODE_NEWFILE), as the CBM installer
+//              and 53.2 make it, so that it gets the file system's own
+//              protection bits: a file the C library makes has no 'e' on OS 4.
+// Input:       const char *name:   File name.
+// Return:      FILE *:             File handle on success, NULL otherwise.
+//------------------------------------------------------------------------------
+static FILE *h_fopen_new(const char *name)
+{
+    // Validate input.
+    LG_ASSERT(name, NULL);
+
+#if defined(AMIGA) && !defined(LG_TEST)
+    BPTR fhd = (BPTR) Open(name, MODE_NEWFILE);
+
+    if(!fhd)
+    {
+        return NULL;
+    }
+
+    // Append to the empty file: it keeps the bits it was made with.
+    Close(fhd);
+    return DBG_FOPEN(fopen(name, "a"));
+#else
+    return DBG_FOPEN(fopen(name, "w"));
+#endif
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_startup_cmp
 // Description: n_startup helper: does a line begin with a marker? Like the CBM
 //              installer (strnicmp, 0x8c2c), ignore the case of a-z only and
@@ -5311,7 +5341,7 @@ entry_p n_startup(entry_p contxt)
     // If the file doesn't exist, try to create it.
     if(!inp && h_exists(fln) == LG_NONE)
     {
-        inp = DBG_FOPEN(h_fopen(contxt, fln, "w", false));
+        inp = h_fopen_new(fln);
         made = inp != NULL;
 
         // If successful, close and reopen as read only.
@@ -5381,9 +5411,10 @@ entry_p n_startup(entry_p contxt)
     // A file made above, still empty, is written in place: there is no old
     // file to keep safe, and it keeps the protection bits it was made with,
     // as with the CBM installer and 53.2 (a temp file has no 'e' on OS 4).
+    // Append, so that the file isn't made again.
     if(made)
     {
-        FILE *file = DBG_FOPEN(h_fopen(contxt, fln, "w", false));
+        FILE *file = DBG_FOPEN(h_fopen(contxt, fln, "a", false));
         bool done = file && fputs(buf, file) != EOF;
         h_fclose(&file);
         free(buf);
@@ -5785,8 +5816,8 @@ static int32_t h_textfile(entry_p contxt)
 
     // A file that isn't there is written in place, as the CBM installer does
     // (Open MODE_NEWFILE, 0x110be): there is no old file to keep safe, and the
-    // new file gets the protection bits it is made with, as with 53.2 (a temp
-    // file has no 'e' on OS 4). Like the CBM installer ("Can't open file"), a
+    // new file gets the protection bits it is made with, as with 53.2 (see
+    // h_fopen_new). Like the CBM installer ("Can't open file"), a
     // file that can't be written, e.g. in a drawer that doesn't exist, is an
     // error.
     bool fresh = h_exists(dst) == LG_NONE;
@@ -5795,7 +5826,7 @@ static int32_t h_textfile(entry_p contxt)
 
     if(fresh)
     {
-        tmp = DBG_FOPEN(fopen(dst, "w"));
+        tmp = h_fopen_new(dst);
 
         if(!tmp)
         {
