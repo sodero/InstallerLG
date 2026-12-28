@@ -166,6 +166,20 @@ static entry_p h_run(entry_p contxt, const char *pre, const char *dir)
             // Can this fail?
             if(out)
             {
+# if (defined(__amigaos4__) || defined(__AROS__)) && !defined(LG_TEST)
+                // No error output either. Without SYS_Error, OS 4 and AROS
+                // send it to this process's Error(), and DOS opens a console
+                // window for it when there's none, as when started from
+                // Workbench: Copy's "Cannot open ... for output" or the
+                // shell's "failed returncode 20" then covers everything, and
+                // stays. Installer 53.2 shows none.
+                // SystemTags may be a macro: no directives in its arguments.
+                BPTR ero = (BPTR) Open("NIL:", MODE_OLDFILE);
+                Tag etg = ero ? SYS_Error : TAG_IGNORE;
+# else
+                BPTR ero = 0;
+                Tag etg = TAG_IGNORE;
+# endif
                 // Execute whatever we have in cmd. Like the CBM installer
                 // (43.3 and 44.10), use the user shell, not the boot shell.
                 err = SystemTags
@@ -173,6 +187,7 @@ static entry_p h_run(entry_p contxt, const char *pre, const char *dir)
                     cmd,
                     SYS_Input, inp,
                     SYS_Output, out,
+                    etg, ero,
                     SYS_UserShell, TRUE,
                     TAG_END
                 );
@@ -190,6 +205,10 @@ static entry_p h_run(entry_p contxt, const char *pre, const char *dir)
                 // We probably don't need to close NIL: but it doesn't hurt.
                 Close(out);
 # endif
+                if(ero)
+                {
+                    Close(ero);
+                }
             }
             else
             {
