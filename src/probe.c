@@ -81,9 +81,10 @@ static cpu_t h_cpu_id(void)
         return NONE;
     }
 
-    // The architecture first: the family list below stops at the Pentium 4
-    // and the K10, so later x86 CPUs, QEMU's among them, aren't in it. An x86
-    // that can run in 64-bit mode is an X86_64, as the K8 to K10 are below.
+    // The architecture first: the family list below stops at the Pentium 4,
+    // the K10 and ARMv7, so later CPUs, QEMU's x86 among them, aren't in it.
+    // An x86 that can run in 64-bit mode is an X86_64, as the K8 to K10 are
+    // below. The list is for a processor.resource without the architecture.
     ULONG fam = CPUFAMILY_UNKNOWN, arc = PROCESSORARCH_UNKNOWN;
     BOOL x64 = FALSE;
     struct TagItem tags[] = {{GCIT_Family, (IPTR) &fam},
@@ -92,9 +93,22 @@ static cpu_t h_cpu_id(void)
                              {TAG_DONE, TAG_DONE}};
     GetCPUInfo(tags);
 
-    if(arc == PROCESSORARCH_X86)
+    switch(arc)
     {
-        return x64 ? X86_64 : X86;
+        case PROCESSORARCH_X86:
+           return x64 ? X86_64 : X86;
+
+        case PROCESSORARCH_ARM:
+           return ARM;
+
+        case PROCESSORARCH_PPC:
+           return POWERPC;
+
+        case PROCESSORARCH_M68K:
+           return M68000;
+
+        default:
+           break;
     }
 
     switch(fam)
