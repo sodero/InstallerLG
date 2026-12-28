@@ -129,26 +129,19 @@ static cpu_t h_cpu_id(void)
 #elif defined(AMIGA) && !defined(LG_TEST)
 //------------------------------------------------------------------------------
 // Name:        h_cpu_id
-// Description: Get host CPU ID. AmigaOS implementation.
-//
-//              Beware: ### NOT TESTED ###
-//
+// Description: Get host CPU ID. AmigaOS implementation: the 680x0 that exec's
+//              AttnFlags name, on OS 4 too, where Installer 53.2 answers with
+//              the 680x0 its exec sets (68040, 68060), not the PowerPC. Scripts
+//              written for it test only for those names (issue #390).
 // Input:       ---
 // Return:      cpu_t: Host CPU architecture ID.
 //------------------------------------------------------------------------------
 static cpu_t h_cpu_id(void)
 {
-    // This might work on OS3. OS4 probably needs some sugar on top.
     // cppcheck-suppress intToPointerCast
     const struct ExecBase *AbsSysBase = *((struct ExecBase **) 4);
     UWORD flags = AbsSysBase->AttnFlags;
 
-#ifndef __amigaos3__
-    if(flags & (AFF_603|AFF_604|AFF_750|AFF_7400|AFF_ALTIVEC|AFF_4XX|AFF_OTHER))
-    {
-        return POWERPC;
-    }
-#endif
     if(flags & AFF_68060)
     {
         return M68060;
