@@ -284,8 +284,8 @@ static char *h_fpu_name(bool model)
 
 //------------------------------------------------------------------------------
 // Name:        h_vblank
-// Description: Helper for n_database. Get vblank frequency, the real one on
-//              OS 4 too, not a fixed 50 (issue #390).
+// Description: Helper for n_database. Get vblank frequency, exec's own on
+//              OS 4 too, not a fixed 50.
 // Input:       ---
 // Return:      int: vblank frequency.
 //------------------------------------------------------------------------------
