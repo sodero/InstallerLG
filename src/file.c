@@ -5378,6 +5378,25 @@ entry_p n_startup(entry_p contxt)
         R_NUM(LG_FALSE);
     }
 
+    // A file made above, still empty, is written in place: there is no old
+    // file to keep safe, and it keeps the protection bits it was made with,
+    // as with the CBM installer and 53.2 (a temp file has no 'e' on OS 4).
+    if(made)
+    {
+        FILE *file = DBG_FOPEN(h_fopen(contxt, fln, "w", false));
+        bool done = file && fputs(buf, file) != EOF;
+        h_fclose(&file);
+        free(buf);
+
+        if(!done)
+        {
+            ERR(ERR_WRITE_FILE, fln);
+            R_NUM(LG_FALSE);
+        }
+
+        R_NUM(LG_TRUE);
+    }
+
     // Use a temporary file to make sure that we don't mess up the current file
     // if disk space becomes a problem, the system crashes, the power is lost
     // and so on.
@@ -5416,15 +5435,6 @@ entry_p n_startup(entry_p contxt)
                 int32_t prm = 0;
                 bool old = h_protect_get(contxt, fln, &prm);
                 (void) h_copy_comment(contxt, fln, tmp);
-
-                #if defined(AMIGA)
-                // A file made here gets what Open(MODE_NEWFILE) gives it,
-                // ----rwed, as with the CBM installer and 53.2: the bits the
-                // C library gave it have no 'e' on OS 4.
-                prm = made ? 0 : prm;
-                #else
-                (void) made;
-                #endif
 
                 // Delete target and rename temporary file to target.
                 if(!DBG_ZERO(remove(fln)) && !DBG_ZERO(rename(tmp, fln)))
@@ -5773,36 +5783,58 @@ static int32_t h_textfile(entry_p contxt)
         return LG_FALSE;
     }
 
-    // The name of the temp file. Not in the shared buffer: the (append) and
-    // (include) options are evaluated while it's in use, and functions such
-    // as (expandpath) write their result to that buffer.
-    size_t len = strlen(dst) + sizeof(".XXXXXX");
-    char *tnm = DBG_ALLOC(malloc(len));
+    // A file that isn't there is written in place, as the CBM installer does
+    // (Open MODE_NEWFILE, 0x110be): there is no old file to keep safe, and the
+    // new file gets the protection bits it is made with, as with 53.2 (a temp
+    // file has no 'e' on OS 4). Like the CBM installer ("Can't open file"), a
+    // file that can't be written, e.g. in a drawer that doesn't exist, is an
+    // error.
+    bool fresh = h_exists(dst) == LG_NONE;
+    char *tnm = NULL;
+    FILE *tmp = NULL;
 
-    if(!tnm && PANIC(contxt))
+    if(fresh)
     {
-        return LG_FALSE;
-    }
+        tmp = DBG_FOPEN(fopen(dst, "w"));
 
-    // Like the CBM installer ("Can't open file"), a file that can't be
-    // written, e.g. in a drawer that doesn't exist, is an error. Check the
-    // descriptor first: not every C library fails fdopen() of -1.
-    snprintf(tnm, len, "%s.XXXXXX", dst);
-    int fd = mkstemp(tnm);
-    FILE *tmp = fd < 0 ? NULL : DBG_FOPEN(fdopen(fd, "a"));
-
-    if(!tmp)
-    {
-        // Could not create temp file.
-        if(fd >= 0)
+        if(!tmp)
         {
-            (void) close(fd);
-            (void) remove(tnm);
+            ERR(ERR_WRITE_FILE, dst);
+            return LG_FALSE;
+        }
+    }
+    else
+    {
+        // The name of the temp file. Not in the shared buffer: the (append)
+        // and (include) options are evaluated while it's in use, and functions
+        // such as (expandpath) write their result to that buffer.
+        size_t len = strlen(dst) + sizeof(".XXXXXX");
+        tnm = DBG_ALLOC(malloc(len));
+
+        if(!tnm && PANIC(contxt))
+        {
+            return LG_FALSE;
         }
 
-        free(tnm);
-        ERR(ERR_WRITE_FILE, dst);
-        return LG_FALSE;
+        // Check the descriptor first: not every C library fails fdopen() of
+        // -1.
+        snprintf(tnm, len, "%s.XXXXXX", dst);
+        int fd = mkstemp(tnm);
+        tmp = fd < 0 ? NULL : DBG_FOPEN(fdopen(fd, "a"));
+
+        if(!tmp)
+        {
+            // Could not create temp file.
+            if(fd >= 0)
+            {
+                (void) close(fd);
+                (void) remove(tnm);
+            }
+
+            free(tnm);
+            ERR(ERR_WRITE_FILE, dst);
+            return LG_FALSE;
+        }
     }
 
     // Iterate over all (append) / (include) options.
@@ -5856,10 +5888,17 @@ static int32_t h_textfile(entry_p contxt)
 
     if(DID_ERR)
     {
-        // Something went wrong. Delete temp file.
-        int32_t res = remove(tnm) ? LG_FALSE : LG_TRUE;
+        // Something went wrong. Delete the temp file, or the new file, which
+        // wasn't there before.
+        int32_t res = remove(fresh ? dst : tnm) ? LG_FALSE : LG_TRUE;
         free(tnm);
         return res;
+    }
+
+    if(fresh)
+    {
+        // Written in place, done.
+        return LG_TRUE;
     }
 
     // The CBM installer writes the file in place (Open MODE_NEWFILE, 0x110be),
@@ -5908,15 +5947,6 @@ static int32_t h_textfile(entry_p contxt)
         (void) h_protect_set(contxt, dst, prm & ~(FIBF_ARCHIVE | FIBF_WRITE |
                              FIBF_DELETE));
     }
-    #if defined(AMIGA)
-    else
-    {
-        // A new file gets what Open(MODE_NEWFILE) gives it, ----rwed, as with
-        // the CBM installer and 53.2, not the temp file's: the C library's
-        // bits have no 'e' on OS 4.
-        (void) h_protect_set(contxt, dst, 0);
-    }
-    #endif
 
     free(tnm);
     return LG_TRUE;
