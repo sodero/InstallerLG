@@ -340,7 +340,9 @@ static char *h_fpu_name(bool model)
       !defined(LG_TEST)
     (void) model;
     return "X87";
-#elif defined(__amigaos3__) && !defined(LG_TEST)
+#elif (defined(__amigaos3__) || (defined(__AROS__) && defined(__mc68000__))) \
+      && !defined(LG_TEST)
+    // AmigaOS 3 and AROS m68k alike.
     UWORD flags = SysBase->AttnFlags;
 
     // "fpu-model": the most exact flag first, as exec sets AFF_68881 with
@@ -387,7 +389,8 @@ static char *h_fpu_name(bool model)
 //------------------------------------------------------------------------------
 static int h_vblank(void)
 {
-#if (defined(__amigaos3__) || defined(__amigaos4__)) && !defined(LG_TEST)
+#if (defined(__amigaos3__) || defined(__amigaos4__) || \
+     (defined(__AROS__) && defined(__mc68000__))) && !defined(LG_TEST)
     return ((struct ExecBase *) SysBase)->VBlankFrequency;
 #else
     return 50;
