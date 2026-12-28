@@ -237,14 +237,47 @@ static char *h_os_name(void)
 
 //------------------------------------------------------------------------------
 // Name:        h_fpu_name
-// Description: Helper for n_database. Get FPU type.
+// Description: Helper for n_database. Get FPU type. Off AmigaOS 3 the true
+//              one, not the FPU of a 680x0 emulation: 'PowerPC' on PowerPCs
+//              with an FPU, 'NOFPU' on those without, 'X87' on x86.
 // Input:       bool model: The FPU it is ("fpu-model"), not what CBM
 //                          Installer 44.10 says ("fpu").
 // Return:      char *: FPU type.
 //------------------------------------------------------------------------------
 static char *h_fpu_name(bool model)
 {
-#if defined(__amigaos3__) && !defined(LG_TEST)
+#if defined(__amigaos4__) && !defined(LG_TEST)
+    (void) model;
+    uint32 fam = CPUFAMILY_UNKNOWN, typ = CPUTYPE_UNKNOWN;
+    GetCPUInfoTags(GCIT_Family, &fam, GCIT_Model, &typ, TAG_DONE);
+
+    // PowerPCs without an FPU: the e500 (P10xx), the 405s and the 440s but
+    // the 440EP. OS 4 emulates one there.
+    switch(typ)
+    {
+        case CPUTYPE_PPC405LP:
+        case CPUTYPE_PPC405EP:
+        case CPUTYPE_PPC405GP:
+        case CPUTYPE_PPC405GPR:
+        case CPUTYPE_PPC440GP:
+        case CPUTYPE_PPC440GX:
+        case CPUTYPE_PPC440SX:
+        case CPUTYPE_PPC440SP:
+        case CPUTYPE_P10XX:
+            return "NOFPU";
+
+        default:
+            return fam == CPUFAMILY_E500 ? "NOFPU" : "PowerPC";
+    }
+#elif defined(__MORPHOS__) && !defined(LG_TEST)
+    // Every PowerPC MorphOS runs on has an FPU.
+    (void) model;
+    return "PowerPC";
+#elif defined(__AROS__) && (defined(__i386__) || defined(__x86_64__)) && \
+      !defined(LG_TEST)
+    (void) model;
+    return "X87";
+#elif defined(__amigaos3__) && !defined(LG_TEST)
     UWORD flags = SysBase->AttnFlags;
 
     // "fpu-model": the most exact flag first, as exec sets AFF_68881 with
