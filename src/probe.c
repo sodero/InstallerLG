@@ -377,7 +377,7 @@ static char *h_os_name(void)
     // Use AmigaOS as fallback.
     return "AmigaOS";
 #else
-    return "Unknown OS";
+    return "unknown";
 #endif
 }
 
