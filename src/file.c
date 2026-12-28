@@ -5102,6 +5102,46 @@ entry_p n_protect(entry_p contxt)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_fopen_new
+// Description: Make a file that isn't there and open it for writing. On the
+//              Amiga it is made with Open(MODE_NEWFILE), as the CBM installer
+//              and 53.2 make it, so that it gets the file system's own
+//              protection bits: a file the C library makes has no 'e' on OS 4.
+// Input:       const char *name:   File name.
+// Return:      FILE *:             File handle on success, NULL otherwise.
+//------------------------------------------------------------------------------
+static FILE *h_fopen_new(const char *name)
+{
+    // Validate input.
+    LG_ASSERT(name, NULL);
+
+#if defined(AMIGA) && !defined(LG_TEST)
+    BPTR fhd = (BPTR) Open(name, MODE_NEWFILE);
+
+    if(!fhd)
+    {
+        return NULL;
+    }
+
+    // Write to the empty file with "r+": it keeps the bits it was made with.
+    // Not "w" or "a": on OS 4 the C library gives a file the bits of its own
+    // mode (no 'e') whenever it opens one to create, if need be.
+    Close(fhd);
+    FILE *fil = DBG_FOPEN(fopen(name, "r+"));
+
+    if(!fil)
+    {
+        // Leave nothing behind.
+        (void) remove(name);
+    }
+
+    return fil;
+#else
+    return DBG_FOPEN(fopen(name, "w"));
+#endif
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_startup_cmp
 // Description: n_startup helper: does a line begin with a marker? Like the CBM
 //              installer (strnicmp, 0x8c2c), ignore the case of a-z only and
@@ -5306,11 +5346,13 @@ entry_p n_startup(entry_p contxt)
 
     // We don't need to write yet.
     FILE *inp = DBG_FOPEN(h_fopen(contxt, fln, "r", false));
+    bool made = false;
 
     // If the file doesn't exist, try to create it.
     if(!inp && h_exists(fln) == LG_NONE)
     {
-        inp = DBG_FOPEN(h_fopen(contxt, fln, "w", false));
+        inp = h_fopen_new(fln);
+        made = inp != NULL;
 
         // If successful, close and reopen as read only.
         if(inp)
@@ -5374,6 +5416,26 @@ entry_p n_startup(entry_p contxt)
     {
         ERR(ERR_READ_FILE, fln);
         R_NUM(LG_FALSE);
+    }
+
+    // A file made above, still empty, is written in place: there is no old
+    // file to keep safe, and it keeps the protection bits it was made with,
+    // as with the CBM installer and 53.2 (a temp file has no 'e' on OS 4).
+    // Not "w" or "a", so that it isn't made again (see h_fopen_new).
+    if(made)
+    {
+        FILE *file = DBG_FOPEN(h_fopen(contxt, fln, "r+", false));
+        bool done = file && fputs(buf, file) != EOF;
+        h_fclose(&file);
+        free(buf);
+
+        if(!done)
+        {
+            ERR(ERR_WRITE_FILE, fln);
+            R_NUM(LG_FALSE);
+        }
+
+        R_NUM(LG_TRUE);
     }
 
     // Use a temporary file to make sure that we don't mess up the current file
@@ -5762,36 +5824,58 @@ static int32_t h_textfile(entry_p contxt)
         return LG_FALSE;
     }
 
-    // The name of the temp file. Not in the shared buffer: the (append) and
-    // (include) options are evaluated while it's in use, and functions such
-    // as (expandpath) write their result to that buffer.
-    size_t len = strlen(dst) + sizeof(".XXXXXX");
-    char *tnm = DBG_ALLOC(malloc(len));
+    // A file that isn't there is written in place, as the CBM installer does
+    // (Open MODE_NEWFILE, 0x110be): there is no old file to keep safe, and the
+    // new file gets the protection bits it is made with, as with 53.2 (see
+    // h_fopen_new). Like the CBM installer ("Can't open file"), a
+    // file that can't be written, e.g. in a drawer that doesn't exist, is an
+    // error.
+    bool fresh = h_exists(dst) == LG_NONE;
+    char *tnm = NULL;
+    FILE *tmp = NULL;
 
-    if(!tnm && PANIC(contxt))
+    if(fresh)
     {
-        return LG_FALSE;
-    }
+        tmp = h_fopen_new(dst);
 
-    // Like the CBM installer ("Can't open file"), a file that can't be
-    // written, e.g. in a drawer that doesn't exist, is an error. Check the
-    // descriptor first: not every C library fails fdopen() of -1.
-    snprintf(tnm, len, "%s.XXXXXX", dst);
-    int fd = mkstemp(tnm);
-    FILE *tmp = fd < 0 ? NULL : DBG_FOPEN(fdopen(fd, "a"));
-
-    if(!tmp)
-    {
-        // Could not create temp file.
-        if(fd >= 0)
+        if(!tmp)
         {
-            (void) close(fd);
-            (void) remove(tnm);
+            ERR(ERR_WRITE_FILE, dst);
+            return LG_FALSE;
+        }
+    }
+    else
+    {
+        // The name of the temp file. Not in the shared buffer: the (append)
+        // and (include) options are evaluated while it's in use, and functions
+        // such as (expandpath) write their result to that buffer.
+        size_t len = strlen(dst) + sizeof(".XXXXXX");
+        tnm = DBG_ALLOC(malloc(len));
+
+        if(!tnm && PANIC(contxt))
+        {
+            return LG_FALSE;
         }
 
-        free(tnm);
-        ERR(ERR_WRITE_FILE, dst);
-        return LG_FALSE;
+        // Check the descriptor first: not every C library fails fdopen() of
+        // -1.
+        snprintf(tnm, len, "%s.XXXXXX", dst);
+        int fd = mkstemp(tnm);
+        tmp = fd < 0 ? NULL : DBG_FOPEN(fdopen(fd, "a"));
+
+        if(!tmp)
+        {
+            // Could not create temp file.
+            if(fd >= 0)
+            {
+                (void) close(fd);
+                (void) remove(tnm);
+            }
+
+            free(tnm);
+            ERR(ERR_WRITE_FILE, dst);
+            return LG_FALSE;
+        }
     }
 
     // Iterate over all (append) / (include) options.
@@ -5845,10 +5929,17 @@ static int32_t h_textfile(entry_p contxt)
 
     if(DID_ERR)
     {
-        // Something went wrong. Delete temp file.
-        int32_t res = remove(tnm) ? LG_FALSE : LG_TRUE;
+        // Something went wrong. Delete the temp file, or the new file, which
+        // wasn't there before.
+        int32_t res = remove(fresh ? dst : tnm) ? LG_FALSE : LG_TRUE;
         free(tnm);
         return res;
+    }
+
+    if(fresh)
+    {
+        // Written in place, done.
+        return LG_TRUE;
     }
 
     // The CBM installer writes the file in place (Open MODE_NEWFILE, 0x110be),
