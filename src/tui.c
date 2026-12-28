@@ -1159,6 +1159,20 @@ void tui_effect(int32_t eff, int32_t cl1, int32_t cl2)
 }
 
 //------------------------------------------------------------------------------
+// Name:        tui_backdrop
+// Description: Show a picture behind the installer. There is no screen to
+//              show it on.
+// Input:       const char *pic:    The picture.
+// Return:      inp_t:              G_TRUE.
+//------------------------------------------------------------------------------
+inp_t tui_backdrop(const char *pic)
+{
+    (void) pic;
+
+    return G_TRUE;
+}
+
+//------------------------------------------------------------------------------
 // Name:        tui_closemedia
 // Description: Close a (showmedia). Nothing was shown.
 // Input:       int32_t mid:    Media ID.

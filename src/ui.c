@@ -118,6 +118,18 @@ void ui_query_window(int32_t *width, int32_t *height, int32_t *upper,
 }
 
 //------------------------------------------------------------------------------
+// Name:        ui_backdrop
+// Description: Show a picture on the installer's screen, behind its window.
+// Input:       const char *pic:    The picture.
+// Return:      G_TRUE if shown or there's nothing to show it on, G_FALSE if
+//              it couldn't be shown.
+//------------------------------------------------------------------------------
+inp_t ui_backdrop(const char *pic)
+{
+    return UI(gui_backdrop(pic), tui_backdrop(pic));
+}
+
+//------------------------------------------------------------------------------
 // Name:        ui_closemedia
 // Description: Close a (showmedia).
 // Input:       int32_t mid:    Media ID.

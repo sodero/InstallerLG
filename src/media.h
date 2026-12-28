@@ -12,6 +12,7 @@
 
 #include "types.h"
 
+entry_p n_backdrop(entry_p contxt);
 entry_p n_closemedia(entry_p contxt);
 entry_p n_effect(entry_p contxt);
 bool effect_none(entry_p effect);
