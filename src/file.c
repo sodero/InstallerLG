@@ -2734,6 +2734,39 @@ static bool h_mkdir(const char *dir)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_makedir_first
+// Description: h_makedir_path helper, for when the last directory of 'dst' could
+//              not be made although its parent was found: through a multi-
+//              assign, such as LOCALE: on MorphOS (System:Locale and
+//              System:MorphOS/Locale), the parent may be in one of the later
+//              directories, where MorphOS's CreateDir() doesn't look. Make each
+//              part again from the top, ignoring those that fail as they are
+//              there already, so that the missing ones are made in the first
+//              directory, as MorphOS's Installer does, and try again (#404).
+//              AmigaOS 3's CreateDir() finds the parent, so it doesn't get here.
+// Input:       const char *dst:    Directory to be created.
+// Return:      bool:               On success 'true', else 'false'.
+//------------------------------------------------------------------------------
+static bool h_makedir_first(const char *dst)
+{
+    char *buf = buf_get(B_KEY);
+    strncpy(buf, dst, buf_len());
+
+    for(size_t ndx = 0; buf[ndx]; ndx++)
+    {
+        if(buf[ndx] == '/')
+        {
+            buf[ndx] = '\0';
+            (void) h_mkdir(buf);
+            buf[ndx] = '/';
+        }
+    }
+
+    buf_put(B_KEY);
+    return h_mkdir(dst);
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_makedir_path
 // Description: Create directory and all its parent directories.
 // Input:       const char *dst:    Directory to be created.
@@ -2789,7 +2822,7 @@ static bool h_makedir_path(const char *dst, bool *made)
         return true;
     }
 
-    if(!h_mkdir(dst))
+    if(!h_mkdir(dst) && !h_makedir_first(dst))
     {
         return false;
     }
