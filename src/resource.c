@@ -74,6 +74,7 @@ const char *tr(res_t res)
         /*78*/ "%s, version %d or newer",
         /*79*/ "Sent '%s' to '%s'.\n",
         /*80*/ "Copied the contents of '%s' to '%s'.\n",
+        /*81*/ "Please confirm...", /*82*/ "Are you sure you want to abort?",
         /*S_GONE*/ "OUT OF RANGE"
     };
 

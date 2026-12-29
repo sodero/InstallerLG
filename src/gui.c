@@ -757,7 +757,11 @@ struct MUIP_IG_GetWindowProp
 #define MUIV_IG_SkipRun          (TAGBASE_LG + 208)
 #define MUIV_IG_AbortRun         (TAGBASE_LG + 209)
 #define MUIV_IG_Ok               (TAGBASE_LG + 210)
-#define MUIV_IG_LastButton       (TAGBASE_LG + 211)
+#define MUIV_IG_CloseYes         (TAGBASE_LG + 211)
+#define MUIV_IG_CloseNo          (TAGBASE_LG + 212)
+#define MUIV_IG_LastButton       (TAGBASE_LG + 213)
+// The close gadget or Project/Quit, asked about first (h_close).
+#define MUIV_IG_Close            (TAGBASE_LG + 214)
 
 // Pages
 #define P_WELCOME                0
@@ -768,6 +772,7 @@ struct MUIP_IG_GetWindowProp
 #define P_STRING                 5
 #define P_NUMBER                 6
 #define P_ASKFILE                7
+#define P_QUESTION               8
 
 // Buttons
 #define B_PROCEED_ABORT          0
@@ -776,6 +781,7 @@ struct MUIP_IG_GetWindowProp
 #define B_PROCEED_SKIP_ABORT     3
 #define B_OK                     4
 #define B_NONE                   5
+#define B_YES_NO                 6
 
 // The most choices in a column of an ASKOPTIONS page, as in 44.10, where 13
 // choices take 2 columns and 32 take 3, of 11, 11 and 10, hidden choices
@@ -881,12 +887,85 @@ static LONG PlaceW, PlaceH;
 static void h_window_keep(void);
 
 //------------------------------------------------------------------------------
+// h_close - [PRIVATE] Ask whether to abort, on the close gadget or Project/Quit,
+//           as the CBM installer does on its close gadget: "Please confirm...",
+//           "Are you sure you want to abort?", Yes or No, in the window over
+//           the page, which is put back on No (#26, the test machine's probe
+//           of 44.10). Nothing else is answered meanwhile.
+// Input:    obj - The installer's window.
+//           sig - As MUIM_Application_NewInput, for the caller's wait.
+// Return:   true to abort (Yes, or Ctrl-C meanwhile), false to go on.
+//------------------------------------------------------------------------------
+static bool h_close(Object *obj, IPTR *sig)
+{
+    struct IGData *my = INST_DATA(IGClass->mcc_Class, obj);
+    IPTR top = 0, btm = 0, dis = 0, act = 0, str = 0;
+    char ask[256], *old = NULL;
+    bool yes = false;
+
+    // What's shown, to put back. Without it, abort as before: at once.
+    if(!get(my->Top, MUIA_Group_ActivePage, &top) ||
+       !get(my->Bottom, MUIA_Group_ActivePage, &btm) ||
+       !get(my->Bottom, MUIA_Disabled, &dis) ||
+       !get(my->Text, MUIA_Text_Contents, &str) || !str ||
+       !(old = strdup((char *) str)))
+    {
+        return true;
+    }
+
+    get(Win, MUIA_Window_ActiveObject, &act);
+    snprintf(ask, sizeof(ask), "%s\n\n%s", tr(S_PCNF), tr(S_QABT));
+    set(my->Text, MUIA_Text_Contents, ask);
+    set(my->Top, MUIA_Group_ActivePage, P_QUESTION);
+    set(my->Bottom, MUIA_Group_ActivePage, B_YES_NO);
+    set(my->Bottom, MUIA_Disabled, FALSE);
+    set(Win, MUIA_Window_ActiveObject, MUIV_Window_ActiveObject_None);
+
+    for(;;)
+    {
+        IPTR ret = DoMethod(_app(obj), MUIM_Application_NewInput, sig);
+
+        if(ret == MUIV_IG_CloseYes || ret == MUIV_IG_CloseNo)
+        {
+            yes = ret == MUIV_IG_CloseYes;
+            break;
+        }
+
+        if(*sig)
+        {
+            *sig = Wait(*sig | SIGBREAKF_CTRL_C);
+
+            // Ctrl-C ends the install, as in IGWait.
+            if(*sig & SIGBREAKF_CTRL_C)
+            {
+                yes = true;
+                break;
+            }
+        }
+    }
+
+    if(!yes)
+    {
+        set(my->Top, MUIA_Group_ActivePage, top);
+        set(my->Bottom, MUIA_Group_ActivePage, btm);
+        set(my->Bottom, MUIA_Disabled, dis);
+        set(my->Text, MUIA_Text_Contents, old);
+        set(Win, MUIA_Window_ActiveObject, act);
+    }
+
+    free(old);
+    return yes;
+}
+
+//------------------------------------------------------------------------------
 // IGInput - [PRIVATE] MUI's input for IGWait, or the button an ARexx command
 //           pressed meanwhile: the port answers commands in MUI's input loop.
 //           Not as MUIM_Application_ReturnID, which holds one id: a tick of
-//           the copying in the same round would take its place.
+//           the copying in the same round would take its place. The close
+//           gadget and Project/Quit are asked about first (h_close).
 // Input:    IPTR *sig: As MUIM_Application_NewInput.
-// Return:   As MUIM_Application_NewInput.
+// Return:   As MUIM_Application_NewInput: MUIV_Application_ReturnID_Quit
+//           when the user would abort, 0 when they wouldn't.
 //------------------------------------------------------------------------------
 static IPTR IGInput(Object *obj, IPTR *sig)
 {
@@ -897,6 +976,11 @@ static IPTR IGInput(Object *obj, IPTR *sig)
     {
         ret = my->Pressed;
         my->Pressed = 0;
+    }
+
+    if(ret == MUIV_IG_Close)
+    {
+        ret = h_close(obj, sig) ? (IPTR) MUIV_Application_ReturnID_Quit : 0;
     }
 
     return ret;
@@ -926,12 +1010,14 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
         // MUI leaves sig at 0 while more input is pending. The 64 is an
         // arbitrary bound, far above what a page change queues, so that a
         // steady stream of input can't keep us in this loop.
+        bool shut = false;
         n = 0;
 
         do
         {
             // Handle pending input while asleep: MUI ignores it.
             ret = DoMethod(_app(obj), MUIM_Application_NewInput, &sig);
+            shut = shut || ret == MUIV_IG_Close;
         }
         while(!sig && ret != (IPTR) MUIV_Application_ReturnID_Quit &&
               ++n < 64);
@@ -939,6 +1025,12 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
         // Wake up.
         set(Win, MUIA_Window_Sleep, FALSE);
         Asleep = false;
+
+        // The close gadget or Project/Quit meanwhile: ask on this page.
+        if(shut)
+        {
+            DoMethod(_app(obj), MUIM_Application_ReturnID, MUIV_IG_Close);
+        }
 
         // Quit application.
         if(ret == (IPTR) MUIV_Application_ReturnID_Quit)
@@ -1133,12 +1225,12 @@ MUIDSP IGInit(Class *cls, Object *obj)
         MUIV_IG_Proceed
     );
 
-    // Exit upon close request.
+    // The close gadget asks whether to abort (h_close).
     DoMethod
     (
         obj, MUIM_Notify, MUIA_Window_CloseRequest,
         TRUE, _app(obj), 2, MUIM_Application_ReturnID,
-        MUIV_Application_ReturnID_Quit
+        MUIV_IG_Close
     );
 
     // Project/About... shows our version.
@@ -1160,7 +1252,7 @@ MUIDSP IGInit(Class *cls, Object *obj)
     (
         my->MenuQuit, MUIM_Notify, MUIA_Menuitem_Trigger,
         MUIV_EveryTime, _app(obj), 2, MUIM_Application_ReturnID,
-        MUIV_Application_ReturnID_Quit
+        MUIV_IG_Close
     );
 
     // Settings/MUI... opens MUI's settings window for this application: no
@@ -5823,6 +5915,11 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                         TAG_END),
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
+                /* Page 8 - P_QUESTION, nothing but the text (h_close) */
+                MUIA_Group_Child, MUI_NewObject(
+                    MUIC_Group,
+                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
+                    TAG_END),
                 TAG_END),
             /* Bottom pager */
             MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
@@ -5954,6 +6051,29 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                     MUIC_Group,
                     MUIA_Group_Horiz, TRUE,
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
+                    TAG_END),
+                /* Page 6 - B_YES_NO, to abort or not (h_close) */
+                MUIA_Group_Child, MUI_NewObject(
+                    MUIC_Group,
+                    MUIA_Group_Horiz, TRUE,
+                    MUIA_Group_Child, MUI_NewObject(
+                        MUIC_Text,
+                        MUIA_UserData, MUIV_IG_CloseYes,
+                        MUIA_Frame, MUIV_Frame_Button,
+                        MUIA_Text_Contents, tr(S_AYES),
+                        MUIA_Text_PreParse, "\33c",
+                        MUIA_InputMode, MUIV_InputMode_RelVerify,
+                        MUIA_Background, MUII_ButtonBack,
+                        TAG_END),
+                    MUIA_Group_Child, MUI_NewObject(
+                        MUIC_Text,
+                        MUIA_UserData, MUIV_IG_CloseNo,
+                        MUIA_Frame, MUIV_Frame_Button,
+                        MUIA_Text_Contents, tr(S_NONO),
+                        MUIA_Text_PreParse, "\33c",
+                        MUIA_InputMode, MUIV_InputMode_RelVerify,
+                        MUIA_Background, MUII_ButtonBack,
+                        TAG_END),
                     TAG_END),
                 TAG_END),
             TAG_END),

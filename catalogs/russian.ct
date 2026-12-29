@@ -323,3 +323,11 @@ MSG_SENT
 MSG_COPIEDCONTENTS
 Скопировано содержимое '%s' в '%s'.\n
 ; Copied the contents of '%s' to '%s'.\n
+;
+MSG_PLEASECONFIRM
+Пожалуйста, подтвердите...
+; Please confirm...
+;
+MSG_SUREABORT
+Вы уверены, что хотите прервать установку?
+; Are you sure you want to abort?
