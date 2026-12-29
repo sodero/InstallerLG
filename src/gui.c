@@ -5826,9 +5826,22 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                 MUIA_Group_Child, MUI_NewObject(
                     MUIC_Group,
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
+                    // The file or drawer gadget of ASKFILE / ASKDIR goes in
+                    // this, beside a space with no height that can be as wide
+                    // as the window. Empty, the group could be no wider than
+                    // nothing, and a page group no wider than the least wide
+                    // of its pages can be (MUI 3.8 and Zune alike): every
+                    // page was as narrow as the widest page had to be, with
+                    // window grey left and right of it (#411: 41 px each side
+                    // of ASKOPTIONS' columns on 3.9, 32 of the file list).
                     MUIA_Group_Child, af = MUI_NewObject(
                         MUIC_Group,
                         MUIA_VertWeight, 0,
+                        MUIA_Group_Spacing, 0,
+                        MUIA_Group_Child, MUI_NewObject(
+                            MUIC_Rectangle,
+                            MUIA_VertWeight, 0,
+                            TAG_END),
                         TAG_END),
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
