@@ -276,6 +276,15 @@ CLASS_DEF(IG)
     Object *Answer, **AnswerBox;
     size_t AnswerBoxes;
 
+    // The columns that hold the check boxes of a long ASKOPTIONS (IGColumns),
+    // or NULL when they are in one, on the page itself.
+    Object *Columns;
+
+    // The radio buttons of a long ASKCHOICE, in columns (h_choices), and how
+    // many; none when the choices are in one, MUI's radio class.
+    Object *Choice[32];
+    size_t Choices;
+
     // The script, whose variables the ARexx port reads (gui_init), and its
     // last answer to ITEMS (h_rexx_items).
     entry_p Script;
@@ -409,6 +418,7 @@ BOOPSI_DEF(IGScroll)
 #define MUIM_IG_About               (TAGBASE_LG + 131)
 #define MUIM_IG_MediaInput          (TAGBASE_LG + 132)
 #define MUIM_IG_CloseAllMedia       (TAGBASE_LG + 133)
+#define MUIM_IG_ChoicePick          (TAGBASE_LG + 135)
 
 //------------------------------------------------------------------------------
 // IG - Attributes
@@ -605,6 +615,15 @@ struct MUIP_IG_Radio
 };
 
 //------------------------------------------------------------------------------
+// IG - ChoicePick parameters
+//------------------------------------------------------------------------------
+struct MUIP_IG_ChoicePick
+{
+    IPTR MethodID;
+    IPTR Index;
+};
+
+//------------------------------------------------------------------------------
 // IG - Bool parameters
 //------------------------------------------------------------------------------
 struct MUIP_IG_Bool
@@ -756,6 +775,11 @@ struct MUIP_IG_GetWindowProp
 #define B_PROCEED_SKIP_ABORT     3
 #define B_OK                     4
 #define B_NONE                   5
+
+// The most choices in a column of an ASKOPTIONS page, as in 44.10, where 13
+// choices take 2 columns and 32 take 3, of 11, 11 and 10, hidden choices
+// counted (#411).
+#define G_ROWS                   12
 
 //------------------------------------------------------------------------------
 // The kind of page that is up between pages, for the ARexx port (IGData's
@@ -4551,7 +4575,130 @@ MUIDSP IGAbort(Class *cls, Object *obj, struct MUIP_IG_Abort *msg)
 }
 
 //------------------------------------------------------------------------------
-// IGRadio - Show radio buttons
+// h_choices - [PRIVATE] The radio buttons of a long ASKCHOICE in columns side
+//             by side, as 44.10 has them with more than G_ROWS choices, in
+//             the same way as the check boxes of an ASKOPTIONS (h_columns):
+//             MUI's radio class has one column. One button each, picked
+//             alone (IGChoicePick), in my->Choice.
+// Input:      obj - The window.
+//             my - Its data.
+//             nms - The choices.
+//             cnt - How many, more than G_ROWS and at most 32.
+//             def - The one picked, none if cnt.
+// Return:     The group of the columns or NULL on failure.
+//------------------------------------------------------------------------------
+static Object *h_choices(Object *obj, struct IGData *my, char **nms,
+                         size_t cnt, size_t def)
+{
+    size_t col = (cnt + G_ROWS - 1) / G_ROWS, row = (cnt + col - 1) / col,
+           pad = row * col - cnt;
+    Object *grp = (Object *) MUI_NewObject(MUIC_Group, MUIA_Group_Columns, col,
+                                           TAG_END), *spc[G_ROWS];
+
+    my->Choices = 0;
+
+    if(!grp || cnt > 32)
+    {
+        if(grp)
+        {
+            MUI_DisposeObject(grp);
+        }
+
+        return NULL;
+    }
+
+    // Space where the last column is short, then the buttons.
+    for(size_t ndx = 0; ndx < pad + cnt; ndx++)
+    {
+        bool btn = ndx >= pad;
+        size_t num = ndx - pad;
+        LONG sel = btn && num == def ? TRUE : FALSE;
+        Object *one = btn ? (Object *) MUI_NewObject
+        (
+            MUIC_Group,
+            MUIA_Group_Horiz, TRUE,
+            MUIA_InputMode, MUIV_InputMode_Immediate,
+            MUIA_Selected, sel,
+            MUIA_Group_Child, (Object *) MUI_NewObject(
+                MUIC_Image,
+                MUIA_Image_Spec, MUII_RadioButton,
+                MUIA_Image_FreeVert, TRUE,
+                MUIA_ShowSelState, FALSE,
+                MUIA_Selected, sel,
+                TAG_END),
+            MUIA_Group_Child, (Object *) MUI_NewObject(
+                MUIC_Text,
+                MUIA_Text_Contents, nms[num],
+                TAG_END),
+            TAG_END
+        ) : (Object *) MUI_NewObject(MUIC_Rectangle, TAG_END);
+
+        if(!one)
+        {
+            // Free what there is.
+            while(ndx--)
+            {
+                MUI_DisposeObject(ndx >= pad ? my->Choice[ndx - pad] :
+                                  spc[ndx]);
+            }
+
+            MUI_DisposeObject(grp);
+            return NULL;
+        }
+
+        if(btn)
+        {
+            my->Choice[num] = one;
+        }
+        else
+        {
+            spc[ndx] = one;
+        }
+    }
+
+    // A two dimensional group takes its children a row at a time.
+    for(size_t ndx = 0, spn = 0; ndx < row * col; ndx++)
+    {
+        size_t num = (ndx % col) * row + ndx / col;
+        DoMethod(grp, OM_ADDMEMBER, num < cnt ? my->Choice[num] : spc[spn++]);
+    }
+
+    // One picked unpicks the others.
+    for(size_t ndx = 0; ndx < cnt; ndx++)
+    {
+        DoMethod(my->Choice[ndx], MUIM_Notify, MUIA_Selected, TRUE, obj, 2,
+                 MUIM_IG_ChoicePick, ndx);
+    }
+
+    my->Choices = cnt;
+    return grp;
+}
+
+//------------------------------------------------------------------------------
+// IGChoicePick - [PRIVATE] A radio button of a long ASKCHOICE (h_choices) is
+//                picked: unpick the others.
+// Input:         Index - The one picked.
+// Return:        0.
+//------------------------------------------------------------------------------
+MUIDSP IGChoicePick(Class *cls, Object *obj, const struct MUIP_IG_ChoicePick
+                    *msg)
+{
+    struct IGData *my = INST_DATA(cls, obj);
+
+    for(size_t ndx = 0; ndx < my->Choices; ndx++)
+    {
+        if(ndx != msg->Index)
+        {
+            set(my->Choice[ndx], MUIA_Selected, FALSE);
+        }
+    }
+
+    return 0;
+}
+
+//------------------------------------------------------------------------------
+// IGRadio - Show radio buttons, in columns when there are more than G_ROWS
+//           (h_choices).
 // Input:    Message - The prompt
 //           Help - Help text
 //           Names - Array of choices (strings)
@@ -4593,7 +4740,9 @@ MUIDSP IGRadio(Class *cls, Object *obj, struct MUIP_IG_Radio *msg)
 
         // Unlike most other pages, this one is partly generated on the fly,
         // we have no choice.
-        Object *r = (Object *) MUI_NewObject
+        Object *r = cnt > G_ROWS ? h_choices(obj, my, nms, (size_t) cnt,
+                                             (size_t) def) :
+                    (Object *) MUI_NewObject
         (
             MUIC_Radio,
             MUIA_Radio_Active, def,
@@ -4604,12 +4753,15 @@ MUIDSP IGRadio(Class *cls, Object *obj, struct MUIP_IG_Radio *msg)
         if(r)
         {
             // Note if the user picks a button.
-            DoMethod
-            (
-                r, MUIM_Notify,
-                MUIA_Radio_Active, MUIV_EveryTime, MUIV_Notify_Self, 3,
-                MUIM_WriteLong, TRUE, &picked
-            );
+            if(!my->Choices)
+            {
+                DoMethod
+                (
+                    r, MUIM_Notify,
+                    MUIA_Radio_Active, MUIV_EveryTime, MUIV_Notify_Self, 3,
+                    MUIM_WriteLong, TRUE, &picked
+                );
+            }
 
             // Prepare before adding radio buttons.
             if(DoMethod(my->Empty, MUIM_Group_InitChange))
@@ -4651,15 +4803,36 @@ MUIDSP IGRadio(Class *cls, Object *obj, struct MUIP_IG_Radio *msg)
                     DoMethod(my->Empty, MUIM_Group_ExitChange);
 
                     // Get value from buttons and then kill them. A halt
-                    // above will not make any difference.
-                    get(r, MUIA_Radio_Active, (int32_t *) msg->Select);
-                    MUI_DisposeObject(r);
+                    // above will not make any difference. In columns, the
+                    // one that is picked, if one is.
+                    if(my->Choices)
+                    {
+                        *((int32_t *) msg->Select) = -1;
 
-                    // None picked, none selected.
-                    if(none && !picked)
+                        for(size_t ndx = 0; ndx < my->Choices; ndx++)
+                        {
+                            ULONG sel = FALSE;
+                            get(my->Choice[ndx], MUIA_Selected, &sel);
+
+                            if(sel)
+                            {
+                                *((int32_t *) msg->Select) = (int32_t) ndx;
+                            }
+                        }
+                    }
+                    else
+                    {
+                        get(r, MUIA_Radio_Active, (int32_t *) msg->Select);
+                    }
+
+                    // None picked, none selected; in columns, as found.
+                    if(none && !picked && !my->Choices)
                     {
                         *((int32_t *) msg->Select) = -1;
                     }
+
+                    MUI_DisposeObject(r);
+                    my->Choices = 0;
 
                     // Unknown status.
                     return rc;
@@ -4668,6 +4841,7 @@ MUIDSP IGRadio(Class *cls, Object *obj, struct MUIP_IG_Radio *msg)
 
             // The GUI is broken.
             MUI_DisposeObject(r);
+            my->Choices = 0;
         }
     }
 
@@ -4877,7 +5051,116 @@ MUIDSP IGNumber(Class *cls, Object *obj, struct MUIP_IG_Number *msg)
 }
 
 //------------------------------------------------------------------------------
-// IGCheckBoxes - Show list of radiobuttons
+// h_columns - [PRIVATE] Put the choices of a long ASKOPTIONS in columns side
+//             by side, as 44.10 does with more than G_ROWS choices: as many
+//             columns as it takes to have at most G_ROWS rows in each, the
+//             rows shared out evenly, all the choices counted, hidden ones
+//             too; then the ones shown go down the first column and on to
+//             the next, so that a hidden one leaves a column short (#411: 15
+//             choices with one hidden are 8 + 6). The columns are spread over
+//             the width, with space around them, as in 44.10, and a short
+//             one keeps its rows at the top: the choices mustn't take any of
+//             the space (MUIA_HorizWeight and MUIA_VertWeight 0).
+// Input:      one - The choices shown, in order.
+//             vis - How many.
+//             cnt - How many choices there are, hidden ones included, more
+//                   than G_ROWS and at most 32.
+// Return:     The group of the columns, or NULL on failure, the choices then
+//             all left outside.
+//------------------------------------------------------------------------------
+static Object *h_columns(Object **one, size_t vis, size_t cnt)
+{
+    size_t col = (cnt + G_ROWS - 1) / G_ROWS, row = (cnt + col - 1) / col;
+    Object *grp = (Object *) MUI_NewObject(MUIC_Group, MUIA_Group_Horiz, TRUE,
+                                           TAG_END), *box[3] = { NULL },
+           *spc[4] = { NULL }, *end[3] = { NULL };
+    bool bad = !grp || col > 3;
+
+    // The columns, the space around them and below a short one.
+    for(size_t ndx = 0; !bad && ndx <= col; ndx++)
+    {
+        spc[ndx] = (Object *) MUI_MakeObject(MUIO_HSpace, 0);
+        bad = !spc[ndx];
+
+        if(!bad && ndx < col)
+        {
+            box[ndx] = (Object *) MUI_NewObject(MUIC_Group, TAG_END);
+            end[ndx] = (Object *) MUI_MakeObject(MUIO_VSpace, 0);
+            bad = !box[ndx] || !end[ndx];
+        }
+    }
+
+    if(bad)
+    {
+        for(size_t ndx = 0; ndx < 4; ndx++)
+        {
+            Object *obs[] = { spc[ndx], ndx < 3 ? box[ndx] : NULL,
+                              ndx < 3 ? end[ndx] : NULL };
+
+            for(size_t num = 0; num < 3; num++)
+            {
+                if(obs[num])
+                {
+                    MUI_DisposeObject(obs[num]);
+                }
+            }
+        }
+
+        if(grp)
+        {
+            MUI_DisposeObject(grp);
+        }
+
+        return NULL;
+    }
+
+    for(size_t ndx = 0; ndx < col; ndx++)
+    {
+        // Down the column, then space below to keep the rows at the top.
+        for(size_t num = ndx * row; num < vis && num < (ndx + 1) * row; num++)
+        {
+            DoMethod(box[ndx], OM_ADDMEMBER, one[num]);
+        }
+
+        DoMethod(box[ndx], OM_ADDMEMBER, end[ndx]);
+        DoMethod(grp, OM_ADDMEMBER, spc[ndx]);
+        DoMethod(grp, OM_ADDMEMBER, box[ndx]);
+    }
+
+    DoMethod(grp, OM_ADDMEMBER, spc[col]);
+    return grp;
+}
+
+//------------------------------------------------------------------------------
+// h_boxes_free - [PRIVATE] Free the check boxes of an ASKOPTIONS page, and
+//                the columns that hold them, if any (h_columns), that are no
+//                longer on the page.
+// Input:         box - The check boxes, one for each choice.
+//                nms - The choices.
+//                cnt - How many.
+//                grp - The columns or NULL.
+// Return:        -
+//------------------------------------------------------------------------------
+static void h_boxes_free(Object **box, char **nms, size_t cnt, Object *grp)
+{
+    for(size_t ndx = 0; ndx < cnt; ndx++)
+    {
+        // The columns hold the ones that are shown.
+        if(!grp || !*nms[ndx])
+        {
+            MUI_DisposeObject(box[ndx]);
+        }
+    }
+
+    if(grp)
+    {
+        MUI_DisposeObject(grp);
+    }
+}
+
+//------------------------------------------------------------------------------
+// IGCheckBoxes - Show list of check boxes, in columns when there are more
+//                than G_ROWS (h_columns).
 // Input:         Message - The prompt
 //                Help - Help text
 //                Names - Array of choices (strings)
@@ -4897,114 +5180,149 @@ MUIDSP IGCheckBoxes(Class *cls, Object *obj, struct MUIP_IG_CheckBoxes *msg)
     }
 
     struct IGData *my = INST_DATA(cls, obj);
+    static Object *cb[33];
+    char **cs = (char **) msg->Names, **nms = cs;
+    size_t i = 0, vis = 0, cnt = 0;
+    Object *one[32];
 
-    // We have no choice but to generate this page on the fly,
+    // In columns past G_ROWS choices, hidden ones counted (h_columns).
+    while(cnt < 32 && nms[cnt])
+    {
+        cnt++;
+    }
+
+    // We have no choice but to generate this page on the fly. The maximum
+    // number of choices is 32.
+    while(*cs && i < 32)
+    {
+        // Default selection.
+        LONG sel = (msg->Default & (1u << i)) ? TRUE : FALSE;
+
+        // New checkbox with default selection. An empty choice is hidden but
+        // keeps its default bit, as in CBM Installer 44.10.
+        Object *c = (Object *) MUI_NewObject
+        (
+            MUIC_Group,
+            MUIA_Group_Horiz, TRUE,
+            MUIA_ShowMe, *(*cs) ? TRUE : FALSE,
+            MUIA_InputMode, MUIV_InputMode_Toggle,
+            MUIA_Selected, sel,
+            MUIA_HorizWeight, cnt > G_ROWS ? 0 : 100,
+            MUIA_VertWeight, cnt > G_ROWS ? 0 : 100,
+            MUIA_Group_Child, (Object *) MUI_NewObject(
+                MUIC_Image,
+                MUIA_Frame, MUIV_Frame_ImageButton,
+                MUIA_Image_Spec, MUII_CheckMark,
+                MUIA_Background, MUII_ButtonBack,
+                MUIA_Image_FreeVert, TRUE,
+                MUIA_ShowSelState, FALSE,
+                MUIA_Selected, sel,
+                TAG_END),
+            MUIA_Group_Child, (Object *) MUI_NewObject(
+                MUIC_Text,
+                MUIA_Text_Contents, *cs,
+                TAG_END),
+            TAG_END
+        );
+
+        if(!c)
+        {
+            // On error, free all the previous ones and bail out.
+            GERR(tr(S_UNER));
+            h_boxes_free(cb, nms, i, NULL);
+            return G_ERR;
+        }
+
+        if(*(*cs))
+        {
+            one[vis++] = c;
+        }
+
+        cb[i++] = c;
+        cs++;
+    }
+
+    // Up to G_ROWS one under the other, on the page itself, more in columns.
+    my->Columns = i > G_ROWS ? h_columns(one, vis, i) : NULL;
+
+    if((i > G_ROWS && !my->Columns) ||
+       !DoMethod(my->Empty, MUIM_Group_InitChange))
+    {
+        // Unknown error.
+        GERR(tr(S_UNER));
+        h_boxes_free(cb, nms, i, my->Columns);
+        my->Columns = NULL;
+        return G_ERR;
+    }
+
+    // Use 'Abort' or 'Back'?
+    if(msg->Back)
+    {
+        // Set 'Back' button.
+        set(my->Abort, MUIA_Text_Contents, tr(S_BACK));
+    }
+
+    if(my->Columns)
+    {
+        DoMethod(my->Empty, OM_ADDMEMBER, my->Columns);
+    }
+    else
+    {
+        for(size_t ndx = 0; ndx < i; ndx++)
+        {
+            DoMethod(my->Empty, OM_ADDMEMBER, cb[ndx]);
+        }
+    }
+
+    // We're done modifying the group.
+    DoMethod(my->Empty, MUIM_Group_ExitChange);
+
+    // Wait for 'Proceed' or 'Back'.
+    my->AnswerBox = cb;
+    my->AnswerBoxes = i;
+    inp_t rc = IGTrans(IGWait(obj, MUIV_IG_Proceed, 2));
+    my->AnswerBox = NULL;
+    my->AnswerBoxes = 0;
+
+    if(msg->Back)
+    {
+        // Restore 'Abort' if needed.
+        set(my->Abort, MUIA_Text_Contents, tr(S_ABRT));
+    }
+
+    // The return value.
+    *((int32_t *) msg->Bitmap) = 0;
+
+    for(size_t ndx = 0; ndx < i; ndx++)
+    {
+        ULONG sel = 0;
+
+        get(cb[ndx], MUIA_Selected, &sel);
+        *((int32_t *) msg->Bitmap) |= (int32_t) (sel ? (1u << ndx) : 0u);
+    }
+
+    // Remove all dynamic objects in group.
     if(DoMethod(my->Empty, MUIM_Group_InitChange))
     {
-        size_t i = 0;
-        static Object *cb[33];
-        char **cs = (char **) msg->Names;
-
-        // Use 'Abort' or 'Back'?
-        if(msg->Back)
+        if(my->Columns)
         {
-            // Set 'Back' button.
-            set(my->Abort, MUIA_Text_Contents, tr(S_BACK));
+            DoMethod(my->Empty, OM_REMMEMBER, my->Columns);
         }
-
-        // The maximum number of choices is 32.
-        while(*cs && i < 32)
+        else
         {
-            // Default selection.
-            LONG sel = (msg->Default & (1u << i)) ? TRUE : FALSE;
-
-            // New checkbox with default selection. An empty choice is
-            // hidden but keeps its default bit, as in CBM Installer 44.10.
-            Object *c = (Object *) MUI_NewObject
-            (
-                MUIC_Group,
-                MUIA_Group_Horiz, TRUE,
-                MUIA_ShowMe, *(*cs) ? TRUE : FALSE,
-                MUIA_InputMode, MUIV_InputMode_Toggle,
-                MUIA_Selected, sel,
-                MUIA_Group_Child, (Object *) MUI_NewObject(
-                    MUIC_Image,
-                    MUIA_Frame, MUIV_Frame_ImageButton,
-                    MUIA_Image_Spec, MUII_CheckMark,
-                    MUIA_Background, MUII_ButtonBack,
-                    MUIA_Image_FreeVert, TRUE,
-                    MUIA_ShowSelState, FALSE,
-                    MUIA_Selected, sel,
-                    TAG_END),
-                MUIA_Group_Child, (Object *) MUI_NewObject(
-                    MUIC_Text,
-                    MUIA_Text_Contents, *cs,
-                    TAG_END),
-                TAG_END
-            );
-
-            // On success, add it to the group and save the address.
-            if(c)
+            for(size_t ndx = 0; ndx < i; ndx++)
             {
-                DoMethod(my->Empty, OM_ADDMEMBER, c);
-                cb[i++] = c;
-                cs++;
-            }
-            else
-            {
-                // On error, free all the previous ones and bail out.
-                GERR(tr(S_UNER));
-
-                while(i--)
-                {
-                    DoMethod(my->Empty, OM_REMMEMBER, cb[i]);
-                    MUI_DisposeObject(cb[i]);
-                }
-
-                // We're done modifying the group.
-                DoMethod(my->Empty, MUIM_Group_ExitChange);
-                return G_ERR;
+                DoMethod(my->Empty, OM_REMMEMBER, cb[ndx]);
             }
         }
 
-        // We're done modifying the group.
+        // All cleared.
         DoMethod(my->Empty, MUIM_Group_ExitChange);
+        h_boxes_free(cb, nms, i, my->Columns);
+        my->Columns = NULL;
 
-        // Wait for 'Proceed' or 'Back'.
-        my->AnswerBox = cb;
-        my->AnswerBoxes = i;
-        inp_t rc = IGTrans(IGWait(obj, MUIV_IG_Proceed, 2));
-        my->AnswerBox = NULL;
-        my->AnswerBoxes = 0;
-
-        if(msg->Back)
-        {
-            // Restore 'Abort' if needed.
-            set(my->Abort, MUIA_Text_Contents, tr(S_ABRT));
-        }
-
-        // Remove all dynamic objects in group.
-        if(DoMethod(my->Empty, MUIM_Group_InitChange))
-        {
-            // The return value.
-            *((int32_t *) msg->Bitmap) = 0;
-
-            while(i--)
-            {
-                ULONG sel = 0;
-
-                get(cb[i], MUIA_Selected, &sel);
-                *((int32_t *) msg->Bitmap) |= (sel ? (1 << i) : 0);
-                DoMethod(my->Empty, OM_REMMEMBER, cb[i]);
-                MUI_DisposeObject(cb[i]);
-            }
-
-            // All cleared.
-            DoMethod(my->Empty, MUIM_Group_ExitChange);
-
-            // Unknown status.
-            return rc;
-        }
+        // Unknown status.
+        return rc;
     }
 
     // Unknown error.
@@ -6357,6 +6675,9 @@ DISPATCH(IG)
         case MUIM_IG_MediaInput:
             return IGMediaInput(cls, obj);
 
+        case MUIM_IG_ChoicePick:
+            return IGChoicePick(cls, obj, (struct MUIP_IG_ChoicePick *) msg);
+
         case MUIM_IG_CloseAllMedia:
             return IGCloseAllMedia(cls, obj);
 
@@ -6850,7 +7171,15 @@ static IPTR h_rexx_answer(struct IGData *my, const char *val,
             return 10;
         }
 
-        set(my->Answer, MUIA_Radio_Active, lin - 1);
+        // In columns (h_choices), the button itself.
+        if(my->Choices)
+        {
+            set(my->Choice[lin - 1], MUIA_Selected, TRUE);
+        }
+        else
+        {
+            set(my->Answer, MUIA_Radio_Active, lin - 1);
+        }
     }
     else if(!strcmp(my->PageKind, "ASKNUMBER"))
     {
