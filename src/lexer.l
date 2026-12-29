@@ -95,6 +95,7 @@ static char *strduptr(const char *str);
 "askstring"             { return ASKSTRING;      }
 "assigns"               { return ASSIGNS;        }
 "back"                  { return BACK;           }
+"backdrop"              { return BACKDROP;       }
 "bitand"                { return BITAND;         }
 "bitnot"                { return BITNOT;         }
 "bitor"                 { return BITOR;          }

@@ -121,6 +121,22 @@ Unlike the original AmigaOS implementation, the (effect) statement is
 treated like any other statement by InstallerLG. This means that it's
 possible to change effect during the installation.
 
+(backdrop <picture>) shows a picture in the middle of the installer's
+screen, behind its window, e.g.
+
+    (effect "upper_left" "radial" $203040 $000000)
+    (backdrop "Logo.iff")
+
+A script with a (backdrop) gets a screen of its own, as one with an
+(effect) does, and the picture goes over the effect's gradient, which
+then frames it. Any picture that the system's datatypes can read will
+do; on a screen of 256 colors or less it gets the pens that are left,
+so an (effect) before it leaves it fewer. A picture larger than the
+screen shows its middle. Each (backdrop) replaces the picture before.
+It returns 1, or 0 if the picture isn't there or can't be shown; that
+doesn't stop the script unless \@strict is set. In the Shell (NOGUI)
+nothing is shown. The CBM installer has no (backdrop).
+
 (sendrexx <port> <command>) sends a command to the ARexx port of another
 application and waits for its reply, e.g.
 

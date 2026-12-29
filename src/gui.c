@@ -37,6 +37,7 @@
 # include <proto/exec.h>
 # include <proto/datatypes.h>
 # include <datatypes/datatypesclass.h>
+# include <datatypes/pictureclass.h>
 # include <datatypes/textclass.h>
 # include <intuition/gadgetclass.h>
 # include <intuition/icclass.h>
@@ -223,6 +224,14 @@ CLASS_DEF(IG)
     struct Screen *Scr;
     struct Window *Win;
     UWORD *FxOn;
+
+    // The picture that (backdrop) put on the window, kept with its pens until
+    // the next one or the end, and whether it's still there; the last (effect)
+    // that drew a gradient, if one did, for drawing it again around the next
+    // picture, without placing the window again.
+    Object *Back;
+    bool BackOn, FxSet, FxAgain;
+    IPTR FxEff, FxCl1, FxCl2;
 
     // Widgets.
     Object *ExpertLevel, *UserLevel, *Levels, *Progress, *Pretend, *Bottom, *String,
@@ -422,6 +431,7 @@ BOOPSI_DEF(IGScroll)
 #define MUIM_IG_About               (TAGBASE_LG + 131)
 #define MUIM_IG_MediaInput          (TAGBASE_LG + 132)
 #define MUIM_IG_CloseAllMedia       (TAGBASE_LG + 133)
+#define MUIM_IG_Backdrop            (TAGBASE_LG + 134)
 #define MUIM_IG_ChoicePick          (TAGBASE_LG + 135)
 
 //------------------------------------------------------------------------------
@@ -582,6 +592,15 @@ struct MUIP_IG_ShowMedia
     IPTR MediaID;
     IPTR Media;
     IPTR Action;
+};
+
+//------------------------------------------------------------------------------
+// IG - Backdrop parameters
+//------------------------------------------------------------------------------
+struct MUIP_IG_Backdrop
+{
+    IPTR MethodID;
+    IPTR Picture;
 };
 
 //------------------------------------------------------------------------------
@@ -2967,15 +2986,27 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
     // Don't trust Init().
     if(my->Scr && my->Win)
     {
-        // The installer window where the effect puts it, as in 44.10.
-        struct Window *iwn = NULL;
-        Place = msg->Effect & G_POSITION;
-        h_window_place(obj, Place);
+        // The gradient goes over any (backdrop) picture, and is kept for the
+        // next picture (IGBackdrop).
+        my->BackOn = false;
+        my->FxSet = true;
+        my->FxEff = msg->Effect;
+        my->FxCl1 = msg->ColorStart;
+        my->FxCl2 = msg->ColorEnd;
 
-        if(get(obj, MUIA_Window_Window, &iwn) && iwn)
+        // The installer window where the effect puts it, as in 44.10, unless
+        // the gradient is only drawn again, where the user may have moved it.
+        if(!my->FxAgain)
         {
-            PlaceW = iwn->Width;
-            PlaceH = iwn->Height;
+            struct Window *iwn = NULL;
+            Place = msg->Effect & G_POSITION;
+            h_window_place(obj, Place);
+
+            if(get(obj, MUIA_Window_Window, &iwn) && iwn)
+            {
+                PlaceW = iwn->Width;
+                PlaceH = iwn->Height;
+            }
         }
 
 #ifdef LG_FX_RGB
@@ -3418,6 +3449,122 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
     // Unknown error.
     GERR(tr(S_UNER));
     return G_ERR;
+}
+
+//------------------------------------------------------------------------------
+// IGBackdrop - Show a picture in the middle of the backdrop window, over what
+//              (effect) drew there, remapped to the screen by datatypes: pens
+//              on a palette screen, colors on a graphics card's. A picture
+//              larger than the window shows its middle. A picture replaces
+//              the last one: where it doesn't cover the window, the last
+//              (effect)'s gradient is drawn again, or without one the window
+//              is cleared. The picture's object, and with it its pens, is kept
+//              until the next one is shown or the end: a picture that fails
+//              leaves the last one as it is.
+// Input:       Picture - The file.
+// Return:      G_TRUE / G_FALSE.
+//------------------------------------------------------------------------------
+MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
+{
+    struct IGData *my = INST_DATA(cls, obj);
+
+    // Only on a screen of our own.
+    if(!my->Scr || !my->Win || !msg->Picture)
+    {
+        return G_FALSE;
+    }
+
+    struct TagItem dtt[] =
+    {
+        { DTA_SourceType, DTST_FILE },
+        { DTA_GroupID, GID_PICTURE },
+        { PDTA_Remap, TRUE },
+        { PDTA_Screen, (IPTR) my->Scr },
+        { PDTA_DestMode, PMODE_V43 },
+        { OBP_Precision, PRECISION_IMAGE },
+        { TAG_DONE, 0 }
+    };
+
+    Object *dto = NewDTObjectA((APTR) msg->Picture, dtt);
+
+    if(!dto)
+    {
+        return G_FALSE;
+    }
+
+    // Remap it to the screen, then get the result and its size.
+    struct BitMap *bm = NULL;
+    struct BitMapHeader *bmh = NULL;
+    struct gpLayout lay = { DTM_PROCLAYOUT, NULL, TRUE };
+    struct TagItem gtt[] =
+    {
+        { PDTA_DestBitMap, (IPTR) &bm },
+        { PDTA_BitMapHeader, (IPTR) &bmh },
+        { TAG_DONE, 0 }
+    };
+
+    DoDTMethodA(dto, NULL, NULL, (Msg) &lay);
+    GetDTAttrsA(dto, gtt);
+
+    if(!bm || !bmh || !bmh->bmh_Width || !bmh->bmh_Height)
+    {
+        DisposeDTObject(dto);
+        return G_FALSE;
+    }
+
+    // What fits, in the middle of both.
+    LONG w = my->Win->Width, h = my->Win->Height, pw = bmh->bmh_Width,
+         ph = bmh->bmh_Height, dw = pw < w ? pw : w, dh = ph < h ? ph : h;
+
+    // The last picture's pens are free for the gradient: this one has its own.
+    if(my->Back)
+    {
+        DisposeDTObject(my->Back);
+        my->Back = NULL;
+    }
+
+    // What this one doesn't cover of the last one: the gradient again, all of
+    // it, as the pens under the last picture aren't known (see below), or the
+    // window's background.
+    if(my->BackOn && (dw < w || dh < h))
+    {
+        if(my->FxSet)
+        {
+            struct MUIP_IG_Effect fx =
+            {
+                MUIM_IG_Effect, my->FxEff, my->FxCl1, my->FxCl2
+            };
+
+            my->FxAgain = true;
+            IGEffect(cls, obj, &fx);
+            my->FxAgain = false;
+        }
+        else
+        {
+            EraseRect(my->Win->RPort, 0, 0, w - 1, h - 1);
+        }
+    }
+
+    BltBitMapRastPort(bm, (pw - dw) / 2, (ph - dh) / 2, my->Win->RPort,
+                      (w - dw) / 2, (h - dh) / 2, dw, dh, 0xc0);
+
+    // The pens under the picture aren't those (effect) left: the next effect
+    // draws all of it, every plane.
+    size_t n = (size_t) (w / FX_BLOCK + 1) * (size_t) (h / FX_BLOCK + 1);
+
+    if(!my->FxOn)
+    {
+        my->FxOn = calloc(n, sizeof(UWORD));
+    }
+
+    for(size_t i = 0; my->FxOn && i < n; i++)
+    {
+        my->FxOn[i] = FX_NONE;
+    }
+
+    my->Back = dto;
+    my->BackOn = true;
+    return G_TRUE;
 }
 
 //------------------------------------------------------------------------------
@@ -6232,8 +6379,14 @@ MUIDSP IGDispose (Class *cls, Object *obj, Msg msg)
 {
     struct IGData *my = INST_DATA(cls, obj);
 
-    // Close backdrop window, and forget what (effect) left on it.
+    // Close backdrop window, and forget what (effect) left on it and the
+    // picture that (backdrop) put there.
     free(my->FxOn);
+
+    if(my->Back)
+    {
+        DisposeDTObject(my->Back);
+    }
 
     // The last ITEMS answer of the ARexx port.
     free(my->ItemsBuf);
@@ -6891,6 +7044,9 @@ DISPATCH(IG)
 
         case MUIM_IG_Effect:
             return IGEffect(cls, obj, (struct MUIP_IG_Effect *) msg);
+
+        case MUIM_IG_Backdrop:
+            return IGBackdrop(cls, obj, (struct MUIP_IG_Backdrop *) msg);
 
         case MUIM_IG_CloseMedia:
             return IGCloseMedia(cls, obj, (struct MUIP_IG_CloseMedia *) msg);
@@ -8052,6 +8208,17 @@ void gui_error(int32_t line, const char *type, const char *info)
 void gui_effect(int32_t eff, int32_t cl1, int32_t cl2)
 {
     DoMethod(Win, MUIM_IG_Effect, eff, cl1, cl2);
+}
+
+//------------------------------------------------------------------------------
+// Name:        gui_backdrop
+// Description: Show a picture on the installer's screen, behind its window.
+// Input:       const char *pic:    The picture.
+// Return:      inp_t:              G_TRUE if shown, G_FALSE otherwise.
+//------------------------------------------------------------------------------
+inp_t gui_backdrop(const char *pic)
+{
+    return (inp_t) DoMethod(Win, MUIM_IG_Backdrop, (IPTR) pic);
 }
 
 //------------------------------------------------------------------------------

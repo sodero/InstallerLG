@@ -43,6 +43,38 @@ char *strcasestr(const char *, const char *);
 #endif
 
 //------------------------------------------------------------------------------
+// (backdrop <picture>)
+//      show a picture on the installer's screen, behind its window.
+//
+// An InstallerLG extension: the screen is that of (effect), opened when the
+// script has a (backdrop) as when it has an (effect), and the picture goes in
+// its middle, over whatever (effect) drew there. The text front end shows
+// nothing. A picture that isn't there or can't be shown is an error only in
+// strict mode; otherwise the script goes on.
+//------------------------------------------------------------------------------
+entry_p n_backdrop(entry_p contxt)
+{
+    // One argument.
+    C_SANE(1, NULL);
+
+    const char *pic = str(C_ARG(1));
+
+    if(h_exists(pic) != LG_FILE || ui_backdrop(pic) != G_TRUE)
+    {
+        // Missing or unreadable picture.
+        if(NOT_ERR && get_num(contxt, "@strict"))
+        {
+            ERR(ERR_READ_FILE, pic);
+        }
+
+        R_NUM(LG_FALSE);
+    }
+
+    // Shown, or nothing to show it on.
+    R_NUM(LG_TRUE);
+}
+
+//------------------------------------------------------------------------------
 // (closemedia <media>)
 //      close media file and remove it from memory.
 //

@@ -288,7 +288,7 @@ static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, 
 %token /* file.c|h       */ COPYFILES COPYLIB DELETE EXISTS EXPANDPATH FILEONLY FOREACH MAKEASSIGN MAKEDIR PROTECT STARTUP TEXTFILE TOOLTYPE TRANSCRIPT RENAME
 %token /* information.c  */ COMPLETE DEBUG MESSAGE USER WELCOME WORKING
 %token /* logic.c|h      */ AND BITAND BITNOT BITOR BITXOR NOT IN OR SHIFTLEFT SHIFTRIGHT XOR
-%token /* media.c        */ CLOSEMEDIA EFFECT SETMEDIA SHOWMEDIA
+%token /* media.c        */ BACKDROP CLOSEMEDIA EFFECT SETMEDIA SHOWMEDIA
 %token /* probe.c|h      */ DATABASE EARLIER GETASSIGN GETDEVICE GETDISKSPACE GETENV GETSIZE GETSUM GETVERSION ICONINFO QUERYDISPLAY
 %token /* procedure.c|h  */ CUS DCL
 %token /* prompt.c|h     */ ASKBOOL ASKCHOICE ASKDIR ASKDISK ASKFILE ASKNUMBER ASKOPTIONS ASKSTRING
@@ -308,7 +308,7 @@ static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, 
        /*                */ pathonly patmatch div select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib database debug delete execute exit
        /*                */ foreach makeassign makedir message onerror protect rename rexx run sendrexx startup textfile tooltype trap reboot all append assigns choices command compression
        /*                */ confirm default mul delopts dest disk files fonts help infos include newname newpath optional back nogauge noposition noreq pattern prompt quiet range safe
-       /*                */ resident override setdefaulttool setposition setstack settooltype source swapcolors openwbobject showwbobject closewbobject trace retrace closemedia effect
+       /*                */ resident override setdefaulttool setposition setstack settooltype source swapcolors openwbobject showwbobject closewbobject trace retrace backdrop closemedia effect
        /*                */ setmedia showmedia astraw options asbraw asbeval eval unix
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 %type<s> /* names        */ sym
@@ -326,7 +326,7 @@ static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, 
                             getversion iconinfo querydisplay pathonly patmatch select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib
                             database debug delete execute exit foreach makeassign makedir message onerror protect rename rexx run sendrexx startup textfile tooltype trap reboot all assigns
                             choices command compression confirm default delopts dest disk lt lte neq files fonts help infos include newname newpath nogauge noposition settooltype cat
-                            noreq prompt quiet range safe setdefaulttool setposition setstack swapcolors append openwbobject showwbobject closewbobject trace retrace back closemedia
+                            noreq prompt quiet range safe setdefaulttool setposition setstack swapcolors append openwbobject showwbobject closewbobject trace retrace back backdrop closemedia
                             effect setmedia showmedia astraw options asbraw asbeval eval unix
 %%
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
@@ -544,7 +544,8 @@ ivp:            add        /* arithmetic.c|h */  |
                 user                             |
                 welcome                          |
                 working                          |
-                closemedia      /* media.c|h */  |
+                backdrop        /* media.c|h */  |
+                closemedia                       |
                 effect                           |
                 setmedia                         |
                 showmedia                        |
@@ -721,6 +722,8 @@ xor:            '(' XOR vs ')'                   { $$ = h_cmd(scanner, "XOR", LI
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* media.c|h                                                                                                                                                                            */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+/* (backdrop <picture>) is an InstallerLG extension: a picture on the installer's screen, behind its window, refer to n_backdrop().                                           */
+backdrop:       '(' BACKDROP vs ')'              { $$ = h_cmd(scanner, "backdrop", LINE, n_backdrop, $3, 1, 1, NUMBER, O_NONE); };
 /* (closemedia) without a value is a count error when it runs, as in 44.10 (which names it SETMEDIA there): too few values is an error then, more are ignored.                          */
 closemedia:     '(' CLOSEMEDIA vs ')'            { $$ = h_cmd(scanner, "closemedia", LINE, n_closemedia, $3, 1, -1, STRING, O_NONE | CBM); };
 effect:         '(' EFFECT pp pp ')'   	         { $$ = new_native(DBG_ALLOC(strdup("effect")), LINE, n_effect, merge($3, $4), NUMBER); };
