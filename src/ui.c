@@ -256,15 +256,17 @@ inp_t ui_string(const char *msg, const char *hlp, const char *def,
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
 //              const char **nms:   List of strings.
+//              int32_t cnt:        The number of choices, hidden ones
+//                                  included, for the layout.
 //              int32_t def:        Default choice (0-index)
 //              bool bck:           Enable back mode.
 //              int32_t *ret:       The choice (0-index).
 // Return:      inp_t:              G_TRUE / G_FALSE / G_ABORT / G_ERR.
 //------------------------------------------------------------------------------
 inp_t ui_choice(const char *msg, const char *hlp, const char **nms,
-                int32_t def, bool bck, int32_t *ret)
+                int32_t cnt, int32_t def, bool bck, int32_t *ret)
 {
-    return UI(gui_choice(msg, hlp, nms, def, bck, ret), tui_choice(msg, hlp, nms, def, bck, ret));
+    return UI(gui_choice(msg, hlp, nms, cnt, def, bck, ret), tui_choice(msg, hlp, nms, cnt, def, bck, ret));
 }
 
 //------------------------------------------------------------------------------
