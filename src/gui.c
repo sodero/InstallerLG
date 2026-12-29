@@ -762,7 +762,8 @@ struct MUIP_IG_GetWindowProp
 #define B_NONE                   5
 
 // The most choices in a column of an ASKOPTIONS page, as in 44.10, where 13
-// choices take 2 columns and 32 take 3, of 11, 11 and 10 (#411).
+// choices take 2 columns and 32 take 3, of 11, 11 and 10, hidden choices
+// counted (#411).
 #define G_ROWS                   12
 
 //------------------------------------------------------------------------------
@@ -4885,63 +4886,83 @@ MUIDSP IGNumber(Class *cls, Object *obj, struct MUIP_IG_Number *msg)
 }
 
 //------------------------------------------------------------------------------
-// h_columns - [PRIVATE] Put the check boxes of a long ASKOPTIONS in columns
-//             side by side, as 44.10 does with more than G_ROWS choices: as
-//             many columns as it takes to have at most G_ROWS in each, the
-//             choices shared out evenly, down the first column, then on to
-//             the next (#411). The empty choices, hidden, are left out.
-// Input:      box - The check boxes, one for each choice.
-//             nms - The choices.
-//             cnt - How many.
-//             vis - How many of them aren't empty.
-// Return:     The group of the columns, or NULL on failure, the check boxes
-//             then all left outside.
+// h_columns - [PRIVATE] Put the choices of a long ASKOPTIONS in columns side
+//             by side, as 44.10 does with more than G_ROWS choices: as many
+//             columns as it takes to have at most G_ROWS rows in each, the
+//             rows shared out evenly, all the choices counted, hidden ones
+//             too; then the ones shown go down the first column and on to
+//             the next, so that a hidden one leaves a column short (#411: 15
+//             choices with one hidden are 8 + 6). The columns are spread over
+//             the width, with space around them, as in 44.10, and a short
+//             one keeps its rows at the top: the choices mustn't take any of
+//             the space (MUIA_HorizWeight and MUIA_VertWeight 0).
+// Input:      one - The choices shown, in order.
+//             vis - How many.
+//             cnt - How many choices there are, hidden ones included, more
+//                   than G_ROWS and at most 32.
+// Return:     The group of the columns, or NULL on failure, the choices then
+//             all left outside.
 //------------------------------------------------------------------------------
-static Object *h_columns(Object **box, char **nms, size_t cnt, size_t vis)
+static Object *h_columns(Object **one, size_t vis, size_t cnt)
 {
-    size_t col = (vis + G_ROWS - 1) / G_ROWS, row = (vis + col - 1) / col,
-           pad = row * col - vis, shw = 0;
-    Object *grp = (Object *) MUI_NewObject(MUIC_Group, MUIA_Group_Columns, col,
-                                           TAG_END), *spc[G_ROWS], *one[32];
+    size_t col = (cnt + G_ROWS - 1) / G_ROWS, row = (cnt + col - 1) / col;
+    Object *grp = (Object *) MUI_NewObject(MUIC_Group, MUIA_Group_Horiz, TRUE,
+                                           TAG_END), *box[3] = { NULL },
+           *spc[4] = { NULL }, *end[3] = { NULL };
+    bool bad = !grp || col > 3;
 
-    if(!grp)
+    // The columns, the space around them and below a short one.
+    for(size_t ndx = 0; !bad && ndx <= col; ndx++)
     {
+        spc[ndx] = (Object *) MUI_MakeObject(MUIO_HSpace, 0);
+        bad = !spc[ndx];
+
+        if(!bad && ndx < col)
+        {
+            box[ndx] = (Object *) MUI_NewObject(MUIC_Group, TAG_END);
+            end[ndx] = (Object *) MUI_MakeObject(MUIO_VSpace, 0);
+            bad = !box[ndx] || !end[ndx];
+        }
+    }
+
+    if(bad)
+    {
+        for(size_t ndx = 0; ndx < 4; ndx++)
+        {
+            Object *obs[] = { spc[ndx], ndx < 3 ? box[ndx] : NULL,
+                              ndx < 3 ? end[ndx] : NULL };
+
+            for(size_t num = 0; num < 3; num++)
+            {
+                if(obs[num])
+                {
+                    MUI_DisposeObject(obs[num]);
+                }
+            }
+        }
+
+        if(grp)
+        {
+            MUI_DisposeObject(grp);
+        }
+
         return NULL;
     }
 
-    // Space where the last column is short, fewer than one a column.
-    for(size_t ndx = 0; ndx < pad; ndx++)
+    for(size_t ndx = 0; ndx < col; ndx++)
     {
-        spc[ndx] = (Object *) MUI_NewObject(MUIC_Rectangle, TAG_END);
-
-        if(!spc[ndx])
+        // Down the column, then space below to keep the rows at the top.
+        for(size_t num = ndx * row; num < vis && num < (ndx + 1) * row; num++)
         {
-            while(ndx--)
-            {
-                MUI_DisposeObject(spc[ndx]);
-            }
-
-            MUI_DisposeObject(grp);
-            return NULL;
+            DoMethod(box[ndx], OM_ADDMEMBER, one[num]);
         }
+
+        DoMethod(box[ndx], OM_ADDMEMBER, end[ndx]);
+        DoMethod(grp, OM_ADDMEMBER, spc[ndx]);
+        DoMethod(grp, OM_ADDMEMBER, box[ndx]);
     }
 
-    // The ones that are shown.
-    for(size_t ndx = 0; ndx < cnt && shw < 32; ndx++)
-    {
-        if(*nms[ndx])
-        {
-            one[shw++] = box[ndx];
-        }
-    }
-
-    // A two dimensional group takes its children a row at a time.
-    for(size_t ndx = 0, spn = 0; ndx < row * col; ndx++)
-    {
-        size_t num = (ndx % col) * row + ndx / col;
-        DoMethod(grp, OM_ADDMEMBER, num < shw ? one[num] : spc[spn++]);
-    }
-
+    DoMethod(grp, OM_ADDMEMBER, spc[col]);
     return grp;
 }
 
@@ -4996,7 +5017,14 @@ MUIDSP IGCheckBoxes(Class *cls, Object *obj, struct MUIP_IG_CheckBoxes *msg)
     struct IGData *my = INST_DATA(cls, obj);
     static Object *cb[33];
     char **cs = (char **) msg->Names, **nms = cs;
-    size_t i = 0, vis = 0;
+    size_t i = 0, vis = 0, cnt = 0;
+    Object *one[32];
+
+    // In columns past G_ROWS choices, hidden ones counted (h_columns).
+    while(cnt < 32 && nms[cnt])
+    {
+        cnt++;
+    }
 
     // We have no choice but to generate this page on the fly. The maximum
     // number of choices is 32.
@@ -5014,6 +5042,8 @@ MUIDSP IGCheckBoxes(Class *cls, Object *obj, struct MUIP_IG_CheckBoxes *msg)
             MUIA_ShowMe, *(*cs) ? TRUE : FALSE,
             MUIA_InputMode, MUIV_InputMode_Toggle,
             MUIA_Selected, sel,
+            MUIA_HorizWeight, cnt > G_ROWS ? 0 : 100,
+            MUIA_VertWeight, cnt > G_ROWS ? 0 : 100,
             MUIA_Group_Child, (Object *) MUI_NewObject(
                 MUIC_Image,
                 MUIA_Frame, MUIV_Frame_ImageButton,
@@ -5038,15 +5068,19 @@ MUIDSP IGCheckBoxes(Class *cls, Object *obj, struct MUIP_IG_CheckBoxes *msg)
             return G_ERR;
         }
 
-        vis += *(*cs) ? 1 : 0;
+        if(*(*cs))
+        {
+            one[vis++] = c;
+        }
+
         cb[i++] = c;
         cs++;
     }
 
     // Up to G_ROWS one under the other, on the page itself, more in columns.
-    my->Columns = vis > G_ROWS ? h_columns(cb, nms, i, vis) : NULL;
+    my->Columns = i > G_ROWS ? h_columns(one, vis, i) : NULL;
 
-    if((vis > G_ROWS && !my->Columns) ||
+    if((i > G_ROWS && !my->Columns) ||
        !DoMethod(my->Empty, MUIM_Group_InitChange))
     {
         // Unknown error.
@@ -5054,6 +5088,13 @@ MUIDSP IGCheckBoxes(Class *cls, Object *obj, struct MUIP_IG_CheckBoxes *msg)
         h_boxes_free(cb, nms, i, my->Columns);
         my->Columns = NULL;
         return G_ERR;
+    }
+
+    // Use 'Abort' or 'Back'?
+    if(msg->Back)
+    {
+        // Set 'Back' button.
+        set(my->Abort, MUIA_Text_Contents, tr(S_BACK));
     }
 
     if(my->Columns)
@@ -5070,13 +5111,6 @@ MUIDSP IGCheckBoxes(Class *cls, Object *obj, struct MUIP_IG_CheckBoxes *msg)
 
     // We're done modifying the group.
     DoMethod(my->Empty, MUIM_Group_ExitChange);
-
-    // Use 'Abort' or 'Back'?
-    if(msg->Back)
-    {
-        // Set 'Back' button.
-        set(my->Abort, MUIA_Text_Contents, tr(S_BACK));
-    }
 
     // Wait for 'Proceed' or 'Back'.
     my->AnswerBox = cb;
@@ -5099,7 +5133,7 @@ MUIDSP IGCheckBoxes(Class *cls, Object *obj, struct MUIP_IG_CheckBoxes *msg)
         ULONG sel = 0;
 
         get(cb[ndx], MUIA_Selected, &sel);
-        *((int32_t *) msg->Bitmap) |= (sel ? (1 << ndx) : 0);
+        *((int32_t *) msg->Bitmap) |= (int32_t) (sel ? (1u << ndx) : 0u);
     }
 
     // Remove all dynamic objects in group.
