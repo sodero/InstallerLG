@@ -886,6 +886,10 @@ static IPTR Place;
 static LONG PlaceW, PlaceH;
 static void h_window_keep(void);
 
+static void IGSetText(struct IGData *my, const char *txt, bool fresh);
+static bool IGPagerWeight(struct IGData *my, ULONG page);
+static void IGSettle(Object *obj);
+
 //------------------------------------------------------------------------------
 // h_close - [PRIVATE] Ask whether to abort, on the close gadget or Project/Quit,
 //           as the CBM installer does on its close gadget: "Please confirm...",
@@ -913,13 +917,19 @@ static bool h_close(Object *obj, IPTR *sig)
         return true;
     }
 
+    // The question as a page is shown (IGPageSet): the page, then the text,
+    // with the room it needs (IGSetText), then the buttons. A text set as it
+    // is, taller than the room it has, was drawn past it, over the page
+    // below, and left there (the test machine on 3.9, 0afef63).
     get(Win, MUIA_Window_ActiveObject, &act);
+    set(Win, MUIA_Window_ActiveObject, MUIV_Window_ActiveObject_None);
     snprintf(ask, sizeof(ask), "%s\n\n%s", tr(S_PCNF), tr(S_QABT));
-    set(my->Text, MUIA_Text_Contents, ask);
+    bool fresh = IGPagerWeight(my, P_QUESTION);
     set(my->Top, MUIA_Group_ActivePage, P_QUESTION);
+    IGSetText(my, ask, fresh);
+    IGSettle(obj);
     set(my->Bottom, MUIA_Group_ActivePage, B_YES_NO);
     set(my->Bottom, MUIA_Disabled, FALSE);
-    set(Win, MUIA_Window_ActiveObject, MUIV_Window_ActiveObject_None);
 
     for(;;)
     {
@@ -944,12 +954,16 @@ static bool h_close(Object *obj, IPTR *sig)
         }
     }
 
+    // The page back as it was: its text with a layout of its own, which
+    // gives back the room the question took.
     if(!yes)
     {
+        IGPagerWeight(my, (ULONG) top);
         set(my->Top, MUIA_Group_ActivePage, top);
+        IGSetText(my, old, true);
+        IGSettle(obj);
         set(my->Bottom, MUIA_Group_ActivePage, btm);
         set(my->Bottom, MUIA_Disabled, dis);
-        set(my->Text, MUIA_Text_Contents, old);
         set(Win, MUIA_Window_ActiveObject, act);
     }
 
@@ -5915,10 +5929,12 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                         TAG_END),
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
-                /* Page 8 - P_QUESTION, nothing but the text (h_close) */
+                /* Page 8 - P_QUESTION, nothing but the text (h_close). A
+                   space that can grow both ways: a page that can't be wide
+                   keeps the others from being wide (P_ASKFILE). */
                 MUIA_Group_Child, MUI_NewObject(
                     MUIC_Group,
-                    MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
+                    MUIA_Group_Child, MUI_NewObject(MUIC_Rectangle, TAG_END),
                     TAG_END),
                 TAG_END),
             /* Bottom pager */
