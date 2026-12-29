@@ -254,6 +254,12 @@ CLASS_DEF(IG)
     Object *Keep;
     LONG Want;
 
+    // The box that scrolls a top text too tall for the screen (IGTall), its
+    // virtual group and its text, shown in place of Text while it holds one
+    // (IGSetText).
+    Object *Tall, *TallVirt, *TallText;
+    bool TallOn;
+
     // String buffer.
     char Buf[1 << 10];
 
@@ -338,6 +344,22 @@ CLASS_DEF(IGKeep)
 
     // Laid out since the last MUIM_Setup: its box has a width to keep.
     BOOL Shown;
+};
+
+//------------------------------------------------------------------------------
+// IGTall - Class members. The box that scrolls a top text too tall for the
+//          screen (#409), a Scrollgroup as tall as the screen allows. MUI made
+//          the window as tall as the whole text: on MUI 3.8 one taller than
+//          the screen didn't open at all, and the install hung; MorphOS's MUI
+//          gave the whole window scroll bars instead, and the buttons
+//          scrolled with the text. The CBM installer keeps its window's size
+//          and clips the text, its buttons drawn over the lines below them
+//          (44.10, the test machine's probe, 2026-12-29).
+//------------------------------------------------------------------------------
+CLASS_DEF(IGTall)
+{
+    // The least height it takes, set before a new layout (IGSetText).
+    WORD Least;
 };
 
 //------------------------------------------------------------------------------
@@ -1445,6 +1467,55 @@ MUIDSP IGWrapString(const char *src, size_t len, bool chomp)
 }
 
 //------------------------------------------------------------------------------
+// IGTallRoom - [PRIVATE] Would a top text of this many lines make the window
+//              taller than its screen? Then it goes in the box that scrolls
+//              (IGTall), as tall as the screen has room for. A line is as tall
+//              as a line of the text at its last layout, or before the first
+//              one as the font and a pixel more: too tall a guess only puts a
+//              text that would just have fitted in the box, too short a one
+//              could lose the window. The rest of the window is what it needs
+//              besides the text, and its borders: what the window has around
+//              its root group. The screen's title bar stays in view.
+// Input:       struct IGData *my:  Class data.
+//              size_t lines:       The number of lines.
+// Return:      LONG:               The height of the box, 0 if the text fits.
+//------------------------------------------------------------------------------
+static LONG IGTallRoom(struct IGData *my, size_t lines)
+{
+    struct Window *win = NULL;
+    IPTR root = 0;
+
+    // Measured in the open window only.
+    if(!get(Win, MUIA_Window_Window, &win) || !win || !win->WScreen ||
+       !get(Win, MUIA_Window_RootObject, &root) || !root)
+    {
+        return 0;
+    }
+
+    LONG lh = (_font(my->Text) ? _font(my->Text)->tf_YSize : 8) + 1;
+
+    if(!my->TallOn && my->Lines)
+    {
+        lh = (_minheight(my->Text) + (LONG) my->Lines - 1) / (LONG) my->Lines;
+    }
+
+    // What the text has now: the text, or the box.
+    Object *now = my->TallOn ? my->Tall : my->Text;
+    LONG rest = _minheight((Object *) root) - _minheight(now),
+         over = win->Height - _height((Object *) root),
+         room = win->WScreen->Height - win->WScreen->BarHeight - 1 - over -
+                rest;
+
+    if((LONG) lines * lh <= room)
+    {
+        return 0;
+    }
+
+    // Three lines at least, on a screen with no room at all.
+    return room < lh * 3 ? lh * 3 : room;
+}
+
+//------------------------------------------------------------------------------
 // IGSetText - [PRIVATE] Show the top text. A new layout of the window is slow
 //             on a 68k, and a script that shows a message for every file it
 //             copies would spend most of its time on it, so the layout is
@@ -1518,6 +1589,28 @@ static void IGSetText(struct IGData *my, const char *txt, bool fresh)
         memset(buf, '\n', pad);
         memcpy(buf + pad, txt, len + 1);
         set(my->Text, MUIA_Text_Contents, buf);
+        return;
+    }
+
+    // A text too tall for the screen goes in the box that scrolls, from its
+    // top (IGTall). The text object keeps it too: what's shown is read back
+    // from it (h_close).
+    LONG room = IGTallRoom(my, lines);
+
+    if(room || my->TallOn)
+    {
+        struct IGTallData *td = INST_DATA(IGTallClass->mcc_Class, my->Tall);
+        td->Least = (WORD) room;
+        set(my->Text, MUIA_ShowMe, FALSE);
+        set(my->Tall, MUIA_ShowMe, FALSE);
+        set(my->Text, MUIA_Text_Contents, txt);
+        set(my->TallText, MUIA_Text_Contents, room ? txt : "");
+        set(my->TallVirt, MUIA_Virtgroup_Top, 0);
+        set(room ? my->Tall : my->Text, MUIA_ShowMe, TRUE);
+        my->TallOn = room ? true : false;
+
+        // No short cut from the box (see 'fits').
+        my->Lines = room ? 0 : lines;
         return;
     }
 
@@ -1730,14 +1823,18 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
     // On AROS/Zune no line wrapping is done in help bubbles. We need to take
     // care of that ourselves. Use 53 characters as limit.
 #ifdef __AROS__
-    set(my->Text, MUIA_ShortHelp, msg->Help ? IGWrapString((const char *)
-        msg->Help, 53, true) : msg->Help);
+    IPTR help = msg->Help ? IGWrapString((const char *) msg->Help, 53, true) :
+                (IPTR) msg->Help;
 #else
     // On MorphOS line wrapping is done in help bubbles, but it doesn't work if
     // the string ends with newlines, so chomping is needed.
-    set(my->Text, MUIA_ShortHelp, msg->Help ? IGWrapString((const char *)
-        msg->Help, INT_MAX, true) : msg->Help);
+    IPTR help = msg->Help ? IGWrapString((const char *) msg->Help, INT_MAX,
+                true) : (IPTR) msg->Help;
 #endif /* __AROS__ */
+
+    // The text has it, and so has the box that scrolls a tall one.
+    set(my->Text, MUIA_ShortHelp, help);
+    set(my->Tall, MUIA_ShortHelp, help);
 
     // A window that (effect) placed stays there with its margins when a page
     // makes it larger (h_window_keep), here and in IGWait.
@@ -6073,7 +6170,16 @@ MUIDSP IGConfirm(Class *cls, Object *obj, struct MUIP_IG_Confirm *msg)
             set(my->Top, MUIA_Group_ActivePage, top);
             set(my->Bottom, MUIA_Group_ActivePage, btm);
             set(my->Bottom, MUIA_Disabled, FALSE);
-            set(my->Text, MUIA_Text_Contents, ost);
+
+            // A text in the box that scrolls goes back the long way.
+            if(my->TallOn)
+            {
+                IGSetText(my, ost, true);
+            }
+            else
+            {
+                set(my->Text, MUIA_Text_Contents, ost);
+            }
         }
 
         // We no longer need the old message.
@@ -6101,7 +6207,8 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
 {
     // Temp widgets.
     Object *el, *ul, *fp, *pr, *st, *nm, *bp, *em, *tx, *ls, *lg, *tp, *af,
-        *ys, *no, *ya, *ab, *ao, *ar, *yn, *el0, *el1, *kp = NULL, *lv = NULL;
+        *ys, *no, *ya, *ab, *ao, *ar, *yn, *el0, *el1, *kp = NULL, *lv = NULL,
+        *tl = NULL, *tv = NULL, *tt = NULL;
 
     // Radio button strings.
     static const char *lev[4], *pre[3], *log[3];
@@ -6251,6 +6358,22 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                 MUIA_Text_Contents, "\n\n\n\n\n\n\n\n\n\n",
                 MUIA_Text_SetMax, FALSE,
                 MUIA_Text_PreParse, "\33c",
+                TAG_END),
+            /* The top text when it's too tall for the screen: in a box that
+               scrolls, as tall as the screen allows (IGSetText). */
+            MUIA_Group_Child, tl = NewObject(
+                IGTallClass->mcc_Class, NULL,
+                MUIA_ShowMe, FALSE,
+                MUIA_Scrollgroup_FreeHoriz, FALSE,
+                MUIA_Scrollgroup_Contents, tv = MUI_NewObject(
+                    MUIC_Virtgroup,
+                    MUIA_Frame, MUIV_Frame_Virtual,
+                    MUIA_Group_Child, tt = MUI_NewObject(
+                        MUIC_Text,
+                        MUIA_Text_SetMax, FALSE,
+                        MUIA_Text_PreParse, "\33c",
+                        TAG_END),
+                    TAG_END),
                 TAG_END),
             /* Top pager. A page group can be no taller than the least tall
                of its pages can be (MUI 3.8 and Zune alike), so every page can
@@ -6611,7 +6734,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         // Save widgets.
         if(el && ul && fp && pr && st && nm && bp && em && tx &&
            ls && lg && tp && af && ys && no && ab && ao && ar && yn &&
-           mn && ma && mm && mq && ms)
+           tl && tv && tt && mn && ma && mm && mq && ms)
         {
             my->MenuAbout = ma;
             my->MenuMUI = ms;
@@ -6634,6 +6757,9 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
             my->Around[1] = el1;
             my->Abort = ab;
             my->Text = tx;
+            my->Tall = tl;
+            my->TallVirt = tv;
+            my->TallText = tt;
             my->List = ls;
             my->Log = lg;
             my->Top = tp;
@@ -6757,6 +6883,43 @@ DISPATCH(IGKeep)
 
         default:
             break;
+    }
+
+    return ret;
+}
+
+//------------------------------------------------------------------------------
+// IGTallDispatch - The dispatcher of the box that scrolls a text too tall for
+//                  the screen (see CLASS_DEF(IGTall)).
+// Input:           Pass through
+// Return:          Pass through
+//------------------------------------------------------------------------------
+DISPATCH(IGTall)
+{
+    DISPATCH_HEAD;
+    IPTR ret = DoSuperMethodA(cls, obj, msg);
+
+    // As tall as it was told: the room the screen has for the text. A
+    // Scrollgroup asks for a few lines only.
+    if(msg->MethodID == MUIM_AskMinMax)
+    {
+        struct IGTallData *my = INST_DATA(cls, obj);
+        struct MUI_MinMax *mm = ((struct MUIP_AskMinMax *) msg)->MinMaxInfo;
+
+        if(mm->MinHeight < my->Least)
+        {
+            mm->MinHeight = my->Least;
+        }
+
+        if(mm->DefHeight < mm->MinHeight)
+        {
+            mm->DefHeight = mm->MinHeight;
+        }
+
+        if(mm->MaxHeight < mm->DefHeight)
+        {
+            mm->MaxHeight = mm->DefHeight;
+        }
     }
 
     return ret;
@@ -8067,6 +8230,20 @@ inp_t gui_init(bool scr, entry_p contxt)
         return h_init_fail(tr(S_FMCC), "", __LINE__);
     }
 
+    // The class of the box that scrolls a text too tall for the screen
+    // (IGTall), used by the window.
+    IGTallClass = (struct MUI_CustomClass *) MUI_CreateCustomClass
+    (
+        NULL, MUIC_Scrollgroup, NULL,
+        sizeof (struct CLASS_DATA(IGTall)),
+        (APTR) DISPATCH_GATE (IGTall)
+    );
+
+    if(!IGTallClass)
+    {
+        return h_init_fail(tr(S_FMCC), "", __LINE__);
+    }
+
     // The class of the media windows' scrollers' model (IGScroll), BOOPSI.
     IGScrollClass = MakeClass(NULL, (ClassID) MODELCLASS, NULL,
                               sizeof(struct CLASS_DATA(IGScroll)), 0);
@@ -8185,6 +8362,12 @@ void gui_exit(void)
     if(IGTickClass)
     {
         MUI_DeleteCustomClass(IGTickClass);
+    }
+
+    // The tall text's box's class, once the window is gone.
+    if(IGTallClass)
+    {
+        MUI_DeleteCustomClass(IGTallClass);
     }
 
     // The scrollers' class, once the media windows are gone.
