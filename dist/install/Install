@@ -26,10 +26,8 @@
         (set #install_str "Installieren")
         (set #uninstall_str "Deinstallieren")
         (set #undest_str "In welchem Verzeichnis ist InstallerLG installiert?")
-        (set #nobackup_str "Hier wurde kein frьherer Installer aufbewahrt, also gibt es nichts wiederherzustellen. Diese Datei trotzdem lцschen? Nur wenn sie InstallerLG ist.")
         (set #restored_str "InstallerLG ist deinstalliert, und der Installer, der vorher da war, ist wiederhergestellt.")
         (set #removed_str "InstallerLG ist deinstalliert.")
-        (set #kept_str "Es wurde nichts gelцscht.")
         (set #nothing_str "Hier gibt es kein InstallerLG zum Deinstallieren.")
     )
 (if (or (= @language "italiano") (= @language "italian"))
@@ -45,10 +43,8 @@
         (set #install_str "Installa")
         (set #uninstall_str "Disinstalla")
         (set #undest_str "In quale directory и installato InstallerLG?")
-        (set #nobackup_str "Qui non и stato conservato nessun Installer precedente, quindi non c'и niente da ripristinare. Eliminare comunque questo file? Fallo solo se и InstallerLG.")
         (set #restored_str "InstallerLG и stato disinstallato, e l'Installer che c'era prima и stato ripristinato.")
         (set #removed_str "InstallerLG и stato disinstallato.")
-        (set #kept_str "Non и stato eliminato niente.")
         (set #nothing_str "Qui non c'и nessun InstallerLG da disinstallare.")
     )
 (if (= @language "russian")
@@ -64,10 +60,8 @@
         (set #install_str "Установить")
         (set #uninstall_str "Удалить")
         (set #undest_str "В каком каталоге установлен InstallerLG?")
-        (set #nobackup_str "Здесь не сохранён прежний Installer, восстанавливать нечего. Всё равно удалить этот файл? Делайте это, только если это InstallerLG.")
         (set #restored_str "InstallerLG удалён, и прежний Installer восстановлен.")
         (set #removed_str "InstallerLG удалён.")
-        (set #kept_str "Ничего не удалено.")
         (set #nothing_str "Здесь нет InstallerLG для удаления.")
     )
 (if (or (= @language "svenska") (= @language "swedish"))
@@ -83,10 +77,8 @@
         (set #install_str "Installera")
         (set #uninstall_str "Avinstallera")
         (set #undest_str "I vilken katalog дr InstallerLG installerad?")
-        (set #nobackup_str "Ingen tidigare Installer sparades hдr, sе det finns inget att еterstдlla. Ta bort den hдr filen дndе? Gцr det bara om den дr InstallerLG.")
         (set #restored_str "InstallerLG дr avinstallerad, och den Installer som fanns dдr fцrut дr tillbaka.")
         (set #removed_str "InstallerLG дr avinstallerad.")
-        (set #kept_str "Inget togs bort.")
         (set #nothing_str "Hдr finns ingen InstallerLG att avinstallera.")
     )
 ; else
@@ -102,10 +94,8 @@
         (set #install_str "Install")
         (set #uninstall_str "Uninstall")
         (set #undest_str "In which directory is InstallerLG installed?")
-        (set #nobackup_str "No earlier Installer was kept here, so there is nothing to put back. Delete this file all the same? Only do this if it is InstallerLG.")
         (set #restored_str "InstallerLG is uninstalled, and the Installer that was there before is back.")
         (set #removed_str "InstallerLG is uninstalled.")
-        (set #kept_str "Nothing was deleted.")
         (set #nothing_str "There is no InstallerLG to uninstall here.")
     )))))
 
@@ -138,44 +128,43 @@
             )
         )
         (set #bin (tackon @default-dest #app-bin) #old (tackon @default-dest #app-old))
-        (set #done #nothing_str #gone 0)
+        (set #done #nothing_str)
 
+        ; Only what an install left: the Installer it replaced, or an empty file if there was none. Without either, InstallerLG wasn't
+        ; installed here by this script, or an older one replaced the Installer without keeping it: deleting it would leave none.
         (if (exists #old)
-            ; Put back the Installer that was there before.
             (
-                (if (exists #bin)
+                ; Ours, only in the directory itself: in a multi-assign such as MorphOS's C:, the one further on is the system's.
+                (if (and (= (exists #bin) 1) (= (pathonly (expandpath #bin)) (expandpath @default-dest)))
                     (delete #bin (optional "force"))
                 )
-                (rename #old #bin)
-                (set #done #restored_str #gone 1)
-            )
-            ; Nothing kept: there was no Installer here before, or it wasn't kept (an InstallerLG that didn't keep it). Only one in the directory
-            ; itself, never one further on in a multi-assign: that is the system's own, as in MorphOS's C:.
-            (if (and (= (exists #bin) 1) (= (pathonly (expandpath #bin)) (expandpath @default-dest)))
-                (if (askbool (prompt (cat #nobackup_str "\n\n" #bin)) (help "") (default 0))
+                (if (> (getsize #old) 0)
                     (
-                        (delete #bin (optional "force"))
-                        (set #done #removed_str #gone 1)
+                        (rename #old #bin)
+                        (set #done #restored_str)
                     )
-                    (set #done #kept_str)
+                    (
+                        (delete #old (optional "force"))
+                        (set #done #removed_str)
+                    )
                 )
-            )
-        )
 
-        ; The catalogs, under the native and the English name of each language.
-        (if (and #gone (getassign "LOCALE"))
-            (
-                (set i 0)
-                (while (> (strlen (to_lang i 1)) 0)
-                    (set k 0)
-                    (while (< k 2)
-                        (set #catfile (tackon (tackon (tackon (getassign "LOCALE") "Catalogs") (to_lang i k)) "InstallerLG.catalog"))
-                        (if (= (exists #catfile) 1)
-                            (delete #catfile (optional "force"))
+                ; The catalogs, under the native and the English name of each language.
+                (if (getassign "LOCALE")
+                    (
+                        (set i 0)
+                        (while (> (strlen (to_lang i 1)) 0)
+                            (set k 0)
+                            (while (< k 2)
+                                (set #catfile (tackon (tackon (tackon (getassign "LOCALE") "Catalogs") (to_lang i k)) "InstallerLG.catalog"))
+                                (if (= (exists #catfile) 1)
+                                    (delete #catfile (optional "force"))
+                                )
+                                (set k (+ k 1))
+                            )
+                            (set i (+ i 1))
                         )
-                        (set k (+ k 1))
                     )
-                    (set i (+ i 1))
                 )
             )
         )
@@ -207,10 +196,14 @@
 )
 
 ; Keep the Installer this replaces (#30), the first time only: a second install replaces InstallerLG. Only one in the directory itself: one
-; further on in a multi-assign, as MorphOS's own in its C:, is only hidden by ours, and comes back when ours is deleted.
+; further on in a multi-assign, as MorphOS's own in its C:, is only hidden by ours, and comes back when ours is deleted. With none of its
+; own, an empty file in its place tells an uninstall to delete ours and put nothing back.
 (set #bin (tackon @default-dest #app-bin) #old (tackon @default-dest #app-old))
-(if (and (= (exists #bin) 1) (not (exists #old)) (= (pathonly (expandpath #bin)) (expandpath @default-dest)))
-    (rename #bin #old)
+(if (not (exists #old))
+    (if (and (= (exists #bin) 1) (= (pathonly (expandpath #bin)) (expandpath @default-dest)))
+        (rename #bin #old)
+        (textfile (dest #old))
+    )
 )
 
 ; Copy binary, replacing what's there. Every InstallerLG build has $VER 44.10, as

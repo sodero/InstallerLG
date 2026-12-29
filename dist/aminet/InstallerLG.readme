@@ -18,9 +18,9 @@ the Commodore implementation are gone, and the GUI has been replaced by a
 MUI / Zune based one.
 
 Install puts InstallerLG in C: as 'Installer' and keeps the Installer it
-replaces there as 'Installer.beforeLG'. To uninstall, start Install again
-and pick Uninstall: the kept Installer is put back, and InstallerLG's
-catalogs are deleted.
+replaces there as 'Installer.beforeLG' (an empty file if there was none).
+To uninstall, start Install again and pick Uninstall: the kept Installer
+is put back, and InstallerLG's catalogs are deleted.
 
 The source code is available here:
 
