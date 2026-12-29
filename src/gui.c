@@ -782,17 +782,6 @@ struct MUIP_IG_GetWindowProp
 // counted (#411).
 #define G_ROWS                   12
 
-// The check boxes of ASKOPTIONS and the radio buttons of a long ASKCHOICE are
-// as tall as their text, as in 44.10, but on MorphOS: its MUI stretches their
-// picture to that height and not its width, so a box is too narrow and its
-// tick too tall with a font taller than the picture (#415). There they keep
-// their own size, in the middle of the row.
-#ifdef __MORPHOS__
-# define G_IMAGE_TALL            TAG_IGNORE
-#else
-# define G_IMAGE_TALL            MUIA_Image_FreeVert
-#endif
-
 //------------------------------------------------------------------------------
 // The kind of page that is up between pages, for the ARexx port (IGData's
 // PageKind).
@@ -4778,7 +4767,7 @@ static Object *h_choices(Object *obj, struct IGData *my, char **nms,
             MUIA_Group_Child, (Object *) MUI_NewObject(
                 MUIC_Image,
                 MUIA_Image_Spec, MUII_RadioButton,
-                G_IMAGE_TALL, TRUE,
+                MUIA_Image_FreeVert, TRUE,
                 MUIA_ShowSelState, FALSE,
                 MUIA_Selected, sel,
                 TAG_END),
@@ -5288,7 +5277,7 @@ MUIDSP IGCheckBoxes(Class *cls, Object *obj, struct MUIP_IG_CheckBoxes *msg)
                 MUIA_Frame, MUIV_Frame_ImageButton,
                 MUIA_Image_Spec, MUII_CheckMark,
                 MUIA_Background, MUII_ButtonBack,
-                G_IMAGE_TALL, TRUE,
+                MUIA_Image_FreeVert, TRUE,
                 MUIA_ShowSelState, FALSE,
                 MUIA_Selected, sel,
                 TAG_END),
