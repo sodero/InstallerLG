@@ -3426,7 +3426,7 @@ static void h_window_place(Object *win, IPTR act)
 //------------------------------------------------------------------------------
 static void h_window_onscreen(struct Window *iwn)
 {
-    struct Screen *scr = iwn->WScreen;
+    const struct Screen *scr = iwn->WScreen;
 
     if(!scr)
     {
