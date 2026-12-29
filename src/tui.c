@@ -539,6 +539,8 @@ void tui_abort(const char *msg)
 // Input:       const char *msg:    Message shown to the user.
 //              const char *hlp:    Help text.
 //              const char **nms:   List of strings.
+//              int32_t all:        The number of choices, hidden ones
+//                                  included: not used here.
 //              int32_t def:        Default choice (0-index), negative for
 //                                  none.
 //              bool bck:           Enable back mode.
@@ -546,9 +548,10 @@ void tui_abort(const char *msg)
 // Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t tui_choice(const char *msg, const char *hlp, const char **nms,
-                 int32_t def, bool bck, int32_t *ret)
+                 int32_t all, int32_t def, bool bck, int32_t *ret)
 {
     const char *btn[] = { tr(S_PRCD), tr(bck ? S_BACK : S_ABRT), NULL };
+    (void) all;
     int32_t cnt = h_count(nms);
 
     // As in MUI, a negative default selects none, and the answer is -1 unless
