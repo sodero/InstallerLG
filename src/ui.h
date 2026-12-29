@@ -30,7 +30,7 @@ inp_t ui_finish(const char *msg);
 inp_t ui_working(const char *msg);
 inp_t ui_bool(const char *msg, const char *hlp, const char *yes, const char *nay, bool bck);
 inp_t ui_string(const char *msg, const char *hlp, const char *def, bool bck, const char **ret);
-inp_t ui_choice(const char *msg, const char *hlp, const char **nms, int32_t def, bool bck, int32_t *ret);
+inp_t ui_choice(const char *msg, const char *hlp, const char **nms, int32_t cnt, int32_t def, bool bck, int32_t *ret);
 inp_t ui_options(const char *msg, const char *hlp, const char **nms, int32_t def, bool bck, int32_t *ret);
 inp_t ui_number(const char *msg, const char *hlp, int32_t min, int32_t max, int32_t def, bool bck, int32_t *ret);
 inp_t ui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt, int32_t min, bool npr, bool nlg);
