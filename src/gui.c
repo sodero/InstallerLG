@@ -2598,16 +2598,19 @@ static void h_fx_rows(struct RastPort *rp, bool cgx, UBYTE *px, int bpr,
 //              with a cybergraphics.library of its own, and its own calls take
 //              the bitmap's format, which needs no converting. Opened here on
 //              AmigaOS 3 and 4, elsewhere by the start-up code.
-// Input:       -
+// Input:       bool p96:   Picasso96 first; else cybergraphics.library only.
 // Return:      int:    1 cybergraphics.library, 2 Picasso96, 0 neither.
 //------------------------------------------------------------------------------
-static int h_rgb_open(void)
+static int h_rgb_open(bool p96)
 {
 # ifdef __amigaos3__
-    P96Base = OpenLibrary("Picasso96API.library", 2);
+    P96Base = p96 ? OpenLibrary("Picasso96API.library", 2) : NULL;
     CyberGfxBase = P96Base ? NULL : OpenLibrary("cybergraphics.library", 41);
 # elif defined(__amigaos4__)
     CyberGfxBase = OpenLibrary("cybergraphics.library", 41);
+# endif
+# ifndef __amigaos3__
+    (void) p96;
 # endif
 # ifdef __amigaos4__
     ICyberGfx = CyberGfxBase ? (struct CyberGfxIFace *)
@@ -2683,7 +2686,7 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
     }
 
     // cybergraphics.library or Picasso96 (h_rgb_open).
-    int lib = h_rgb_open();
+    int lib = h_rgb_open(true);
     bool cgx = lib == 1, any = lib != 0;
 
     // The colors of the steps, then rows of pixels.
@@ -2844,20 +2847,18 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
 //------------------------------------------------------------------------------
 // Name:        h_bd_alpha
 // Description: Draw a picture that has an alpha channel over what's on the
-//              window, for (backdrop), on an RTG screen of more than 256
-//              colors: each pixel is mixed with the one under it by its alpha.
+//              window, for (backdrop), on a screen of 32 bits a pixel: each
+//              pixel is mixed with the one under it by its alpha.
 //              The picture is read from its datatype at its own size, a row at
 //              a time, as ARGB (PDTM_READPIXELARRAY), and shown at another one
 //              by taking the nearest pixel; what's under it is read and written
-//              a row at a time too, as ARGB (cybergraphics.library or
-//              Picasso96, h_rgb_open()).
+//              a row at a time too, as ARGB, by cybergraphics.library
+//              (h_rgb_open(false)).
 // Input:       struct RastPort *rp:        The backdrop's RastPort.
-//              int lib:                    1 cybergraphics.library, 2
-//                                          Picasso96.
 //              const struct bd_mix *mix:   The picture and where it goes.
 // Return:      -
 //------------------------------------------------------------------------------
-static void h_bd_alpha(struct RastPort *rp, int lib, const struct bd_mix *mix)
+static void h_bd_alpha(struct RastPort *rp, const struct bd_mix *mix)
 {
     LONG last = -1;
 
@@ -2882,21 +2883,9 @@ static void h_bd_alpha(struct RastPort *rp, int lib, const struct bd_mix *mix)
         }
 
         // What's under it.
-        if(lib == 1)
-        {
-            ReadPixelArray(mix->out, 0, 0, (UWORD) (mix->dw * 4), rp,
-                           (UWORD) mix->dx, (UWORD) (mix->dy + y),
-                           (UWORD) mix->dw, 1, RECTFMT_ARGB);
-        }
-# ifdef __amigaos3__
-        else
-        {
-            struct RenderInfo ri = { mix->out, (WORD) (mix->dw * 4), 0,
-                                     RGBFB_A8R8G8B8 };
-            p96ReadPixelArray(&ri, 0, 0, rp, (UWORD) mix->dx,
-                              (UWORD) (mix->dy + y), (UWORD) mix->dw, 1);
-        }
-# endif
+        ReadPixelArray(mix->out, 0, 0, (UWORD) (mix->dw * 4), rp,
+                       (UWORD) mix->dx, (UWORD) (mix->dy + y),
+                       (UWORD) mix->dw, 1, RECTFMT_ARGB);
 
         // Each pixel by its alpha over the one under it.
         for(LONG x = 0; x < mix->dw; x++)
@@ -2914,21 +2903,9 @@ static void h_bd_alpha(struct RastPort *rp, int lib, const struct bd_mix *mix)
         }
 
         // Back where it was.
-        if(lib == 1)
-        {
-            WritePixelArray(mix->out, 0, 0, (UWORD) (mix->dw * 4), rp,
-                            (UWORD) mix->dx, (UWORD) (mix->dy + y),
-                            (UWORD) mix->dw, 1, RECTFMT_ARGB);
-        }
-# ifdef __amigaos3__
-        else
-        {
-            struct RenderInfo ri = { mix->out, (WORD) (mix->dw * 4), 0,
-                                     RGBFB_A8R8G8B8 };
-            p96WritePixelArray(&ri, 0, 0, rp, (UWORD) mix->dx,
-                               (UWORD) (mix->dy + y), (UWORD) mix->dw, 1);
-        }
-# endif
+        WritePixelArray(mix->out, 0, 0, (UWORD) (mix->dw * 4), rp,
+                        (UWORD) mix->dx, (UWORD) (mix->dy + y),
+                        (UWORD) mix->dw, 1, RECTFMT_ARGB);
     }
 }
 
@@ -3448,31 +3425,6 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 }
 
 //------------------------------------------------------------------------------
-// h_bd_blit - [PRIVATE] Draw a part of a (backdrop) picture, through its mask
-//             if it has one: the pixels not in it are left as they are.
-// Input:      bm - The picture's bitmap.
-//             msk - Its mask or NULL.
-//             sx, sy - The part's upper left corner in the picture.
-//             rp - The backdrop's RastPort.
-//             dx, dy - Where it goes.
-//             dw, dh - Its size.
-// Return:     -
-//------------------------------------------------------------------------------
-static void h_bd_blit(struct BitMap *bm, PLANEPTR msk, LONG sx, LONG sy,
-                      struct RastPort *rp, LONG dx, LONG dy, LONG dw, LONG dh)
-{
-    if(msk)
-    {
-        // Minterm (ABC|ABNC|ANBC): the picture where the mask is set.
-        BltMaskBitMapRastPort(bm, sx, sy, rp, dx, dy, dw, dh, 0xe0, msk);
-    }
-    else
-    {
-        BltBitMapRastPort(bm, sx, sy, rp, dx, dy, dw, dh, 0xc0);
-    }
-}
-
-//------------------------------------------------------------------------------
 // IGBackdrop - Show a picture on the backdrop window, over what (effect) drew
 //              there, remapped to the screen by datatypes: pens on a palette
 //              screen, colors on a graphics card's. In the middle at its own
@@ -3482,15 +3434,14 @@ static void h_bd_blit(struct BitMap *bm, PLANEPTR msk, LONG sx, LONG sy,
 //              middle. A picture larger than the window shows its middle; one
 //              the datatype can't scale (picture.datatype before V45) is
 //              shown at its own size. A picture with an alpha channel is
-//              mixed with what's under it on a screen of more than 256 colors
-//              (h_bd_alpha), scaled here; one with a mask, a transparent color
-//              or on other screens an alpha channel, is drawn through it
-//              (h_bd_blit). A picture replaces the last one: where it doesn't
-//              cover the window, or shows what's under it, the last (effect)'s
-//              gradient is drawn again, or without one the window is cleared.
-//              The picture's object, and with it its pens, is kept until the
-//              next one is shown or the end: a picture that fails leaves the
-//              last one as it is.
+//              mixed with what's under it on a screen of 32 bits a pixel
+//              (h_bd_alpha), scaled here; elsewhere it's opaque, as a mask or
+//              a transparent color is everywhere. A picture replaces the last
+//              one: where it doesn't cover the window, or shows what's under
+//              it, the last (effect)'s gradient is drawn again, or without one
+//              the window is cleared. The picture's object, and with it its
+//              pens, is kept until the next one is shown or the end: a
+//              picture that fails leaves the last one as it is.
 // Input:       Picture - The file.
 //              Mode - G_BD_*.
 // Return:      G_TRUE / G_FALSE.
@@ -3547,11 +3498,12 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
                           NULL };
 
 #ifdef LG_FX_RGB
-    // A picture with an alpha channel is mixed with what's under it, on a
-    // screen of more than 256 colors (h_bd_alpha), with a row of it and a
-    // row of the window for that. Elsewhere it's drawn as the others.
+    // A picture with an alpha channel is mixed with what's under it on a
+    // screen of 32 bits a pixel (h_bd_alpha), with cybergraphics.library, and
+    // a row of it and a row of the window for that. Elsewhere it's drawn as
+    // the others, opaque (the user, 2026-12-29 on IRC: "only support alpha
+    // for 32-bit argb modes").
     ULONG alp = bmh->bmh_Masking == mskHasAlpha ? TRUE : FALSE;
-    int lib = 0;
 # ifdef PDTA_AlphaChannel
     struct TagItem att[] =
     {
@@ -3565,19 +3517,16 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
     }
 # endif
 
-    if(alp && GetBitMapAttr(rp->BitMap, BMA_DEPTH) > 8 &&
-       !(GetBitMapAttr(rp->BitMap, BMA_FLAGS) & BMF_STANDARD) &&
-       (lib = h_rgb_open()) != 0)
-    {
-        mix.row = malloc(((size_t) pw + (size_t) w) * 4);
-        mix.out = mix.row ? mix.row + (size_t) pw * 4 : NULL;
+    // Opened to know it's there, and again when it's drawn: drawing the
+    // gradient again below opens and closes it on its own.
+    bool rgb = alp && GetBitMapAttr(rp->BitMap, BMA_DEPTH) >= 24 &&
+               !(GetBitMapAttr(rp->BitMap, BMA_FLAGS) & BMF_STANDARD) &&
+               h_rgb_open(false) == 1 &&
+               GetCyberMapAttr(rp->BitMap, CYBRMATTR_BPPIX) == 4;
 
-        if(!mix.row)
-        {
-            h_rgb_close();
-            lib = 0;
-        }
-    }
+    h_rgb_close();
+    mix.row = rgb ? malloc(((size_t) pw + (size_t) w) * 4) : NULL;
+    mix.out = mix.row ? mix.row + (size_t) pw * 4 : NULL;
 #endif /* LG_FX_RGB */
 
     // Scaled to the window's width or height: the one that keeps the aspect
@@ -3602,38 +3551,33 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
         }
     }
 
-    // Unless it's mixed, remap it to the screen, then get the result, and a
-    // mask if it has one: what isn't in it is left out, as a picture's
-    // transparent color, or where its alpha is low on a screen of 256 colors
-    // or less.
+    // Remap it to the screen, then get the result. Mixed, the picture is read
+    // from its datatype instead, once that's done too.
     struct BitMap *bm = NULL;
-    PLANEPTR msk = NULL;
+    struct gpLayout lay = { DTM_PROCLAYOUT, NULL, TRUE };
+    struct TagItem gtt[] =
+    {
+        { PDTA_DestBitMap, (IPTR) &bm },
+        { TAG_DONE, 0 }
+    };
 
+    DoDTMethodA(dto, NULL, NULL, (Msg) &lay);
+    GetDTAttrsA(dto, gtt);
+
+    if(!bm)
+    {
+        free(mix.row);
+        DisposeDTObject(dto);
+        return G_FALSE;
+    }
+
+    // Not past the bitmap, unless it's mixed.
     if(!mix.row)
     {
-        struct gpLayout lay = { DTM_PROCLAYOUT, NULL, TRUE };
-        struct TagItem gtt[] =
-        {
-            { PDTA_DestBitMap, (IPTR) &bm },
-            { PDTA_MaskPlane, (IPTR) &msk },
-            { TAG_DONE, 0 }
-        };
-
-        DoDTMethodA(dto, NULL, NULL, (Msg) &lay);
-        GetDTAttrsA(dto, gtt);
-
-        if(!bm)
-        {
-            DisposeDTObject(dto);
-            return G_FALSE;
-        }
-
-        // Not past the bitmap.
         LONG bw = (LONG) GetBitMapAttr(bm, BMA_WIDTH),
              bh = (LONG) GetBitMapAttr(bm, BMA_HEIGHT);
         pw = pw < bw ? pw : bw;
         ph = ph < bh ? ph : bh;
-        msk = bmh->bmh_Masking != mskNone ? msk : NULL;
     }
 
     // What's drawn of it: all of the window when tiled, else what fits, in
@@ -3650,7 +3594,7 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
     // What this one doesn't cover of the last one, and what shows through
     // it: the gradient again, all of it, as the pens under the last picture
     // aren't known (see below), or the window's background.
-    if(my->BackOn && (dw < w || dh < h || mix.row || msk))
+    if(my->BackOn && (dw < w || dh < h || mix.row))
     {
         if(my->FxSet)
         {
@@ -3681,9 +3625,14 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
         mix.dy = tile ? 0 : (h - dh) / 2;
         mix.dw = dw;
         mix.dh = dh;
-        h_bd_alpha(rp, lib, &mix);
-        free(mix.row);
+
+        if(h_rgb_open(false) == 1)
+        {
+            h_bd_alpha(rp, &mix);
+        }
+
         h_rgb_close();
+        free(mix.row);
     }
     else
 #endif /* LG_FX_RGB */
@@ -3694,15 +3643,15 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
         {
             for(LONG x = 0; x < w; x += pw)
             {
-                h_bd_blit(bm, msk, 0, 0, rp, x, y, pw < w - x ? pw : w - x,
-                          ph < h - y ? ph : h - y);
+                BltBitMapRastPort(bm, 0, 0, rp, x, y, pw < w - x ? pw : w - x,
+                                  ph < h - y ? ph : h - y, 0xc0);
             }
         }
     }
     else
     {
-        h_bd_blit(bm, msk, (pw - dw) / 2, (ph - dh) / 2, rp, (w - dw) / 2,
-                  (h - dh) / 2, dw, dh);
+        BltBitMapRastPort(bm, (pw - dw) / 2, (ph - dh) / 2, rp, (w - dw) / 2,
+                          (h - dh) / 2, dw, dh, 0xc0);
     }
 
     // The pens under the picture aren't those (effect) left: the next effect
