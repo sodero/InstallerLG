@@ -321,3 +321,11 @@ MSG_SENT
 MSG_COPIEDCONTENTS
 Inhalt von '%s' nach '%s' kopiert.\n
 ; Copied the contents of '%s' to '%s'.\n
+;
+MSG_PLEASECONFIRM
+Bitte bestätigen...
+; Please confirm...
+;
+MSG_SUREABORT
+Wollen Sie wirklich abbrechen?
+; Are you sure you want to abort?

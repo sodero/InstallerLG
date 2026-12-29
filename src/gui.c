@@ -297,6 +297,10 @@ CLASS_DEF(IG)
     // or NULL when they are in one, on the page itself.
     Object *Columns;
 
+    // The spaces left and right of Empty, that centre what's in it; they give
+    // the columns all the width (h_spread).
+    Object *Around[2];
+
     // The radio buttons of a long ASKCHOICE, in columns (h_choices), and how
     // many; none when the choices are in one, MUI's radio class.
     Object *Choice[32];
@@ -799,7 +803,11 @@ struct MUIP_IG_GetWindowProp
 #define MUIV_IG_SkipRun          (TAGBASE_LG + 208)
 #define MUIV_IG_AbortRun         (TAGBASE_LG + 209)
 #define MUIV_IG_Ok               (TAGBASE_LG + 210)
-#define MUIV_IG_LastButton       (TAGBASE_LG + 211)
+#define MUIV_IG_CloseYes         (TAGBASE_LG + 211)
+#define MUIV_IG_CloseNo          (TAGBASE_LG + 212)
+#define MUIV_IG_LastButton       (TAGBASE_LG + 213)
+// The close gadget or Project/Quit, asked about first (h_close).
+#define MUIV_IG_Close            (TAGBASE_LG + 214)
 
 // Pages
 #define P_WELCOME                0
@@ -810,6 +818,7 @@ struct MUIP_IG_GetWindowProp
 #define P_STRING                 5
 #define P_NUMBER                 6
 #define P_ASKFILE                7
+#define P_QUESTION               8
 
 // Buttons
 #define B_PROCEED_ABORT          0
@@ -818,6 +827,7 @@ struct MUIP_IG_GetWindowProp
 #define B_PROCEED_SKIP_ABORT     3
 #define B_OK                     4
 #define B_NONE                   5
+#define B_YES_NO                 6
 
 // The most choices in a column of an ASKOPTIONS page, as in 44.10, where 13
 // choices take 2 columns and 32 take 3, of 11, 11 and 10, hidden choices
@@ -922,13 +932,100 @@ static IPTR Place;
 static LONG PlaceW, PlaceH;
 static void h_window_keep(void);
 
+static void IGSetText(struct IGData *my, const char *txt, bool fresh);
+static bool IGPagerWeight(struct IGData *my, ULONG page);
+static void IGSettle(Object *obj);
+
+//------------------------------------------------------------------------------
+// h_close - [PRIVATE] Ask whether to abort, on the close gadget or Project/Quit,
+//           as the CBM installer does on its close gadget: "Please confirm...",
+//           "Are you sure you want to abort?", Yes or No, in the window over
+//           the page, which is put back on No (#26, the test machine's probe
+//           of 44.10). Nothing else is answered meanwhile.
+// Input:    obj - The installer's window.
+//           sig - As MUIM_Application_NewInput, for the caller's wait.
+// Return:   true to abort (Yes, or Ctrl-C meanwhile), false to go on.
+//------------------------------------------------------------------------------
+static bool h_close(Object *obj, IPTR *sig)
+{
+    struct IGData *my = INST_DATA(IGClass->mcc_Class, obj);
+    IPTR top = 0, btm = 0, dis = 0, act = 0, str = 0;
+    char ask[256], *old = NULL;
+    bool yes = false;
+
+    // What's shown, to put back. Without it, abort as before: at once.
+    if(!get(my->Top, MUIA_Group_ActivePage, &top) ||
+       !get(my->Bottom, MUIA_Group_ActivePage, &btm) ||
+       !get(my->Bottom, MUIA_Disabled, &dis) ||
+       !get(my->Text, MUIA_Text_Contents, &str) || !str ||
+       !(old = strdup((char *) str)))
+    {
+        return true;
+    }
+
+    // The question as a page is shown (IGPageSet): the page, then the text,
+    // with the room it needs (IGSetText), then the buttons. A text set as it
+    // is, taller than the room it has, was drawn past it, over the page
+    // below, and left there (the test machine on 3.9, 0afef63).
+    get(Win, MUIA_Window_ActiveObject, &act);
+    set(Win, MUIA_Window_ActiveObject, MUIV_Window_ActiveObject_None);
+    snprintf(ask, sizeof(ask), "%s\n\n%s", tr(S_PCNF), tr(S_QABT));
+    bool fresh = IGPagerWeight(my, P_QUESTION);
+    set(my->Top, MUIA_Group_ActivePage, P_QUESTION);
+    IGSetText(my, ask, fresh);
+    IGSettle(obj);
+    set(my->Bottom, MUIA_Group_ActivePage, B_YES_NO);
+    set(my->Bottom, MUIA_Disabled, FALSE);
+
+    for(;;)
+    {
+        IPTR ret = DoMethod(_app(obj), MUIM_Application_NewInput, sig);
+
+        if(ret == MUIV_IG_CloseYes || ret == MUIV_IG_CloseNo)
+        {
+            yes = ret == MUIV_IG_CloseYes;
+            break;
+        }
+
+        if(*sig)
+        {
+            *sig = Wait(*sig | SIGBREAKF_CTRL_C);
+
+            // Ctrl-C ends the install, as in IGWait.
+            if(*sig & SIGBREAKF_CTRL_C)
+            {
+                yes = true;
+                break;
+            }
+        }
+    }
+
+    // The page back as it was: its text with a layout of its own, which
+    // gives back the room the question took.
+    if(!yes)
+    {
+        IGPagerWeight(my, (ULONG) top);
+        set(my->Top, MUIA_Group_ActivePage, top);
+        IGSetText(my, old, true);
+        IGSettle(obj);
+        set(my->Bottom, MUIA_Group_ActivePage, btm);
+        set(my->Bottom, MUIA_Disabled, dis);
+        set(Win, MUIA_Window_ActiveObject, act);
+    }
+
+    free(old);
+    return yes;
+}
+
 //------------------------------------------------------------------------------
 // IGInput - [PRIVATE] MUI's input for IGWait, or the button an ARexx command
 //           pressed meanwhile: the port answers commands in MUI's input loop.
 //           Not as MUIM_Application_ReturnID, which holds one id: a tick of
-//           the copying in the same round would take its place.
+//           the copying in the same round would take its place. The close
+//           gadget and Project/Quit are asked about first (h_close).
 // Input:    IPTR *sig: As MUIM_Application_NewInput.
-// Return:   As MUIM_Application_NewInput.
+// Return:   As MUIM_Application_NewInput: MUIV_Application_ReturnID_Quit
+//           when the user would abort, 0 when they wouldn't.
 //------------------------------------------------------------------------------
 static IPTR IGInput(Object *obj, IPTR *sig)
 {
@@ -939,6 +1036,11 @@ static IPTR IGInput(Object *obj, IPTR *sig)
     {
         ret = my->Pressed;
         my->Pressed = 0;
+    }
+
+    if(ret == MUIV_IG_Close)
+    {
+        ret = h_close(obj, sig) ? (IPTR) MUIV_Application_ReturnID_Quit : 0;
     }
 
     return ret;
@@ -968,12 +1070,14 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
         // MUI leaves sig at 0 while more input is pending. The 64 is an
         // arbitrary bound, far above what a page change queues, so that a
         // steady stream of input can't keep us in this loop.
+        bool shut = false;
         n = 0;
 
         do
         {
             // Handle pending input while asleep: MUI ignores it.
             ret = DoMethod(_app(obj), MUIM_Application_NewInput, &sig);
+            shut = shut || ret == MUIV_IG_Close;
         }
         while(!sig && ret != (IPTR) MUIV_Application_ReturnID_Quit &&
               ++n < 64);
@@ -981,6 +1085,12 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
         // Wake up.
         set(Win, MUIA_Window_Sleep, FALSE);
         Asleep = false;
+
+        // The close gadget or Project/Quit meanwhile: ask on this page.
+        if(shut)
+        {
+            DoMethod(_app(obj), MUIM_Application_ReturnID, MUIV_IG_Close);
+        }
 
         // Quit application.
         if(ret == (IPTR) MUIV_Application_ReturnID_Quit)
@@ -1175,12 +1285,12 @@ MUIDSP IGInit(Class *cls, Object *obj)
         MUIV_IG_Proceed
     );
 
-    // Exit upon close request.
+    // The close gadget asks whether to abort (h_close).
     DoMethod
     (
         obj, MUIM_Notify, MUIA_Window_CloseRequest,
         TRUE, _app(obj), 2, MUIM_Application_ReturnID,
-        MUIV_Application_ReturnID_Quit
+        MUIV_IG_Close
     );
 
     // Project/About... shows our version.
@@ -1202,7 +1312,7 @@ MUIDSP IGInit(Class *cls, Object *obj)
     (
         my->MenuQuit, MUIM_Notify, MUIA_Menuitem_Trigger,
         MUIV_EveryTime, _app(obj), 2, MUIM_Application_ReturnID,
-        MUIV_Application_ReturnID_Quit
+        MUIV_IG_Close
     );
 
     // Settings/MUI... opens MUI's settings window for this application: no
@@ -4378,8 +4488,10 @@ static BOOL h_media_open(Object *obj, struct IGData *my, struct IGMedia *med,
         DoMethod(_app(obj), MUIM_Application_AddInputHandler, &my->MediaInput);
     }
 
-    // The media's own size, used when the script gives none.
-    ULONG nmw = 0, nmh = 0;
+    // The media's own size, used when the script gives none. As IPTR: a
+    // datatype stores an attribute as one, 8 bytes on AROS x86_64, where
+    // two ULONGs got 12 bytes written over 8.
+    IPTR nmw = 0, nmh = 0;
     struct TagItem nmt[] =
     {
         { DTA_NominalHoriz, (IPTR) &nmw },
@@ -5164,17 +5276,20 @@ static Object *h_columns(Object **one, size_t vis, size_t cnt)
 
 //------------------------------------------------------------------------------
 // h_spread - [PRIVATE] Let the group that holds the choices of ASKCHOICE and
-//            ASKOPTIONS (my->Empty) take the page's width, nearly all of it,
-//            for the columns (h_columns), or take its share as before, beside
-//            the space left and right of it, when they're gone. Before
-//            MUIM_Group_ExitChange, which lays the page out again.
+//            ASKOPTIONS (my->Empty) take all of the page's width for the
+//            columns (h_columns), the spaces left and right of it none
+//            (my->Around), so that the columns' own spaces are the margins,
+//            as wide as the gaps between them; or give those spaces back
+//            their share, to centre the choices, when the columns are gone.
+//            Before MUIM_Group_ExitChange, which lays the page out again.
 // Input:     my - The window's data.
 //            on - The columns are there.
 // Return:    -
 //------------------------------------------------------------------------------
 static void h_spread(struct IGData *my, bool on)
 {
-    set(my->Empty, MUIA_HorizWeight, on ? 10000 : 100);
+    set(my->Around[0], MUIA_HorizWeight, on ? 0 : 100);
+    set(my->Around[1], MUIA_HorizWeight, on ? 0 : 100);
 }
 
 //------------------------------------------------------------------------------
@@ -5986,7 +6101,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
 {
     // Temp widgets.
     Object *el, *ul, *fp, *pr, *st, *nm, *bp, *em, *tx, *ls, *lg, *tp, *af,
-        *ys, *no, *ya, *ab, *ao, *ar, *yn, *kp = NULL, *lv = NULL;
+        *ys, *no, *ya, *ab, *ao, *ar, *yn, *el0, *el1, *kp = NULL, *lv = NULL;
 
     // Radio button strings.
     static const char *lev[4], *pre[3], *log[3];
@@ -6103,6 +6218,10 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         wxs ? MUIA_Window_Width : TAG_IGNORE, wxs,
         wxs ? MUIA_Window_Height : TAG_IGNORE, wys,
         MUIA_Window_Menustrip, mn,
+        // Esc does nothing, as in the CBM installer: MUI's keystroke for
+        // closing a window (Esc unless the user's MUI settings say otherwise)
+        // ended the install at once (#26, the test machine's probe of 44.10).
+        MUIA_Window_DisableKeys, MUIKEYF_WINDOW_CLOSE,
         scr ? MUIA_Window_Screen : TAG_IGNORE, scr,
         MUIA_Window_RootObject, MUI_NewObject(
             MUIC_Group,
@@ -6227,7 +6346,8 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                         MUIC_Group,
                         MUIA_Group_Horiz, TRUE,
                         MUIA_VertWeight, 0,
-                        MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
+                        MUIA_Group_Child, el0 = (Object *) MUI_MakeObject(
+                            MUIO_HSpace, 0),
                         // The radio buttons and checkboxes of (askchoice) and
                         // (askoptions) go below this, which holds the group
                         // open while empty and doesn't stretch.
@@ -6239,7 +6359,8 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                                 MUIA_VertWeight, 0,
                                 TAG_END),
                             TAG_END),
-                        MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
+                        MUIA_Group_Child, el1 = (Object *) MUI_MakeObject(
+                            MUIO_HSpace, 0),
                         TAG_END),
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
@@ -6268,11 +6389,31 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                 MUIA_Group_Child, MUI_NewObject(
                     MUIC_Group,
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
+                    // The file or drawer gadget of ASKFILE / ASKDIR goes in
+                    // this, beside a space with no height that can be as wide
+                    // as the window. Empty, the group could be no wider than
+                    // nothing, and a page group no wider than the least wide
+                    // of its pages can be (MUI 3.8 and Zune alike): every
+                    // page was as narrow as the widest page had to be, with
+                    // window grey left and right of it (#411: 41 px each side
+                    // of ASKOPTIONS' columns on 3.9, 32 of the file list).
                     MUIA_Group_Child, af = MUI_NewObject(
                         MUIC_Group,
                         MUIA_VertWeight, 0,
+                        MUIA_Group_Spacing, 0,
+                        MUIA_Group_Child, MUI_NewObject(
+                            MUIC_Rectangle,
+                            MUIA_VertWeight, 0,
+                            TAG_END),
                         TAG_END),
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
+                    TAG_END),
+                /* Page 8 - P_QUESTION, nothing but the text (h_close). A
+                   space that can grow both ways: a page that can't be wide
+                   keeps the others from being wide (P_ASKFILE). */
+                MUIA_Group_Child, MUI_NewObject(
+                    MUIC_Group,
+                    MUIA_Group_Child, MUI_NewObject(MUIC_Rectangle, TAG_END),
                     TAG_END),
                 TAG_END),
             /* Bottom pager */
@@ -6406,6 +6547,29 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                     MUIA_Group_Horiz, TRUE,
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
                     TAG_END),
+                /* Page 6 - B_YES_NO, to abort or not (h_close) */
+                MUIA_Group_Child, MUI_NewObject(
+                    MUIC_Group,
+                    MUIA_Group_Horiz, TRUE,
+                    MUIA_Group_Child, MUI_NewObject(
+                        MUIC_Text,
+                        MUIA_UserData, MUIV_IG_CloseYes,
+                        MUIA_Frame, MUIV_Frame_Button,
+                        MUIA_Text_Contents, tr(S_AYES),
+                        MUIA_Text_PreParse, "\33c",
+                        MUIA_InputMode, MUIV_InputMode_RelVerify,
+                        MUIA_Background, MUII_ButtonBack,
+                        TAG_END),
+                    MUIA_Group_Child, MUI_NewObject(
+                        MUIC_Text,
+                        MUIA_UserData, MUIV_IG_CloseNo,
+                        MUIA_Frame, MUIV_Frame_Button,
+                        MUIA_Text_Contents, tr(S_NONO),
+                        MUIA_Text_PreParse, "\33c",
+                        MUIA_InputMode, MUIV_InputMode_RelVerify,
+                        MUIA_Background, MUII_ButtonBack,
+                        TAG_END),
+                    TAG_END),
                 TAG_END),
             TAG_END),
         TAG_END
@@ -6422,6 +6586,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         wxs ? MUIA_Window_Width : TAG_IGNORE, wxs,
         wxs ? MUIA_Window_Height : TAG_IGNORE, wys,
         MUIA_Window_Menustrip, mn,
+        MUIA_Window_DisableKeys, MUIKEYF_WINDOW_CLOSE,
         scr ? MUIA_Window_Screen : TAG_IGNORE, scr,
         TAG_END
     );
@@ -6465,6 +6630,8 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
             my->Bottom = bp;
             Buttons = bp;
             my->Empty = em;
+            my->Around[0] = el0;
+            my->Around[1] = el1;
             my->Abort = ab;
             my->Text = tx;
             my->List = ls;
