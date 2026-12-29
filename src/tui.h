@@ -30,7 +30,7 @@ inp_t tui_init(bool scr);
 inp_t tui_message(const char *msg, bool bck);
 inp_t tui_finish(const char *msg);
 inp_t tui_working(const char *msg);
-inp_t tui_bool(const char *msg, const char *hlp, const char *yes, const char *nay, bool bck);
+inp_t tui_bool(const char *msg, const char *hlp, const char *yes, const char *nay, bool def, bool bck);
 inp_t tui_string(const char *msg, const char *hlp, const char *def, bool bck, const char **ret);
 inp_t tui_choice(const char *msg, const char *hlp, const char **nms, int32_t cnt, int32_t def, bool bck, int32_t *ret);
 inp_t tui_options(const char *msg, const char *hlp, const char **nms, int32_t def, bool bck, int32_t *ret);

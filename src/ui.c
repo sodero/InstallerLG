@@ -225,13 +225,16 @@ inp_t ui_working(const char *msg)
 //              const char *hlp: Help text.
 //              const char *yes: True string.
 //              const char *nay: False string.
+//              bool def: The default, true for the true string: the button
+//                        Enter picks in the text front end (the window has
+//                        no default button).
 //              bool bck: Enable back mode.
 // Return:      inp_t: G_TRUE / G_FALSE / G_ABORT / G_ERR.
 //------------------------------------------------------------------------------
 inp_t ui_bool(const char *msg, const char *hlp, const char *yes,
-              const char *nay, bool bck)
+              const char *nay, bool def, bool bck)
 {
-    return UI(gui_bool(msg, hlp, yes, nay, bck), tui_bool(msg, hlp, yes, nay, bck));
+    return UI(gui_bool(msg, hlp, yes, nay, bck), tui_bool(msg, hlp, yes, nay, def, bck));
 }
 
 //------------------------------------------------------------------------------

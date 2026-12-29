@@ -95,7 +95,7 @@ entry_p n_askbool(entry_p contxt)
     }
 
     // Prompt user.
-    inp_t grc = ui_bool(prt, hlp, yes, nay, back != false);
+    inp_t grc = ui_bool(prt, hlp, yes, nay, ans == LG_TRUE, back != false);
 
     // Is the back option available?
     if(back)
@@ -495,7 +495,7 @@ entry_p n_askdisk(entry_p contxt)
             while(!vol)
             {
                 // Prompt user.
-                inp_t grc = ui_bool(msg, hlp, bt1, bt2, back != false);
+                inp_t grc = ui_bool(msg, hlp, bt1, bt2, true, back != false);
 
                 if(grc == G_TRUE)
                 {

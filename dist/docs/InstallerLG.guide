@@ -97,7 +97,8 @@ page is shown as text and ends with its buttons, e.g.
 
     [Proceed] / Abort / ? >
 
-Return picks the button in brackets. Any button can be picked by its
+Return picks the button in brackets: on a yes/no page the script's
+default, No unless its (default) says yes. Any button can be picked by its
 name, or by as much of its start as no other button has ('a' for
 Abort), and '?' shows the help text of pages that have one. Lists are
 numbered: on a choice page a number picks one and proceeds, on option

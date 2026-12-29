@@ -243,12 +243,13 @@ static void h_page(const char *msg)
 //------------------------------------------------------------------------------
 // Name:        h_answer
 // Description: Show the buttons of a page and read the answer: a button,
-//              picked by its name in any case, or Enter for the first one
+//              picked by its name in any case, or Enter for the default one
 //              (shown in brackets), or, on pages that take one, a value. '?'
 //              shows the help text, if there is one, and asks again, as does
 //              an answer that is neither.
 // Input:       const char *hlp:    Help text, or NULL.
 //              const char **btn:   NULL terminated list of button names.
+//              int32_t def:        The index of the default button.
 //              int32_t flg:        0 (buttons only), LG_ANS_TEXT or
 //                                  LG_ANS_NUM.
 //              const char **val:   Out: the value, or NULL with 0 as flg.
@@ -256,8 +257,8 @@ static void h_page(const char *msg)
 //                                  a value, or LG_ANS_END at the end of the
 //                                  input.
 //------------------------------------------------------------------------------
-static int32_t h_answer(const char *hlp, const char **btn, int32_t flg,
-                        const char **val)
+static int32_t h_answer(const char *hlp, const char **btn, int32_t def,
+                        int32_t flg, const char **val)
 {
     bool hlo = hlp && *hlp;
 
@@ -266,7 +267,8 @@ static int32_t h_answer(const char *hlp, const char **btn, int32_t flg,
         // The buttons, and '?' if there's help to show.
         for(int32_t ndx = 0; btn[ndx]; ndx++)
         {
-            printf(ndx ? " / %s" : "[%s]", btn[ndx]);
+            printf(ndx == def ? (ndx ? " / [%s]" : "[%s]") : (ndx ? " / %s" :
+                   "%s"), btn[ndx]);
         }
 
         printf("%s > ", hlo ? " / ?" : "");
@@ -281,10 +283,10 @@ static int32_t h_answer(const char *hlp, const char **btn, int32_t flg,
 
         rsp = h_trim(rsp);
 
-        // Enter, the first button.
+        // Enter, the default button.
         if(!*rsp)
         {
-            return 0;
+            return def;
         }
 
         // Help.
@@ -344,13 +346,15 @@ static int32_t h_answer(const char *hlp, const char **btn, int32_t flg,
 //              what the one picked stands for.
 // Input:       const char *hlp:    Help text, or NULL.
 //              const char **btn:   NULL terminated list of button names.
+//              int32_t def:        The index of the default button.
 //              const inp_t *grc:   What each button stands for.
 // Return:      inp_t:              One of grc, or G_EXIT at the end of the
 //                                  input, as when the window is closed.
 //------------------------------------------------------------------------------
-static inp_t h_buttons(const char *hlp, const char **btn, const inp_t *grc)
+static inp_t h_buttons(const char *hlp, const char **btn, int32_t def,
+                       const inp_t *grc)
 {
-    int32_t ans = h_answer(hlp, btn, 0, NULL);
+    int32_t ans = h_answer(hlp, btn, def, 0, NULL);
 
     return ans == LG_ANS_END ? G_EXIT : grc[ans];
 }
@@ -440,7 +444,7 @@ static inp_t h_ask_text(const char *msg, const char *hlp, const char *def,
     h_page(msg);
     printf("  \"%s\"\n", def);
 
-    int32_t ans = h_answer(hlp, btn, LG_ANS_TEXT, &val);
+    int32_t ans = h_answer(hlp, btn, 0, LG_ANS_TEXT, &val);
 
     // The default, or what was typed.
     *ret = val;
@@ -486,7 +490,7 @@ inp_t tui_message(const char *msg, bool bck)
     const inp_t grc[] = { G_TRUE, G_ABORT };
 
     h_page(msg);
-    return h_buttons(NULL, btn, grc);
+    return h_buttons(NULL, btn, 0, grc);
 }
 
 //------------------------------------------------------------------------------
@@ -501,7 +505,7 @@ inp_t tui_finish(const char *msg)
     const inp_t grc[] = { G_TRUE };
 
     h_page(msg);
-    return h_buttons(NULL, btn, grc);
+    return h_buttons(NULL, btn, 0, grc);
 }
 
 //------------------------------------------------------------------------------
@@ -528,7 +532,7 @@ void tui_abort(const char *msg)
     const inp_t grc[] = { G_ABORT };
 
     h_page(msg);
-    (void) h_buttons(NULL, btn, grc);
+    (void) h_buttons(NULL, btn, 0, grc);
 }
 
 //------------------------------------------------------------------------------
@@ -565,7 +569,7 @@ inp_t tui_choice(const char *msg, const char *hlp, const char **nms,
         h_list(nms, cnt, *ret, true);
 
         const char *val = NULL;
-        int32_t ans = h_answer(hlp, btn, LG_ANS_NUM, &val);
+        int32_t ans = h_answer(hlp, btn, 0, LG_ANS_NUM, &val);
 
         // A value: the number of a string picks it and proceeds.
         if(ans == LG_ANS_VALUE)
@@ -619,7 +623,7 @@ inp_t tui_options(const char *msg, const char *hlp, const char **nms,
         h_list(nms, cnt, *ret, false);
 
         const char *val = NULL;
-        int32_t ans = h_answer(hlp, btn, LG_ANS_NUM, &val);
+        int32_t ans = h_answer(hlp, btn, 0, LG_ANS_NUM, &val);
 
         // Buttons and the end of the input.
         if(ans != LG_ANS_VALUE)
@@ -657,17 +661,19 @@ inp_t tui_options(const char *msg, const char *hlp, const char **nms,
 //              const char *hlp:    Help text.
 //              const char *yes:    True string.
 //              const char *nay:    False string.
+//              bool def:           The default: true for the true string,
+//                                  the one Enter picks.
 //              bool bck:           Enable back mode.
 // Return:      inp_t:              G_TRUE / G_FALSE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t tui_bool(const char *msg, const char *hlp, const char *yes,
-               const char *nay, bool bck)
+               const char *nay, bool def, bool bck)
 {
     const char *btn[] = { yes, nay, tr(bck ? S_BACK : S_ABRT), NULL };
     const inp_t grc[] = { G_TRUE, G_FALSE, G_ABORT };
 
     h_page(msg);
-    return h_buttons(hlp, btn, grc);
+    return h_buttons(hlp, btn, def ? 0 : 1, grc);
 }
 
 //------------------------------------------------------------------------------
@@ -715,7 +721,7 @@ inp_t tui_number(const char *msg, const char *hlp, int32_t min, int32_t max,
         printf("  %d (%d..%d)\n", (int) *ret, (int) min, (int) max);
 
         const char *val = NULL;
-        int32_t num = 0, ans = h_answer(hlp, btn, LG_ANS_NUM, &val);
+        int32_t num = 0, ans = h_answer(hlp, btn, 0, LG_ANS_NUM, &val);
 
         // A value: a number within the range proceeds with it.
         if(ans == LG_ANS_VALUE)
@@ -802,7 +808,7 @@ inp_t tui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
         (void) h_radio(lev + fst, 3 - fst, sel, 0, min == 2);
 
         const char *val = NULL;
-        ans = h_answer(NULL, btn, LG_ANS_NUM, &val);
+        ans = h_answer(NULL, btn, 0, LG_ANS_NUM, &val);
 
         // A value: the number of a level picks it and proceeds.
         if(ans == LG_ANS_VALUE)
@@ -848,7 +854,7 @@ inp_t tui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
         (void) h_radio(log, 2, lsl, mid, nlg);
 
         const char *val = NULL;
-        ans = h_answer(NULL, btn, LG_ANS_NUM, &val);
+        ans = h_answer(NULL, btn, 0, LG_ANS_NUM, &val);
 
         // Buttons and the end of the input.
         if(ans != LG_ANS_VALUE)
@@ -991,7 +997,7 @@ inp_t tui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
         }
 
         const char *val = NULL;
-        ans = h_answer(hlp, btn, LG_ANS_NUM, &val);
+        ans = h_answer(hlp, btn, 0, LG_ANS_NUM, &val);
 
         // Buttons and the end of the input.
         if(ans != LG_ANS_VALUE)
@@ -1116,7 +1122,7 @@ inp_t tui_confirm(const char *msg, const char *hlp, bool bck)
     const inp_t grc[] = { G_TRUE, G_FALSE, G_ABORT };
 
     h_page(msg);
-    return h_buttons(hlp, btn, grc);
+    return h_buttons(hlp, btn, 0, grc);
 }
 
 //------------------------------------------------------------------------------
