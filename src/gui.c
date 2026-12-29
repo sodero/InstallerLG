@@ -1467,6 +1467,52 @@ MUIDSP IGWrapString(const char *src, size_t len, bool chomp)
 }
 
 //------------------------------------------------------------------------------
+// IGRows - [PRIVATE] The rows of choices an ASKCHOICE or ASKOPTIONS page has,
+//          G_ROWS at most (the rest go in more columns), hidden ones counted.
+//          They're added to the page after its text is shown (IGRadio,
+//          IGCheckBoxes), so a tall text must leave room for them.
+// Input:   struct IGData *my:  Class data.
+// Return:  size_t:             The rows, 0 on other pages.
+//------------------------------------------------------------------------------
+static size_t IGRows(const struct IGData *my)
+{
+    size_t n = 0;
+
+    if(my->PageItems && my->PageKind && (!strcmp(my->PageKind, "ASKCHOICE") ||
+       !strcmp(my->PageKind, "ASKOPTIONS")))
+    {
+        while(n < 32 && my->PageItems[n])
+        {
+            n++;
+        }
+    }
+
+    return n > G_ROWS ? G_ROWS : n;
+}
+
+//------------------------------------------------------------------------------
+// IGBare - [PRIVATE] Does the page show nothing but its text: a message, a
+//          confirmation, a question with its answers on the buttons? Then the
+//          pager below the text is empty, but still as tall as its tallest
+//          page, and a tall text gets that room too: the pager is hidden while
+//          the text is in the box (IGSetText). Without that, there was an empty
+//          band between the box and the buttons (the test machine, 36cd576).
+// Input:   struct IGData *my:  Class data.
+// Return:  bool:               'true' if the page is bare.
+//------------------------------------------------------------------------------
+static bool IGBare(const struct IGData *my)
+{
+    IPTR page = 0;
+
+    if(!get(my->Top, MUIA_Group_ActivePage, &page))
+    {
+        return false;
+    }
+
+    return page == P_QUESTION || (page == P_MESSAGE && !IGRows(my));
+}
+
+//------------------------------------------------------------------------------
 // IGTallRoom - [PRIVATE] Would a top text of this many lines make the window
 //              taller than its screen? Then it goes in the box that scrolls
 //              (IGTall), as tall as the screen has room for. A line is as tall
@@ -1475,7 +1521,10 @@ MUIDSP IGWrapString(const char *src, size_t len, bool chomp)
 //              text that would just have fitted in the box, too short a one
 //              could lose the window. The rest of the window is what it needs
 //              besides the text, and its borders: what the window has around
-//              its root group. The screen's title bar stays in view.
+//              its root group. That's without the pager on a bare page
+//              (IGBare), and with room for the choices still to come on an
+//              ASKCHOICE or ASKOPTIONS page (IGRows). The screen's title bar
+//              stays in view.
 // Input:       struct IGData *my:  Class data.
 //              size_t lines:       The number of lines.
 // Return:      LONG:               The height of the box, 0 if the text fits.
@@ -1499,9 +1548,15 @@ static LONG IGTallRoom(struct IGData *my, size_t lines)
         lh = (_minheight(my->Text) + (LONG) my->Lines - 1) / (LONG) my->Lines;
     }
 
-    // What the text has now: the text, or the box.
+    // What the text has now: the text, or the box. And the pager, unless a
+    // bare page before hid it.
     Object *now = my->TallOn ? my->Tall : my->Text;
-    LONG rest = _minheight((Object *) root) - _minheight(now),
+    IPTR shown = TRUE;
+    get(my->Top, MUIA_ShowMe, &shown);
+    LONG pager = _minheight(my->Top),
+         rest = _minheight((Object *) root) - _minheight(now) -
+                (shown ? pager : 0) + (IGBare(my) ? 0 : pager +
+                (LONG) IGRows(my) * (lh + 4)),
          over = win->Height - _height((Object *) root),
          room = win->WScreen->Height - win->WScreen->BarHeight - 1 - over -
                 rest;
@@ -1606,6 +1661,7 @@ static void IGSetText(struct IGData *my, const char *txt, bool fresh)
         set(my->Text, MUIA_Text_Contents, txt);
         set(my->TallText, MUIA_Text_Contents, room ? txt : "");
         set(my->TallVirt, MUIA_Virtgroup_Top, 0);
+        set(my->Top, MUIA_ShowMe, room && IGBare(my) ? FALSE : TRUE);
         set(room ? my->Tall : my->Text, MUIA_ShowMe, TRUE);
         my->TallOn = room ? true : false;
 
