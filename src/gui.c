@@ -2911,6 +2911,43 @@ static void h_bd_alpha(struct RastPort *rp, const struct bd_mix *mix)
     }
 }
 
+//------------------------------------------------------------------------------
+// Name:        h_bd_has_alpha
+// Description: Whether a (backdrop) picture's datatype hands its alpha over:
+//              one that keeps none reads 0 for every pixel (the 3.9 rig's,
+//              _lg_test_ on #414), which would leave nothing of the picture.
+//              Read a row at a time as ARGB, up to the first pixel that isn't
+//              clear.
+// Input:       Object *dto:    The picture, laid out.
+//              UBYTE *row:     Room for a row of it, ARGB.
+//              LONG sw, sh:    Its size.
+// Return:      bool:   'true' if a pixel's alpha isn't 0.
+//------------------------------------------------------------------------------
+static bool h_bd_has_alpha(Object *dto, UBYTE *row, LONG sw, LONG sh)
+{
+    for(LONG y = 0; y < sh; y++)
+    {
+        struct pdtBlitPixelArray bpa =
+        {
+            PDTM_READPIXELARRAY, row, PBPAFMT_ARGB, (ULONG) sw * 4, 0,
+            (ULONG) y, (ULONG) sw, 1
+        };
+
+        memset(row, 0, (size_t) sw * 4);
+        DoMethodA(dto, (Msg) &bpa);
+
+        for(LONG x = 0; x < sw; x++)
+        {
+            if(row[x * 4])
+            {
+                return true;
+            }
+        }
+    }
+
+    return false;
+}
+
 #endif /* LG_FX_RGB */
 
 //------------------------------------------------------------------------------
@@ -3529,6 +3566,31 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
     row = rgb ? malloc(((size_t) pw + (size_t) w) * 4) : NULL;
 #endif /* LG_FX_RGB */
 
+    // Remapped to the screen, then the result. To be mixed, it's laid out
+    // first too, as the others, before its pixels are read, and mixed only if
+    // its datatype hands the alpha over (h_bd_has_alpha): else it's drawn as
+    // the others, opaque, laid out again after scaling.
+    struct BitMap *bm = NULL;
+    struct gpLayout lay = { DTM_PROCLAYOUT, NULL, TRUE };
+    struct TagItem gtt[] =
+    {
+        { PDTA_DestBitMap, (IPTR) &bm },
+        { TAG_DONE, 0 }
+    };
+
+#ifdef LG_FX_RGB
+    if(row)
+    {
+        DoDTMethodA(dto, NULL, NULL, (Msg) &lay);
+
+        if(!h_bd_has_alpha(dto, row, pw, ph))
+        {
+            free(row);
+            row = NULL;
+        }
+    }
+#endif /* LG_FX_RGB */
+
     // Scaled to the window's width or height: the one that keeps the aspect
     // and fits in the window (fit) or covers it (fill). By the datatype, or
     // when mixed by h_bd_alpha.
@@ -3551,17 +3613,11 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
         }
     }
 
-    // Remap it to the screen, then get the result. Mixed, the picture is read
-    // from its datatype instead, once that's done too.
-    struct BitMap *bm = NULL;
-    struct gpLayout lay = { DTM_PROCLAYOUT, NULL, TRUE };
-    struct TagItem gtt[] =
+    if(!row)
     {
-        { PDTA_DestBitMap, (IPTR) &bm },
-        { TAG_DONE, 0 }
-    };
+        DoDTMethodA(dto, NULL, NULL, (Msg) &lay);
+    }
 
-    DoDTMethodA(dto, NULL, NULL, (Msg) &lay);
     GetDTAttrsA(dto, gtt);
 
     if(!bm)
