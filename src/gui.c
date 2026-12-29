@@ -1474,9 +1474,10 @@ MUIDSP IGWrapString(const char *src, size_t len, bool chomp)
 
 //------------------------------------------------------------------------------
 // IGRows - [PRIVATE] The rows of choices an ASKCHOICE or ASKOPTIONS page has,
-//          G_ROWS at most (the rest go in more columns), hidden ones counted.
-//          They're added to the page after its text is shown (IGRadio,
-//          IGCheckBoxes), so a tall text must leave room for them.
+//          in columns past G_ROWS as h_columns puts them, hidden ones counted
+//          (15 choices take 2 columns of 8 rows). They're added to the page
+//          after its text is shown (IGRadio, IGCheckBoxes), so a tall text
+//          must leave room for them.
 // Input:   struct IGData *my:  Class data.
 // Return:  size_t:             The rows, 0 on other pages.
 //------------------------------------------------------------------------------
@@ -1493,7 +1494,8 @@ static size_t IGRows(const struct IGData *my)
         }
     }
 
-    return n > G_ROWS ? G_ROWS : n;
+    size_t col = (n + G_ROWS - 1) / G_ROWS;
+    return col ? (n + col - 1) / col : 0;
 }
 
 //------------------------------------------------------------------------------
@@ -1528,9 +1530,10 @@ static bool IGBare(const struct IGData *my)
 //              could lose the window. The rest of the window is what it needs
 //              besides the text, and its borders: what the window has around
 //              its root group. That's without the pager on a bare page
-//              (IGBare), and with room for the choices still to come on an
-//              ASKCHOICE or ASKOPTIONS page (IGRows). The screen's title bar
-//              stays in view.
+//              (IGBare). On an ASKCHOICE or ASKOPTIONS page, the pager will be
+//              as tall as its choices, still to come (IGRows), if they're
+//              taller than its tallest page. The screen's title bar stays in
+//              view.
 // Input:       struct IGData *my:  Class data.
 //              size_t lines:       The number of lines.
 // Return:      LONG:               The height of the box, 0 if the text fits.
@@ -1558,9 +1561,10 @@ static LONG IGTallRoom(struct IGData *my, size_t lines)
     // bare page before hid it.
     Object *now = my->TallOn ? my->Tall : my->Text;
     LONG pager = _minheight(my->Top),
+         rows = (LONG) IGRows(my) * (lh + 4),
          rest = _minheight((Object *) root) - _minheight(now) -
-                (my->PagerOff ? 0 : pager) + (IGBare(my) ? 0 : pager +
-                (LONG) IGRows(my) * (lh + 4)),
+                (my->PagerOff ? 0 : pager) + (IGBare(my) ? 0 :
+                rows > pager ? rows : pager),
          over = win->Height - _height((Object *) root),
          room = win->WScreen->Height - win->WScreen->BarHeight - 1 - over -
                 rest;
@@ -6472,6 +6476,8 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
             MUIA_Group_Child, tl = NewObject(
                 IGTallClass->mcc_Class, NULL,
                 MUIA_ShowMe, FALSE,
+                // The window's spare height, more than the spaces get.
+                MUIA_VertWeight, 1000,
                 MUIA_Scrollgroup_FreeHoriz, FALSE,
                 MUIA_Scrollgroup_Contents, tv = MUI_NewObject(
                     MUIC_Virtgroup,
