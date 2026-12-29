@@ -1571,6 +1571,29 @@ static LONG IGTallRoom(struct IGData *my, size_t lines)
 }
 
 //------------------------------------------------------------------------------
+// IGTallRescue - [PRIVATE] Open the window again if the box of a tall text
+//                cost it: MUI 3.8 closes a window that its contents make
+//                taller than the screen, and the install waited for a page
+//                that wasn't there. The box gets a quarter less room each
+//                time, three times at most (IGTallRoom measures, but the
+//                window is the one to tell).
+// Input:         struct IGData *my:  Class data.
+// Return:        -
+//------------------------------------------------------------------------------
+static void IGTallRescue(struct IGData *my)
+{
+    struct IGTallData *td = INST_DATA(IGTallClass->mcc_Class, my->Tall);
+    IPTR open = TRUE;
+
+    for(int i = 0; my->TallOn && i < 3 && get(Win, MUIA_Window_Open, &open) &&
+        !open; i++)
+    {
+        td->Least -= td->Least / 4;
+        set(Win, MUIA_Window_Open, TRUE);
+    }
+}
+
+//------------------------------------------------------------------------------
 // IGSetText - [PRIVATE] Show the top text. A new layout of the window is slow
 //             on a 68k, and a script that shows a message for every file it
 //             copies would spend most of its time on it, so the layout is
@@ -1655,15 +1678,36 @@ static void IGSetText(struct IGData *my, const char *txt, bool fresh)
     if(room || my->TallOn)
     {
         struct IGTallData *td = INST_DATA(IGTallClass->mcc_Class, my->Tall);
+        bool bare = IGBare(my);
+        IPTR root = 0;
         td->Least = (WORD) room;
-        set(my->Text, MUIA_ShowMe, FALSE);
-        set(my->Tall, MUIA_ShowMe, FALSE);
-        set(my->Text, MUIA_Text_Contents, txt);
-        set(my->TallText, MUIA_Text_Contents, room ? txt : "");
-        set(my->TallVirt, MUIA_Virtgroup_Top, 0);
-        set(my->Top, MUIA_ShowMe, room && IGBare(my) ? FALSE : TRUE);
-        set(room ? my->Tall : my->Text, MUIA_ShowMe, TRUE);
+
+        if(room && my->TallOn && get(Win, MUIA_Window_RootObject, &root) &&
+           root && DoMethod((Object *) root, MUIM_Group_InitChange))
+        {
+            // From the box to the box: it stays up, and the window is laid
+            // out once. Hiding it first left nothing but the buttons, and on
+            // MUI 3.8 the window was gone when the box came back (a tall page
+            // after a tall page, the test machine, 1a48e76).
+            set(my->Text, MUIA_Text_Contents, txt);
+            set(my->TallText, MUIA_Text_Contents, txt);
+            set(my->TallVirt, MUIA_Virtgroup_Top, 0);
+            set(my->Top, MUIA_ShowMe, bare ? FALSE : TRUE);
+            DoMethod((Object *) root, MUIM_Group_ExitChange);
+        }
+        else
+        {
+            set(my->Text, MUIA_ShowMe, FALSE);
+            set(my->Tall, MUIA_ShowMe, FALSE);
+            set(my->Text, MUIA_Text_Contents, txt);
+            set(my->TallText, MUIA_Text_Contents, room ? txt : "");
+            set(my->TallVirt, MUIA_Virtgroup_Top, 0);
+            set(my->Top, MUIA_ShowMe, room && bare ? FALSE : TRUE);
+            set(room ? my->Tall : my->Text, MUIA_ShowMe, TRUE);
+        }
+
         my->TallOn = room ? true : false;
+        IGTallRescue(my);
 
         // No short cut from the box (see 'fits').
         my->Lines = room ? 0 : lines;
@@ -1852,8 +1896,10 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
     IGSetText(my, (const char *) IGWrapString(msg->Message ? (const char *)
         msg->Message : "", 53, false), fresh);
 
-    // And the one the text asked for.
+    // And the one the text asked for. A window that the layout of a tall
+    // text closed opens again (IGTallRescue).
     IGSettle(obj);
+    IGTallRescue(my);
 
     // The buttons come last, once the text is in place. The text of a page
     // after an answer gets a new layout of the window (IGSetText), which
