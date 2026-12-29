@@ -321,3 +321,11 @@ MSG_SENT
 MSG_COPIEDCONTENTS
 Kopierat innehållet i '%s' till '%s'.\n
 ; Copied the contents of '%s' to '%s'.\n
+;
+MSG_PLEASECONFIRM
+Vänligen bekräfta...
+; Please confirm...
+;
+MSG_SUREABORT
+Är du säker på att du vill avbryta?
+; Are you sure you want to abort?

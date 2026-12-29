@@ -98,6 +98,8 @@ typedef enum
     S_MUIV, /* "%s, version %d or newer" */
     S_RXSN, /* "Sent '%s' to '%s'.\n" */
     S_CPYC, /* "Copied the contents of '%s' to '%s'.\n" */
+    S_PCNF, /* "Please confirm..." */
+    S_QABT, /* "Are you sure you want to abort?" */
 
     // Out of range.
     S_GONE,
