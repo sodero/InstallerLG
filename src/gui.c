@@ -260,6 +260,12 @@ CLASS_DEF(IG)
     Object *Tall, *TallVirt, *TallText;
     bool TallOn;
 
+    // The pager below the text is hidden, while a tall text on a bare page
+    // has its room (IGBare). Kept here, not read back: with get() of
+    // MUIA_ShowMe, the box got the pager's room twice on 3.9, and the window
+    // was too tall for the screen (the test machine, 551a0b7).
+    bool PagerOff;
+
     // String buffer.
     char Buf[1 << 10];
 
@@ -1551,11 +1557,9 @@ static LONG IGTallRoom(struct IGData *my, size_t lines)
     // What the text has now: the text, or the box. And the pager, unless a
     // bare page before hid it.
     Object *now = my->TallOn ? my->Tall : my->Text;
-    IPTR shown = TRUE;
-    get(my->Top, MUIA_ShowMe, &shown);
     LONG pager = _minheight(my->Top),
          rest = _minheight((Object *) root) - _minheight(now) -
-                (shown ? pager : 0) + (IGBare(my) ? 0 : pager +
+                (my->PagerOff ? 0 : pager) + (IGBare(my) ? 0 : pager +
                 (LONG) IGRows(my) * (lh + 4)),
          over = win->Height - _height((Object *) root),
          room = win->WScreen->Height - win->WScreen->BarHeight - 1 - over -
@@ -1693,6 +1697,7 @@ static void IGSetText(struct IGData *my, const char *txt, bool fresh)
             set(my->TallText, MUIA_Text_Contents, txt);
             set(my->TallVirt, MUIA_Virtgroup_Top, 0);
             set(my->Top, MUIA_ShowMe, bare ? FALSE : TRUE);
+            my->PagerOff = bare;
             DoMethod((Object *) root, MUIM_Group_ExitChange);
         }
         else
@@ -1703,6 +1708,7 @@ static void IGSetText(struct IGData *my, const char *txt, bool fresh)
             set(my->TallText, MUIA_Text_Contents, room ? txt : "");
             set(my->TallVirt, MUIA_Virtgroup_Top, 0);
             set(my->Top, MUIA_ShowMe, room && bare ? FALSE : TRUE);
+            my->PagerOff = room && bare;
             set(room ? my->Tall : my->Text, MUIA_ShowMe, TRUE);
         }
 
@@ -7005,7 +7011,7 @@ DISPATCH(IGTall)
     // Scrollgroup asks for a few lines only.
     if(msg->MethodID == MUIM_AskMinMax)
     {
-        struct IGTallData *my = INST_DATA(cls, obj);
+        const struct IGTallData *my = INST_DATA(cls, obj);
         struct MUI_MinMax *mm = ((struct MUIP_AskMinMax *) msg)->MinMaxInfo;
 
         if(mm->MinHeight < my->Least)
