@@ -142,8 +142,14 @@ read will do; on a screen of 256 colors or less it gets the pens that
 are left, so an (effect) before it leaves it fewer. A picture larger
 than the screen shows its middle. "fit" and "fill" need a
 picture.datatype that can scale (V45 or later, as in AmigaOS 3.9);
-with an older one the picture is shown at its own size. Each
-(backdrop) replaces the picture before. It returns 1, or 0 if the
+with an older one the picture is shown at its own size. On MorphOS,
+AROS and AmigaOS 4, a picture with an alpha channel, such as a PNG,
+is mixed with what is under it on a true color screen mode (24 or 32
+bits): a pixel of 50% alpha lets the effect's gradient show through at
+half strength. Everywhere else it is drawn as the system's datatype
+draws it, covering what is under it, as are a mask and a transparent
+color.
+Each (backdrop) replaces the picture before. It returns 1, or 0 if the
 picture isn't there or can't be shown; that, and an unknown mode,
 doesn't stop the script unless \@strict is set (an unknown mode is
 then "center"). In the Shell (NOGUI) nothing is shown. The CBM
