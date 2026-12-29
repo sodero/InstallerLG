@@ -3927,8 +3927,10 @@ static BOOL h_media_open(Object *obj, struct IGData *my, struct IGMedia *med,
         DoMethod(_app(obj), MUIM_Application_AddInputHandler, &my->MediaInput);
     }
 
-    // The media's own size, used when the script gives none.
-    ULONG nmw = 0, nmh = 0;
+    // The media's own size, used when the script gives none. As IPTR: a
+    // datatype stores an attribute as one, 8 bytes on AROS x86_64, where
+    // two ULONGs got 12 bytes written over 8.
+    IPTR nmw = 0, nmh = 0;
     struct TagItem nmt[] =
     {
         { DTA_NominalHoriz, (IPTR) &nmw },
