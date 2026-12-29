@@ -5652,6 +5652,10 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         wxs ? MUIA_Window_Width : TAG_IGNORE, wxs,
         wxs ? MUIA_Window_Height : TAG_IGNORE, wys,
         MUIA_Window_Menustrip, mn,
+        // Esc does nothing, as in the CBM installer: MUI's keystroke for
+        // closing a window (Esc unless the user's MUI settings say otherwise)
+        // ended the install at once (#26, the test machine's probe of 44.10).
+        MUIA_Window_DisableKeys, MUIKEYF_WINDOW_CLOSE,
         scr ? MUIA_Window_Screen : TAG_IGNORE, scr,
         MUIA_Window_RootObject, MUI_NewObject(
             MUIC_Group,
@@ -5971,6 +5975,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
         wxs ? MUIA_Window_Width : TAG_IGNORE, wxs,
         wxs ? MUIA_Window_Height : TAG_IGNORE, wys,
         MUIA_Window_Menustrip, mn,
+        MUIA_Window_DisableKeys, MUIKEYF_WINDOW_CLOSE,
         scr ? MUIA_Window_Screen : TAG_IGNORE, scr,
         TAG_END
     );
