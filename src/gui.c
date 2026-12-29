@@ -280,6 +280,10 @@ CLASS_DEF(IG)
     // or NULL when they are in one, on the page itself.
     Object *Columns;
 
+    // The spaces left and right of Empty, that centre what's in it; they give
+    // the columns all the width (h_spread).
+    Object *Around[2];
+
     // The radio buttons of a long ASKCHOICE, in columns (h_choices), and how
     // many; none when the choices are in one, MUI's radio class.
     Object *Choice[32];
@@ -4715,17 +4719,20 @@ static Object *h_columns(Object **one, size_t vis, size_t cnt)
 
 //------------------------------------------------------------------------------
 // h_spread - [PRIVATE] Let the group that holds the choices of ASKCHOICE and
-//            ASKOPTIONS (my->Empty) take the page's width, nearly all of it,
-//            for the columns (h_columns), or take its share as before, beside
-//            the space left and right of it, when they're gone. Before
-//            MUIM_Group_ExitChange, which lays the page out again.
+//            ASKOPTIONS (my->Empty) take all of the page's width for the
+//            columns (h_columns), the spaces left and right of it none
+//            (my->Around), so that the columns' own spaces are the margins,
+//            as wide as the gaps between them; or give those spaces back
+//            their share, to centre the choices, when the columns are gone.
+//            Before MUIM_Group_ExitChange, which lays the page out again.
 // Input:     my - The window's data.
 //            on - The columns are there.
 // Return:    -
 //------------------------------------------------------------------------------
 static void h_spread(struct IGData *my, bool on)
 {
-    set(my->Empty, MUIA_HorizWeight, on ? 10000 : 100);
+    set(my->Around[0], MUIA_HorizWeight, on ? 0 : 100);
+    set(my->Around[1], MUIA_HorizWeight, on ? 0 : 100);
 }
 
 //------------------------------------------------------------------------------
@@ -5537,7 +5544,7 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
 {
     // Temp widgets.
     Object *el, *ul, *fp, *pr, *st, *nm, *bp, *em, *tx, *ls, *lg, *tp, *af,
-        *ys, *no, *ya, *ab, *ao, *ar, *yn, *kp = NULL, *lv = NULL;
+        *ys, *no, *ya, *ab, *ao, *ar, *yn, *el0, *el1, *kp = NULL, *lv = NULL;
 
     // Radio button strings.
     static const char *lev[4], *pre[3], *log[3];
@@ -5778,7 +5785,8 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                         MUIC_Group,
                         MUIA_Group_Horiz, TRUE,
                         MUIA_VertWeight, 0,
-                        MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
+                        MUIA_Group_Child, el0 = (Object *) MUI_MakeObject(
+                            MUIO_HSpace, 0),
                         // The radio buttons and checkboxes of (askchoice) and
                         // (askoptions) go below this, which holds the group
                         // open while empty and doesn't stretch.
@@ -5790,7 +5798,8 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                                 MUIA_VertWeight, 0,
                                 TAG_END),
                             TAG_END),
-                        MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_HSpace, 0),
+                        MUIA_Group_Child, el1 = (Object *) MUI_MakeObject(
+                            MUIO_HSpace, 0),
                         TAG_END),
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
@@ -5819,9 +5828,22 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
                 MUIA_Group_Child, MUI_NewObject(
                     MUIC_Group,
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
+                    // The file or drawer gadget of ASKFILE / ASKDIR goes in
+                    // this, beside a space with no height that can be as wide
+                    // as the window. Empty, the group could be no wider than
+                    // nothing, and a page group no wider than the least wide
+                    // of its pages can be (MUI 3.8 and Zune alike): every
+                    // page was as narrow as the widest page had to be, with
+                    // window grey left and right of it (#411: 41 px each side
+                    // of ASKOPTIONS' columns on 3.9, 32 of the file list).
                     MUIA_Group_Child, af = MUI_NewObject(
                         MUIC_Group,
                         MUIA_VertWeight, 0,
+                        MUIA_Group_Spacing, 0,
+                        MUIA_Group_Child, MUI_NewObject(
+                            MUIC_Rectangle,
+                            MUIA_VertWeight, 0,
+                            TAG_END),
                         TAG_END),
                     MUIA_Group_Child, (Object *) MUI_MakeObject(MUIO_VSpace, 0),
                     TAG_END),
@@ -6016,6 +6038,8 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
             my->Bottom = bp;
             Buttons = bp;
             my->Empty = em;
+            my->Around[0] = el0;
+            my->Around[1] = el1;
             my->Abort = ab;
             my->Text = tx;
             my->List = ls;
