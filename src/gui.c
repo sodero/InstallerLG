@@ -785,10 +785,11 @@ struct MUIP_IG_GetWindowProp
 // The check boxes of ASKOPTIONS and the radio buttons of a long ASKCHOICE are
 // as tall as their text, as in 44.10, but on MorphOS: its MUI stretches their
 // picture to that height and not its width, so a box is too narrow and its
-// tick too tall with a font taller than the picture (#415). There they keep
-// their own size, in the middle of the row.
+// tick too tall with a font taller than the picture (#415), and at their own
+// size they're drawn for topaz/8, flat beside a taller font (#418). There
+// they're scaled to the font, both ways (MUIA_Image_FontMatch).
 #ifdef __MORPHOS__
-# define G_IMAGE_TALL            TAG_IGNORE
+# define G_IMAGE_TALL            MUIA_Image_FontMatch
 #else
 # define G_IMAGE_TALL            MUIA_Image_FreeVert
 #endif
