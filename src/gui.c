@@ -1074,14 +1074,16 @@ static IPTR IGInput(Object *obj, IPTR *sig)
         ret = h_close(obj, sig) ? (IPTR) MUIV_Application_ReturnID_Quit : 0;
     }
     // A page's Abort button, clicked: the CBM installer asks first, as on its
-    // close gadget (the test machine's probe of 44.10 on #12; in 44.10 the
-    // user's abort goes through the question at the next statement). Not
-    // the Abort of an (abort) page, which only ends what is ending, nor the
-    // button where it reads Back. A button that an ARexx command pressed
-    // (my->Pressed, above) isn't asked about: the client answers for the
-    // user.
+    // close gadget (the test machine's probes of 44.10 on #12 and #429; in
+    // 44.10 the user's abort goes through the question at the next
+    // statement), the copy page's too, where No copies on. Not the Abort of
+    // an (abort) page (B_ABORT, as the copy page's, when nothing copies),
+    // which only ends what is ending, nor the button where it reads Back. A
+    // button that an ARexx command pressed (my->Pressed, above) isn't asked
+    // about: the client answers for the user.
     else if((ret == MUIV_IG_Abort || ret == MUIV_IG_AbortYes ||
-             ret == MUIV_IG_AbortRun) && !pressed)
+             ret == MUIV_IG_AbortRun || (ret == MUIV_IG_AbortOnly &&
+             Copying)) && !pressed)
     {
         Object *but = (Object *) DoMethod(obj, MUIM_FindUData, ret);
         IPTR txt = 0;
