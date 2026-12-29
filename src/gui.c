@@ -590,6 +590,7 @@ struct MUIP_IG_Backdrop
     IPTR Mode;
 };
 
+#ifdef LG_FX_RGB
 // A (backdrop) picture with an alpha channel, mixed with what's under it
 // (h_bd_alpha): its datatype object; its own size, the size it's shown at
 // and the first pixel shown of that; where it goes on the window and how
@@ -601,6 +602,7 @@ struct bd_mix
     bool tile;
     UBYTE *row, *out;
 };
+#endif /* LG_FX_RGB */
 
 //------------------------------------------------------------------------------
 // IG - ShowPicture parameters
@@ -3494,8 +3496,7 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
          ph = bmh->bmh_Height;
     struct RastPort *rp = my->Win->RPort;
     bool tile = msg->Mode == G_BD_TILE;
-    struct bd_mix mix = { dto, pw, ph, pw, ph, 0, 0, 0, 0, 0, 0, tile, NULL,
-                          NULL };
+    UBYTE *row = NULL;
 
 #ifdef LG_FX_RGB
     // A picture with an alpha channel is mixed with what's under it on a
@@ -3525,8 +3526,7 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
                GetCyberMapAttr(rp->BitMap, CYBRMATTR_BPPIX) == 4;
 
     h_rgb_close();
-    mix.row = rgb ? malloc(((size_t) pw + (size_t) w) * 4) : NULL;
-    mix.out = mix.row ? mix.row + (size_t) pw * 4 : NULL;
+    row = rgb ? malloc(((size_t) pw + (size_t) w) * 4) : NULL;
 #endif /* LG_FX_RGB */
 
     // Scaled to the window's width or height: the one that keeps the aspect
@@ -3544,7 +3544,7 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
         };
 
         if(scl.ps_NewWidth && scl.ps_NewHeight &&
-           (mix.row || DoMethodA(dto, (Msg) &scl)))
+           (row || DoMethodA(dto, (Msg) &scl)))
         {
             pw = (LONG) scl.ps_NewWidth;
             ph = (LONG) scl.ps_NewHeight;
@@ -3566,13 +3566,13 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
 
     if(!bm)
     {
-        free(mix.row);
+        free(row);
         DisposeDTObject(dto);
         return G_FALSE;
     }
 
     // Not past the bitmap, unless it's mixed.
-    if(!mix.row)
+    if(!row)
     {
         LONG bw = (LONG) GetBitMapAttr(bm, BMA_WIDTH),
              bh = (LONG) GetBitMapAttr(bm, BMA_HEIGHT);
@@ -3594,7 +3594,7 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
     // What this one doesn't cover of the last one, and what shows through
     // it: the gradient again, all of it, as the pens under the last picture
     // aren't known (see below), or the window's background.
-    if(my->BackOn && (dw < w || dh < h || mix.row))
+    if(my->BackOn && (dw < w || dh < h || row))
     {
         if(my->FxSet)
         {
@@ -3614,17 +3614,17 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
     }
 
 #ifdef LG_FX_RGB
-    if(mix.row)
+    if(row)
     {
         // Mixed, from the upper left corner when tiled, else in the middle.
-        mix.pw = pw;
-        mix.ph = ph;
-        mix.sx = tile ? 0 : (pw - dw) / 2;
-        mix.sy = tile ? 0 : (ph - dh) / 2;
-        mix.dx = tile ? 0 : (w - dw) / 2;
-        mix.dy = tile ? 0 : (h - dh) / 2;
-        mix.dw = dw;
-        mix.dh = dh;
+        LONG sw = (LONG) bmh->bmh_Width;
+        struct bd_mix mix =
+        {
+            dto, sw, (LONG) bmh->bmh_Height, pw, ph,
+            tile ? 0 : (pw - dw) / 2, tile ? 0 : (ph - dh) / 2,
+            tile ? 0 : (w - dw) / 2, tile ? 0 : (h - dh) / 2, dw, dh, tile,
+            row, row + (size_t) sw * 4
+        };
 
         if(h_rgb_open(false) == 1)
         {
@@ -3632,7 +3632,7 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
         }
 
         h_rgb_close();
-        free(mix.row);
+        free(row);
     }
     else
 #endif /* LG_FX_RGB */
