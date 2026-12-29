@@ -121,12 +121,13 @@ void ui_query_window(int32_t *width, int32_t *height, int32_t *upper,
 // Name:        ui_backdrop
 // Description: Show a picture on the installer's screen, behind its window.
 // Input:       const char *pic:    The picture.
+//              int32_t mod:        G_BD_* mode.
 // Return:      G_TRUE if shown or there's nothing to show it on, G_FALSE if
 //              it couldn't be shown.
 //------------------------------------------------------------------------------
-inp_t ui_backdrop(const char *pic)
+inp_t ui_backdrop(const char *pic, int32_t mod)
 {
-    return UI(gui_backdrop(pic), tui_backdrop(pic));
+    return UI(gui_backdrop(pic, mod), tui_backdrop(pic, mod));
 }
 
 //------------------------------------------------------------------------------

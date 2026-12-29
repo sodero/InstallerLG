@@ -5032,7 +5032,7 @@ yyreduce:
 
   case 321: /* backdrop: '(' BACKDROP vs ')'  */
 #line 726 "../src/parser.y"
-                                                 { (yyval.e) = h_cmd(scanner, "backdrop", LINE, n_backdrop, (yyvsp[-1].e), 1, 1, NUMBER, O_NONE); }
+                                                 { (yyval.e) = h_cmd(scanner, "backdrop", LINE, n_backdrop, (yyvsp[-1].e), 1, 2, NUMBER, O_NONE); }
 #line 5037 "parser.c"
     break;
 
