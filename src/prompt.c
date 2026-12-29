@@ -253,7 +253,7 @@ entry_p n_askchoice(entry_p contxt)
     }
 
     // Prompt user.
-    inp_t grc = ui_choice(prt, hlp, chs, sel, back != false, &res);
+    inp_t grc = ui_choice(prt, hlp, chs, off, sel, back != false, &res);
 
     // The number of the choice selected, or the default if none was. Don't
     // trust the GUI.
