@@ -22,6 +22,13 @@
         (set #copy_same_hlp_str "")
         (set #cat_str "Welche Kataloge sollen installiert werden?")
         (set #cat_hlp_str "")
+        (set #mode_str "InstallerLG installieren oder deinstallieren?")
+        (set #install_str "Installieren")
+        (set #uninstall_str "Deinstallieren")
+        (set #undest_str "In welchem Verzeichnis ist InstallerLG installiert?")
+        (set #restored_str "InstallerLG ist deinstalliert, und der Installer, der vorher da war, ist wiederhergestellt.")
+        (set #removed_str "InstallerLG ist deinstalliert.")
+        (set #nothing_str "Hier gibt es kein InstallerLG zum Deinstallieren.")
     )
 (if (or (= @language "italiano") (= @language "italian"))
     (
@@ -32,6 +39,13 @@
         (set #copy_same_hlp_str "")
         (set #cat_str "Quale lingua si desidera installare?")
         (set #cat_hlp_str "")
+        (set #mode_str "Installare o disinstallare InstallerLG?")
+        (set #install_str "Installa")
+        (set #uninstall_str "Disinstalla")
+        (set #undest_str "In quale directory и installato InstallerLG?")
+        (set #restored_str "InstallerLG и stato disinstallato, e l'Installer che c'era prima и stato ripristinato.")
+        (set #removed_str "InstallerLG и stato disinstallato.")
+        (set #nothing_str "Qui non c'и nessun InstallerLG da disinstallare.")
     )
 (if (= @language "russian")
     (
@@ -42,6 +56,13 @@
         (set #copy_same_hlp_str "")
         (set #cat_str "Какие языковые каталоги надо установить?")
         (set #cat_hlp_str "")
+        (set #mode_str "Установить или удалить InstallerLG?")
+        (set #install_str "Установить")
+        (set #uninstall_str "Удалить")
+        (set #undest_str "В каком каталоге установлен InstallerLG?")
+        (set #restored_str "InstallerLG удалён, и прежний Installer восстановлен.")
+        (set #removed_str "InstallerLG удалён.")
+        (set #nothing_str "Здесь нет InstallerLG для удаления.")
     )
 (if (or (= @language "svenska") (= @language "swedish"))
     (
@@ -52,6 +73,13 @@
         (set #copy_same_hlp_str "")
         (set #cat_str "Vilka kataloger ska installeras?")
         (set #cat_hlp_str "")
+        (set #mode_str "Installera eller avinstallera InstallerLG?")
+        (set #install_str "Installera")
+        (set #uninstall_str "Avinstallera")
+        (set #undest_str "I vilken katalog дr InstallerLG installerad?")
+        (set #restored_str "InstallerLG дr avinstallerad, och den Installer som fanns dдr fцrut дr tillbaka.")
+        (set #removed_str "InstallerLG дr avinstallerad.")
+        (set #nothing_str "Hдr finns ingen InstallerLG att avinstallera.")
     )
 ; else
     (
@@ -62,12 +90,88 @@
         (set #copy_same_hlp_str "")
         (set #cat_str "Which catalogs to install?")
         (set #cat_hlp_str "")
+        (set #mode_str "Install or uninstall InstallerLG?")
+        (set #install_str "Install")
+        (set #uninstall_str "Uninstall")
+        (set #undest_str "In which directory is InstallerLG installed?")
+        (set #restored_str "InstallerLG is uninstalled, and the Installer that was there before is back.")
+        (set #removed_str "InstallerLG is uninstalled.")
+        (set #nothing_str "There is no InstallerLG to uninstall here.")
     )))))
 
 ;---------------------------------------------------------------------------------------------------------------------------------------------
 ; Welcome
 ;---------------------------------------------------------------------------------------------------------------------------------------------
 (welcome #welcome_str)
+
+;---------------------------------------------------------------------------------------------------------------------------------------------
+; Install or uninstall (#30)
+;---------------------------------------------------------------------------------------------------------------------------------------------
+; The Installer that InstallerLG replaces is kept in the same directory under this name, and an uninstall puts it back.
+(set #app-old "Installer.beforeLG")
+
+; Index to language helper.
+(procedure to_lang index native
+    (if (= native 1)
+        (select index "deutsch" "italiano" "russian" "svenska" "")
+        (select index "german"  "italian"  "russian" "swedish" "")
+    )
+)
+
+(if (= 1 (askchoice (prompt #mode_str) (help "") (choices #install_str #uninstall_str) (default 0)))
+    (
+        (set @default-dest
+            (askdir
+                (prompt #undest_str)
+                (help "")
+                (default @default-dest)
+            )
+        )
+        (set #bin (tackon @default-dest #app-bin) #old (tackon @default-dest #app-old))
+        (set #done #nothing_str)
+
+        ; Only what an install left: the Installer it replaced, or an empty file if there was none. Without either, InstallerLG wasn't
+        ; installed here by this script, or an older one replaced the Installer without keeping it: deleting it would leave none.
+        (if (exists #old)
+            (
+                ; Ours, only in the directory itself: in a multi-assign such as MorphOS's C:, the one further on is the system's.
+                (if (and (= (exists #bin) 1) (= (pathonly (expandpath #bin)) (expandpath @default-dest)))
+                    (delete #bin (optional "force"))
+                )
+                (if (> (getsize #old) 0)
+                    (
+                        (rename #old #bin)
+                        (set #done #restored_str)
+                    )
+                    (
+                        (delete #old (optional "force"))
+                        (set #done #removed_str)
+                    )
+                )
+
+                ; The catalogs, under the native and the English name of each language.
+                (if (getassign "LOCALE")
+                    (
+                        (set i 0)
+                        (while (> (strlen (to_lang i 1)) 0)
+                            (set k 0)
+                            (while (< k 2)
+                                (set #catfile (tackon (tackon (tackon (getassign "LOCALE") "Catalogs") (to_lang i k)) "InstallerLG.catalog"))
+                                (if (= (exists #catfile) 1)
+                                    (delete #catfile (optional "force"))
+                                )
+                                (set k (+ k 1))
+                            )
+                            (set i (+ i 1))
+                        )
+                    )
+                )
+            )
+        )
+
+        (exit #done (quiet))
+    )
+)
 
 ;---------------------------------------------------------------------------------------------------------------------------------------------
 ; Choose destination
@@ -91,6 +195,17 @@
     )
 )
 
+; Keep the Installer this replaces (#30), the first time only: a second install replaces InstallerLG. Only one in the directory itself: one
+; further on in a multi-assign, as MorphOS's own in its C:, is only hidden by ours, and comes back when ours is deleted. With none of its
+; own, an empty file in its place tells an uninstall to delete ours and put nothing back.
+(set #bin (tackon @default-dest #app-bin) #old (tackon @default-dest #app-old))
+(if (not (exists #old))
+    (if (and (= (exists #bin) 1) (= (pathonly (expandpath #bin)) (expandpath @default-dest)))
+        (rename #bin #old)
+        (textfile (dest #old))
+    )
+)
+
 ; Copy binary, replacing what's there. Every InstallerLG build has $VER 44.10, as
 ; Commodore's Installer 44.10 has, so (copylib) would keep either of them (#218).
 (copyfiles
@@ -105,14 +220,6 @@
 ;---------------------------------------------------------------------------------------------------------------------------------------------
 (if (getassign "LOCALE")
     (
-        ; Index to language helper.
-        (procedure to_lang index native
-            (if (= native 1)
-                (select index "deutsch" "italiano" "russian" "svenska" "")
-                (select index "german"  "italian"  "russian" "swedish" "")
-            )
-        )
-
         ; Use native names if we're on MorphOS.
         (set i 0 n (= "MorphOS" (database "os")))
 
