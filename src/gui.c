@@ -73,6 +73,14 @@
 #  ifdef __amigaos4__
    struct CyberGfxIFace *ICyberGfx;
 #  endif
+// A (backdrop) picture's alpha channel, mixed with what's under it on a true
+// color screen (24 or 32 bits a pixel), on MorphOS, AROS and AmigaOS 4;
+// everywhere else nothing is done with it: what the system's datatype draws
+// is shown, opaque (the user, 2026-12-29 on IRC, to that proposal: "accepted.
+// go for that"). AmigaOS 3.9's picture.datatype keeps no alpha.
+#  ifndef __amigaos3__
+#   define LG_BD_ALPHA
+#  endif
 #  ifdef __amigaos3__
 #   include <proto/Picasso96.h>
    struct Library *P96Base;
@@ -590,7 +598,7 @@ struct MUIP_IG_Backdrop
     IPTR Mode;
 };
 
-#ifdef LG_FX_RGB
+#ifdef LG_BD_ALPHA
 // A (backdrop) picture with an alpha channel, mixed with what's under it
 // (h_bd_alpha): its datatype object; its own size, the size it's shown at
 // and the first pixel shown of that; where it goes on the window and how
@@ -602,7 +610,7 @@ struct bd_mix
     bool tile;
     UBYTE *row, *out;
 };
-#endif /* LG_FX_RGB */
+#endif /* LG_BD_ALPHA */
 
 //------------------------------------------------------------------------------
 // IG - ShowPicture parameters
@@ -2600,19 +2608,16 @@ static void h_fx_rows(struct RastPort *rp, bool cgx, UBYTE *px, int bpr,
 //              with a cybergraphics.library of its own, and its own calls take
 //              the bitmap's format, which needs no converting. Opened here on
 //              AmigaOS 3 and 4, elsewhere by the start-up code.
-// Input:       bool p96:   Picasso96 first; else cybergraphics.library only.
+// Input:       -
 // Return:      int:    1 cybergraphics.library, 2 Picasso96, 0 neither.
 //------------------------------------------------------------------------------
-static int h_rgb_open(bool p96)
+static int h_rgb_open(void)
 {
 # ifdef __amigaos3__
-    P96Base = p96 ? OpenLibrary("Picasso96API.library", 2) : NULL;
+    P96Base = OpenLibrary("Picasso96API.library", 2);
     CyberGfxBase = P96Base ? NULL : OpenLibrary("cybergraphics.library", 41);
 # elif defined(__amigaos4__)
     CyberGfxBase = OpenLibrary("cybergraphics.library", 41);
-# endif
-# ifndef __amigaos3__
-    (void) p96;
 # endif
 # ifdef __amigaos4__
     ICyberGfx = CyberGfxBase ? (struct CyberGfxIFace *)
@@ -2688,7 +2693,7 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
     }
 
     // cybergraphics.library or Picasso96 (h_rgb_open).
-    int lib = h_rgb_open(true);
+    int lib = h_rgb_open();
     bool cgx = lib == 1, any = lib != 0;
 
     // The colors of the steps, then rows of pixels.
@@ -2846,16 +2851,17 @@ static bool h_fx_rgb(struct Window *win, const struct MUIP_IG_Effect *msg)
     h_rgb_close();
     return tab != NULL;
 }
+#ifdef LG_BD_ALPHA
 //------------------------------------------------------------------------------
 // Name:        h_bd_alpha
 // Description: Draw a picture that has an alpha channel over what's on the
-//              window, for (backdrop), on a screen of 32 bits a pixel: each
-//              pixel is mixed with the one under it by its alpha.
+//              window, for (backdrop), on a true color screen (24 or 32 bits a
+//              pixel): each pixel is mixed with the one under it by its alpha.
 //              The picture is read from its datatype at its own size, a row at
 //              a time, as ARGB (PDTM_READPIXELARRAY), and shown at another one
 //              by taking the nearest pixel; what's under it is read and written
 //              a row at a time too, as ARGB, by cybergraphics.library
-//              (h_rgb_open(false)).
+//              (h_rgb_open()).
 // Input:       struct RastPort *rp:        The backdrop's RastPort.
 //              const struct bd_mix *mix:   The picture and where it goes.
 // Return:      -
@@ -2947,6 +2953,7 @@ static bool h_bd_has_alpha(Object *dto, UBYTE *row, LONG sw, LONG sh)
 
     return false;
 }
+#endif /* LG_BD_ALPHA */
 
 #endif /* LG_FX_RGB */
 
@@ -3473,8 +3480,9 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 //              middle. A picture larger than the window shows its middle; one
 //              the datatype can't scale (picture.datatype before V45) is
 //              shown at its own size. A picture with an alpha channel is
-//              mixed with what's under it on a screen of 32 bits a pixel
-//              (h_bd_alpha), scaled here; elsewhere it's opaque, as a mask or
+//              mixed with what's under it on a true color screen, on
+//              MorphOS, AROS and AmigaOS 4 (h_bd_alpha, LG_BD_ALPHA), scaled
+//              here; elsewhere it's as the datatype draws it, as a mask or
 //              a transparent color is everywhere. A picture replaces the last
 //              one: where it doesn't cover the window, or shows what's under
 //              it, the last (effect)'s gradient is drawn again, or without one
@@ -3535,12 +3543,11 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
     bool tile = msg->Mode == G_BD_TILE;
     UBYTE *row = NULL;
 
-#ifdef LG_FX_RGB
-    // A picture with an alpha channel is mixed with what's under it on a
-    // screen of 32 bits a pixel (h_bd_alpha), with cybergraphics.library, and
-    // a row of it and a row of the window for that. Elsewhere it's drawn as
-    // the others, opaque (the user, 2026-12-29 on IRC: "only support alpha
-    // for 32-bit argb modes").
+#ifdef LG_BD_ALPHA
+    // A picture with an alpha channel is mixed with what's under it on a true
+    // color screen (h_bd_alpha, LG_BD_ALPHA), with
+    // cybergraphics.library, and a row of it and a row of the window for
+    // that. Elsewhere it's drawn as the others, opaque.
     ULONG alp = bmh->bmh_Masking == mskHasAlpha ? TRUE : FALSE;
 # ifdef PDTA_AlphaChannel
     struct TagItem att[] =
@@ -3559,12 +3566,12 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
     // gradient again below opens and closes it on its own.
     bool rgb = alp && GetBitMapAttr(rp->BitMap, BMA_DEPTH) >= 24 &&
                !(GetBitMapAttr(rp->BitMap, BMA_FLAGS) & BMF_STANDARD) &&
-               h_rgb_open(false) == 1 &&
-               GetCyberMapAttr(rp->BitMap, CYBRMATTR_BPPIX) == 4;
+               h_rgb_open() == 1 &&
+               GetCyberMapAttr(rp->BitMap, CYBRMATTR_BPPIX) >= 3;
 
     h_rgb_close();
     row = rgb ? malloc(((size_t) pw + (size_t) w) * 4) : NULL;
-#endif /* LG_FX_RGB */
+#endif /* LG_BD_ALPHA */
 
     // Remapped to the screen, then the result. To be mixed, it's laid out
     // first too, as the others, before its pixels are read, and mixed only if
@@ -3578,7 +3585,7 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
         { TAG_DONE, 0 }
     };
 
-#ifdef LG_FX_RGB
+#ifdef LG_BD_ALPHA
     if(row)
     {
         DoDTMethodA(dto, NULL, NULL, (Msg) &lay);
@@ -3589,7 +3596,7 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
             row = NULL;
         }
     }
-#endif /* LG_FX_RGB */
+#endif /* LG_BD_ALPHA */
 
     // Scaled to the window's width or height: the one that keeps the aspect
     // and fits in the window (fit) or covers it (fill). By the datatype, or
@@ -3669,7 +3676,7 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
         }
     }
 
-#ifdef LG_FX_RGB
+#ifdef LG_BD_ALPHA
     if(row)
     {
         // Mixed, from the upper left corner when tiled, else in the middle.
@@ -3682,7 +3689,7 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
             row, row + (size_t) sw * 4
         };
 
-        if(h_rgb_open(false) == 1)
+        if(h_rgb_open() == 1)
         {
             h_bd_alpha(rp, &mix);
         }
@@ -3691,7 +3698,7 @@ MUIDSP IGBackdrop(Class *cls, Object *obj, const struct MUIP_IG_Backdrop *msg)
         free(row);
     }
     else
-#endif /* LG_FX_RGB */
+#endif /* LG_BD_ALPHA */
     if(tile)
     {
         // Whole pictures from the upper left corner, cut at the edges.
