@@ -722,8 +722,8 @@ xor:            '(' XOR vs ')'                   { $$ = h_cmd(scanner, "XOR", LI
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* media.c|h                                                                                                                                                                            */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-/* (backdrop <picture>) is an InstallerLG extension: a picture on the installer's screen, behind its window, refer to n_backdrop().                                           */
-backdrop:       '(' BACKDROP vs ')'              { $$ = h_cmd(scanner, "backdrop", LINE, n_backdrop, $3, 1, 1, NUMBER, O_NONE); };
+/* (backdrop <picture> [<mode>]) is an InstallerLG extension: a picture on the installer's screen, behind its window, refer to n_backdrop().                                  */
+backdrop:       '(' BACKDROP vs ')'              { $$ = h_cmd(scanner, "backdrop", LINE, n_backdrop, $3, 1, 2, NUMBER, O_NONE); };
 /* (closemedia) without a value is a count error when it runs, as in 44.10 (which names it SETMEDIA there): too few values is an error then, more are ignored.                          */
 closemedia:     '(' CLOSEMEDIA vs ')'            { $$ = h_cmd(scanner, "closemedia", LINE, n_closemedia, $3, 1, -1, STRING, O_NONE | CBM); };
 effect:         '(' EFFECT pp pp ')'   	         { $$ = new_native(DBG_ALLOC(strdup("effect")), LINE, n_effect, merge($3, $4), NUMBER); };

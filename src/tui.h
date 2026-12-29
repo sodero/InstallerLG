@@ -21,7 +21,7 @@ void tui_copyfiles_end(void);
 void tui_effect(int32_t eff, int32_t cl1, int32_t cl2);
 void tui_query_screen(int32_t *width, int32_t *height, int32_t *depth, int32_t *colors);
 void tui_query_window(int32_t *width, int32_t *height, int32_t *upper, int32_t *lower, int32_t *left, int32_t *right);
-inp_t tui_backdrop(const char *pic);
+inp_t tui_backdrop(const char *pic, int32_t mod);
 inp_t tui_closemedia(int32_t mid);
 inp_t tui_setmedia(int32_t mid, int32_t act, const char *par,
                    const int32_t *val);
