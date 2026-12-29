@@ -4583,9 +4583,12 @@ MUIDSP IGAbort(Class *cls, Object *obj, struct MUIP_IG_Abort *msg)
 //             too; then the ones shown go down the first column and on to
 //             the next, so that a hidden one leaves a column short (#411: 15
 //             choices with one hidden are 8 + 6). The columns are spread over
-//             the width, with space around them, as in 44.10, and a short
-//             one keeps its rows at the top: the choices mustn't take any of
-//             the space (MUIA_HorizWeight and MUIA_VertWeight 0).
+//             the width, as in 44.10: the space left and right of them and
+//             between them is the same, and the columns and the choices take
+//             none of it (MUIA_HorizWeight 0), nor do the choices take any
+//             of the height, so a short column keeps its rows at the top
+//             (MUIA_VertWeight 0). For the width, the group they're put in
+//             (my->Empty) has to take the page's (h_spread).
 // Input:      one - The choices shown, in order.
 //             vis - How many.
 //             cnt - How many choices there are, hidden ones included, more
@@ -4609,7 +4612,8 @@ static Object *h_columns(Object **one, size_t vis, size_t cnt)
 
         if(!bad && ndx < col)
         {
-            box[ndx] = (Object *) MUI_NewObject(MUIC_Group, TAG_END);
+            box[ndx] = (Object *) MUI_NewObject(MUIC_Group,
+                                                MUIA_HorizWeight, 0, TAG_END);
             end[ndx] = (Object *) MUI_MakeObject(MUIO_VSpace, 0);
             bad = !box[ndx] || !end[ndx];
         }
@@ -4654,6 +4658,21 @@ static Object *h_columns(Object **one, size_t vis, size_t cnt)
 
     DoMethod(grp, OM_ADDMEMBER, spc[col]);
     return grp;
+}
+
+//------------------------------------------------------------------------------
+// h_spread - [PRIVATE] Let the group that holds the choices of ASKCHOICE and
+//            ASKOPTIONS (my->Empty) take the page's width, nearly all of it,
+//            for the columns (h_columns), or take its share as before, beside
+//            the space left and right of it, when they're gone. Before
+//            MUIM_Group_ExitChange, which lays the page out again.
+// Input:     my - The window's data.
+//            on - The columns are there.
+// Return:    -
+//------------------------------------------------------------------------------
+static void h_spread(struct IGData *my, bool on)
+{
+    set(my->Empty, MUIA_HorizWeight, on ? 10000 : 100);
 }
 
 //------------------------------------------------------------------------------
@@ -4847,8 +4866,9 @@ MUIDSP IGRadio(Class *cls, Object *obj, struct MUIP_IG_Radio *msg)
                     set(my->Abort, MUIA_Text_Contents, tr(S_BACK));
                 }
 
-                // Add radio buttons.
+                // Add radio buttons, the columns over the width.
                 DoMethod(my->Empty, OM_ADDMEMBER, r);
+                h_spread(my, my->Choices != 0);
 
                 // We're done adding things.
                 DoMethod(my->Empty, MUIM_Group_ExitChange);
@@ -4869,6 +4889,7 @@ MUIDSP IGRadio(Class *cls, Object *obj, struct MUIP_IG_Radio *msg)
                 {
                     // Remove radio buttons.
                     DoMethod(my->Empty, OM_REMMEMBER, r);
+                    h_spread(my, false);
 
                     // We're done removing things.
                     DoMethod(my->Empty, MUIM_Group_ExitChange);
@@ -5256,6 +5277,7 @@ MUIDSP IGCheckBoxes(Class *cls, Object *obj, struct MUIP_IG_CheckBoxes *msg)
     if(my->Columns)
     {
         DoMethod(my->Empty, OM_ADDMEMBER, my->Columns);
+        h_spread(my, true);
     }
     else
     {
@@ -5298,6 +5320,7 @@ MUIDSP IGCheckBoxes(Class *cls, Object *obj, struct MUIP_IG_CheckBoxes *msg)
         if(my->Columns)
         {
             DoMethod(my->Empty, OM_REMMEMBER, my->Columns);
+            h_spread(my, false);
         }
         else
         {
