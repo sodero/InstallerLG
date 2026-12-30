@@ -91,6 +91,14 @@ The return code is 0 (OK) if the script is valid, 5 (WARN) if it is
 valid but there are warnings, 10 (ERROR) on syntax errors and 20
 (FAIL) if the script can't be read.
 
+An installation's return code tells a Shell script how it ended: 0
+(OK) if the script ran to its end or to an (exit), 5 (WARN) if the user
+aborted it, 10 (ERROR) if an error or an (abort) stopped it, and 20
+(FAIL) if nothing was run: a syntax error, a script that can't be read
+or no GUI. Errors that (trap) catches don't count. At the Shell's
+default FAILAT 10, a script goes on after the user's abort and stops
+after a failed installation. The CBM Installer returns 0 in all cases.
+
 With the NOGUI switch, e.g. 'Installer MyScript NOGUI', the installation
 runs in the Shell instead of in a window, and MUI isn't needed. Each
 page is shown as text and ends with its buttons, e.g.

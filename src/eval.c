@@ -554,8 +554,10 @@ entry_p invoke(entry_p entry)
     return ret;
 }
 
-// Did run() fail to start the GUI? Refer to run_failed().
-static bool failed;
+// How run() ended and whether the script ended it itself, refer to run_rc()
+// and run_exit().
+static int32_t code;
+static bool done;
 
 //------------------------------------------------------------------------------
 // Name:        run
@@ -604,8 +606,17 @@ void run(entry_p entry)
             // Execute (onerror) on failure.
             if(DID_ERR && NOT_HALT)
             {
+                // The installation failed, whatever (onerror) does.
+                code = 10;
                 status = n_onerror(entry);
             }
+        }
+
+        // An error in (effect) is an ERROR too, and a HALT that the script
+        // didn't make itself is the user's abort, a WARN. Refer to run_rc().
+        if(!code)
+        {
+            code = (DID_ERR && NOT_HALT) ? 10 : (DID_HALT && !done) ? 5 : 0;
         }
 
         // Output what we have unless we're running from WB.
@@ -622,8 +633,8 @@ void run(entry_p entry)
     }
     else
     {
-        // Nothing was run. Refer to run_failed() and main().
-        failed = true;
+        // Nothing was run. Refer to run_rc() and main().
+        code = 20;
     }
 
     // i18n and AST teardown.
@@ -632,13 +643,32 @@ void run(entry_p entry)
 }
 
 //------------------------------------------------------------------------------
-// Name:        run_failed
-// Description: Tell whether run() couldn't start the GUI, so that nothing was
-//              run. main() returns a FAIL then, refer to main().
+// Name:        run_exit
+// Description: Tell run() that the script ends the installation itself, with
+//              (exit) or with a (retrace) that has nowhere to go back to, so
+//              that its HALT isn't taken for the user's abort, refer to
+//              run_rc().
 // Input:       -
-// Return:      bool:   'true' if the GUI couldn't be started.
+// Return:      -
 //------------------------------------------------------------------------------
-bool run_failed(void)
+void run_exit(void)
 {
-    return failed;
+    done = true;
+}
+
+//------------------------------------------------------------------------------
+// Name:        run_rc
+// Description: How run() ended, as an AmigaDOS return code for main(): 0 (OK)
+//              if the script ran to its end or ended itself, refer to
+//              run_exit(), 5 (WARN) if the user aborted it, 10 (ERROR) if an
+//              error or an (abort) stopped it and 20 (FAIL) if the GUI couldn't
+//              be started, so that nothing was run. A user's abort is a
+//              warning, as "Aborted by user" in the Amiga User Interface Style
+//              Guide. The CBM Installer returns 0 in all cases (issue #12).
+// Input:       -
+// Return:      int32_t:    0, 5, 10 or 20.
+//------------------------------------------------------------------------------
+int32_t run_rc(void)
+{
+    return code;
 }

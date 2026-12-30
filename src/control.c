@@ -236,7 +236,8 @@ entry_p n_retrace(entry_p contxt)
 
     if(!top)
     {
-        // Exit if there's nowhere to go.
+        // Exit if there's nowhere to go, as (exit) does.
+        run_exit();
         R_NUM(HALT);
     }
 
