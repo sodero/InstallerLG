@@ -350,8 +350,9 @@ static int32_t h_sendrexx(const char *port, const char *cmd, bool code,
     // starts, such as one sent to the port REXX, has InstallerLG's own ARexx
     // port as its host: its commands, such as GET, come to InstallerLG.
     struct MsgPort *rpl = CreateMsgPort();
+    // AROS takes the host's name as STRPTR, the others as CONST_STRPTR.
     struct RexxMsg *msg = rpl ? CreateRexxMsg(rpl, NULL,
-                                              (CONST_STRPTR) ui_rexx_port())
+                                              (STRPTR) ui_rexx_port())
                               : NULL;
     void *arg = msg ? CreateArgstring((CONST_STRPTR) cmd, (ULONG) strlen(cmd))
                     : NULL;
