@@ -47,6 +47,13 @@ typedef unsigned long IPTR;
 #define LG_LEVEL    " user-level"
 
 //------------------------------------------------------------------------------
+// Has a (trace) run (see traced()), and how deep are the (retrace)s now (see
+// n_retrace())? Kept in the root context, hidden as LG_LEVEL is.
+//------------------------------------------------------------------------------
+#define LG_TRACED   " traced"
+#define LG_RETDEP   " retrace-depth"
+
+//------------------------------------------------------------------------------
 // Version return value according to the CBM installer documentation.
 //------------------------------------------------------------------------------
 #define LG_NOVER    -1

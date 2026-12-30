@@ -647,7 +647,7 @@ entry_p opt(entry_p contxt, opt_t type)
     // A page shows Back, and (back) is there, only once a (trace) has run, as
     // in the CBM installer 44.10 (issue #348). Not in the cache: a command in
     // a loop keeps its cache when a (trace) runs between two of its calls.
-    if(type == OPT_BACK && !traced())
+    if(type == OPT_BACK && !traced(contxt))
     {
         return NULL;
     }
