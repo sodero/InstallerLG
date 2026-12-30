@@ -21,25 +21,26 @@
 #include <string.h>
 
 //------------------------------------------------------------------------------
-// The command whose (back) body ran instead of it and the value of that body,
-// refer to backed().
-//------------------------------------------------------------------------------
-static entry_p h_backed, h_backval;
-
-//------------------------------------------------------------------------------
 // Name:        backed
 // Description: Tell h_call() that Back on the confirm page of a command ran the
 //              body of its (back) instead of the command: the command then
 //              gives the value of that body, as in the CBM installer 44.10
-//              (issue #359).
+//              (issue #359). The command's own return value, a NUMBER or a
+//              STRING, keeps that value as its mark in 'resolved', which a
+//              value has no other use for; h_call() takes it back.
 // Input:       entry_p cmd:    The command.
-//              entry_p val:    The value of its (back) body.
+//              entry_p val:    The value of its (back) body, borrowed.
 // Return:      -
 //------------------------------------------------------------------------------
 void backed(entry_p cmd, entry_p val)
 {
-    h_backed = cmd;
-    h_backval = val;
+    // Only a return value of the command's own, never the shared one of end(),
+    // whose parent new_native() sets too.
+    if(cmd && cmd->resolved && cmd->resolved != end() &&
+       cmd->resolved->parent == cmd)
+    {
+        cmd->resolved->resolved = val;
+    }
 }
 
 //------------------------------------------------------------------------------
@@ -52,18 +53,22 @@ void backed(entry_p cmd, entry_p val)
 //------------------------------------------------------------------------------
 static entry_p h_call(entry_p entry)
 {
-    if(entry->type == NATIVE)
+    // Only a command can be marked by backed().
+    if(entry->type != NATIVE)
     {
-        opt_new_call(entry);
+        return entry->call(entry);
     }
 
-    entry_p ret = entry->call(entry);
+    opt_new_call(entry);
+    entry_p ret = entry->call(entry), own = entry->resolved;
 
-    // Back on its confirm page: the value of the (back) body.
-    if(h_backed && h_backed == entry)
+    // Back on its confirm page: the value of the (back) body, the mark that
+    // backed() left on the command's own return value. Take it back: the
+    // value is borrowed.
+    if(own && own->resolved)
     {
-        h_backed = NULL;
-        ret = h_backval;
+        ret = own->resolved;
+        own->resolved = NULL;
     }
 
     return ret;
