@@ -560,6 +560,19 @@ static int32_t code;
 static bool done;
 
 //------------------------------------------------------------------------------
+// Name:        h_err_rc
+// Description: The return code of an error that stopped the script: a FAIL if
+//              it was out of memory or an internal error, else an ERROR, refer
+//              to run_rc().
+// Input:       -
+// Return:      int32_t:    10 or 20.
+//------------------------------------------------------------------------------
+static int32_t h_err_rc(void)
+{
+    return error(NULL, 0, ERR_NONE, __func__) == ERR_PANIC ? 20 : 10;
+}
+
+//------------------------------------------------------------------------------
 // Name:        run
 // Description: Run script. Setup and teardown of everything, GUI included.
 //              With the SYNTAX switch set, the script is not executed. We
@@ -607,7 +620,7 @@ void run(entry_p entry)
             if(DID_ERR && NOT_HALT)
             {
                 // The installation failed, whatever (onerror) does.
-                code = 10;
+                code = h_err_rc();
                 status = n_onerror(entry);
             }
         }
@@ -616,7 +629,8 @@ void run(entry_p entry)
         // didn't make itself is the user's abort, a WARN. Refer to run_rc().
         if(!code)
         {
-            code = (DID_ERR && NOT_HALT) ? 10 : (DID_HALT && !done) ? 5 : 0;
+            code = (DID_ERR && NOT_HALT) ? h_err_rc() :
+                   (DID_HALT && !done) ? 5 : 0;
         }
 
         // Output what we have unless we're running from WB.
@@ -661,10 +675,12 @@ void run_exit(void)
 // Description: How run() ended, as an AmigaDOS return code for main(): 0 (OK)
 //              if the script ran to its end or ended itself, refer to
 //              run_exit(), 5 (WARN) if the user aborted it, 10 (ERROR) if an
-//              error or an (abort) stopped it and 20 (FAIL) if the GUI couldn't
-//              be started, so that nothing was run. A user's abort is a
-//              warning, as "Aborted by user" in the Amiga User Interface Style
-//              Guide. The CBM Installer returns 0 in all cases (issue #12).
+//              error or an (abort) stopped it and 20 (FAIL) if it ran out of
+//              memory, had an internal error or couldn't start the GUI, so
+//              that nothing was run. A user's abort is a warning, as "Aborted
+//              by user" in the Amiga User Interface Style Guide, and a missing
+//              resource a failure, as "Couldn't open the clipboard" there. The
+//              CBM Installer returns 0 in all cases (issue #12).
 // Input:       -
 // Return:      int32_t:    0, 5, 10 or 20.
 //------------------------------------------------------------------------------
