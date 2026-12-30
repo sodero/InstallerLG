@@ -3672,25 +3672,27 @@ int main(int argc, char **argv)
         }
     }
 
-#ifndef AMIGA
     // Remember whether this is a syntax check. The arguments are freed below.
     bool syntax = arg_get(ARG_SYNTAX) != NULL;
-#endif
 
     // Free all resources allocated by the argument handling routines.
     // This must be done even if arg_init() fails.
     arg_done();
+
+    // AmigaDOS return codes: 0 (OK), 5 (WARN), 10 (ERROR) and 20 (FAIL),
+    // refer to issue #12. A syntax check gives 10 on a syntax error, 20 if the
+    // script can't be read and 5 if there are warnings. An installation gives
+    // 20 if nothing was run: a syntax error, a script that can't be read or a
+    // GUI that couldn't be started. Else it tells how the installation ended,
+    // refer to run_rc().
+    int rc = syntax ? (ret ? (ret == 1 ? 10 : 20) : (warnings ? 5 : 0)) :
+             (ret ? 20 : run_rc());
 #ifdef AMIGA
-    // Translate value of ret to the appropriate Amiga DOS return value. Syntax
-    // error is an ERROR, file not found / readable or a GUI that couldn't be
-    // started a FAIL and warnings (syntax check only) a WARN.
-    return (!ret ? (warnings ? RETURN_WARN : run_failed() ? RETURN_FAIL : ret) :
-            (ret == 1 ? RETURN_ERROR : RETURN_FAIL));
+    return rc;
 #else
-    // Ignore errors on non Amiga systems, unless this is a syntax check. Then
-    // use the Amiga DOS values, 5 (WARN), 10 (ERROR) and 20 (FAIL), on all
-    // systems.
-    return syntax ? (ret ? (ret == 1 ? 10 : 20) : (warnings ? 5 : 0)) : 0;
+    // Ignore errors on non Amiga systems, unless this is a syntax check. The
+    // tests run the installations under valgrind, whose exit code is ours.
+    return syntax ? rc : 0;
 #endif
 }
 
