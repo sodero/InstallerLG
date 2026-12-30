@@ -600,7 +600,6 @@ entry_p invoke(entry_p entry)
     return ret;
 }
 
-
 //------------------------------------------------------------------------------
 // Name:        h_err_rc
 // Description: The outcome of an error that stopped the script: a FAIL if it
