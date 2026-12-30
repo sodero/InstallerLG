@@ -34,8 +34,10 @@
 //------------------------------------------------------------------------------
 void backed(entry_p cmd, entry_p val)
 {
-    // Only a return value of the command's own, never the shared one of end().
-    if(cmd && cmd->resolved && cmd->resolved->parent == cmd)
+    // Only a return value of the command's own, never the shared one of end(),
+    // whose parent new_native() sets too.
+    if(cmd && cmd->resolved && cmd->resolved != end() &&
+       cmd->resolved->parent == cmd)
     {
         cmd->resolved->resolved = val;
     }
