@@ -554,8 +554,6 @@ entry_p invoke(entry_p entry)
     return ret;
 }
 
-// Whether the script ended the installation itself, refer to run_exit().
-static bool done;
 
 //------------------------------------------------------------------------------
 // Name:        h_err_rc
@@ -588,8 +586,9 @@ static void h_err_rc(entry_p contxt, outcome_t *out)
 //              With the SYNTAX switch set, the script is not executed. We
 //              only get here if it parsed, so there is nothing left to do.
 //              The outcome, for main(), is an AmigaDOS return code: 0 (OK) if
-//              the script ran to its end or ended itself, refer to run_exit(),
-//              5 (WARN) if the user aborted it, 10 (ERROR) if an error or an
+//              the script ran to its end or ended itself, with (exit) or with
+//              a (retrace) that has nowhere to go back to (refer to QUIT), 5
+//              (WARN) if the user aborted it, 10 (ERROR) if an error or an
 //              (abort) stopped it and 20 (FAIL) if it ran out of memory, had
 //              an internal error or couldn't start the GUI, so that nothing
 //              was run. A user's abort is a warning, as "Aborted by user" in
@@ -658,7 +657,7 @@ void run(entry_p entry, outcome_t *out)
             {
                 h_err_rc(entry, out);
             }
-            else if(DID_HALT && !done)
+            else if(DID_HALT && NOT_EXIT)
             {
                 out->rc = 5;
                 out->ioerr = ERROR_BREAK;
@@ -686,17 +685,4 @@ void run(entry_p entry, outcome_t *out)
     // i18n and AST teardown.
     locale_exit();
     del(entry);
-}
-
-//------------------------------------------------------------------------------
-// Name:        run_exit
-// Description: Tell run() that the script ends the installation itself, with
-//              (exit) or with a (retrace) that has nowhere to go back to, so
-//              that its HALT isn't taken for the user's abort, refer to run().
-// Input:       -
-// Return:      -
-//------------------------------------------------------------------------------
-void run_exit(void)
-{
-    done = true;
 }

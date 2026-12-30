@@ -72,10 +72,11 @@ static const char *h_error_str(err_t err)
         "Empty clause not allowed",              // ERR_EMPTY_CLAUSE
         "Invalid parameter for statement",       // ERR_BAD_OPTION
         "Invalid value",                         // ERR_VAL_INVALID
-        "Could not send to ARexx port"           // ERR_REXX_SEND
+        "Could not send to ARexx port",          // ERR_REXX_SEND
+        "Exit"                                   // ERR_EXIT
     };
 
-    return des[err <= ERR_REXX_SEND ? err : ERR_VAL_INVALID];
+    return des[err <= ERR_EXIT ? err : ERR_VAL_INVALID];
 }
 
 //------------------------------------------------------------------------------
@@ -103,6 +104,7 @@ int32_t error_code(err_t err)
     {
     case ERR_NONE:
     case ERR_HALT:
+    case ERR_EXIT:
     case ERR_RESET:
         return 0;
 
@@ -338,8 +340,8 @@ err_t error(entry_p contxt, int32_t line, err_t type, const char *info)
     // Clear state or proper error?
     last = (type == ERR_RESET) ? ERR_NONE : type;
 
-    // RESET, ABORT or HALT.
-    if(type <= ERR_RESET)
+    // RESET, ABORT, HALT or EXIT.
+    if(type <= ERR_RESET || type == ERR_EXIT)
     {
         return last;
     }

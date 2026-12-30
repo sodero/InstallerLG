@@ -141,9 +141,10 @@ entry_p n_exit(entry_p contxt)
     // Show final message unless 'quiet' is set.
     h_exit(contxt);
 
-    // Make invoke() halt. This is how the script ends, not the user's abort.
-    run_exit();
-    R_NUM(HALT);
+    // Make invoke() halt. This is how the script ends, not the user's abort,
+    // refer to run().
+    (void) QUIT;
+    R_NUM(LG_TRUE);
 }
 
 //------------------------------------------------------------------------------
