@@ -269,6 +269,14 @@ SHOW, HIDE and QUIT (the same as closing the window), it answers these:
   GET VAR  The value of the script's variable VAR, e.g. 'GET
            \@default-dest'. A number comes as its digits. RC 5 if the
            script has no such variable.
+  SET VAR VALUE
+           Give the script's variable VAR the rest of the line as its
+           value, e.g. 'SET mydir Work:My Tools'. VAR must exist: the
+           script sets it first, e.g. (set mydir ""). A whole number is
+           a number unless VAR holds a string; anything else makes VAR
+           a string, as (set) would. RC 5 if the script has no such
+           variable. A statement that read VAR before the command came
+           goes on with the old value; the next one gets the new.
 
 These press a button of the page, as a click does:
 
@@ -307,7 +315,7 @@ welcome), MESSAGE, ASKCHOICE, ASKOPTIONS, ASKBOOL, ASKSTRING,
 ASKNUMBER, ASKFILE, ASKDIR, CONFIRM, COPYFILES (from its list to the
 end of the copying), WORKING, FINISH and ABORT. PAGE, TEXT, SCRIPT,
 APPNAME and ITEMS take no arguments: given any, RC is 10, as it is for
-a GET without a variable.
+a GET or SET without a variable.
 
 InstallerLG answers a command when it waits for the user: on a page,
 or between blocks while it copies files. While a script runs a

@@ -8,6 +8,7 @@
 // Licensed under the AROS PUBLIC LICENSE (APL) Version 1.1
 //------------------------------------------------------------------------------
 
+#include "alloc.h"
 #include "args.h"
 #include "debug.h"
 #include "gui.h"
@@ -382,6 +383,12 @@ CLASS_DEF(IG)
     char WrapBuf[1 << 12];
     char TextBuf[(1 << 12) + (1 << 6)];
     char RexxBuf[32];
+
+    // The values that SET replaced (h_rexx_set), and how many. The statement
+    // that waits for the user may have resolved the variable before the
+    // command came, so they go only with the window (IGDispose).
+    entry_p *Old;
+    size_t Olds;
 };
 
 //------------------------------------------------------------------------------
@@ -6991,8 +6998,16 @@ MUIDSP IGDispose (Class *cls, Object *obj, Msg msg)
         DisposeDTObject(my->Back);
     }
 
-    // The last ITEMS answer of the ARexx port.
+    // The last ITEMS answer of the ARexx port, and the values that SET
+    // replaced.
     free(my->ItemsBuf);
+
+    for(size_t i = 0; i < my->Olds; i++)
+    {
+        del(my->Old[i]);
+    }
+
+    free(my->Old);
 
     if(my->Win)
     {
@@ -7862,8 +7877,8 @@ static inp_t h_init_fail(const char *why, const char *what, long line)
 // copy, and replies as soon as its hook returns: no command can wait for the
 // next page (issue #252); a client asks PAGE until its number has grown.
 //------------------------------------------------------------------------------
-enum { R_PAGE, R_TEXT, R_SCRIPT, R_APPNAME, R_ITEMS, R_GET, R_PROCEED, R_SKIP,
-       R_BACK, R_ABORT, R_ANSWER, R_LAST };
+enum { R_PAGE, R_TEXT, R_SCRIPT, R_APPNAME, R_ITEMS, R_GET, R_SET, R_PROCEED,
+       R_SKIP, R_BACK, R_ABORT, R_ANSWER, R_LAST };
 
 #ifdef __MORPHOS__
 static IPTR h_rexx(void);
@@ -7915,6 +7930,70 @@ static const char *h_rexx_var(const struct IGData *my, const char *name,
     }
 
     return NULL;
+}
+
+//------------------------------------------------------------------------------
+// h_rexx_set - [PRIVATE] Give one of the script's variables a new value, for
+//              SET. The variable must exist: the script sets it first. A
+//              whole number is a number unless the variable holds a string;
+//              anything else makes it a string, as (set) would. The old value
+//              is kept until the window goes, since the statement that waits
+//              for the user may have resolved it already.
+// Input:       my - The window's data.
+//              name - The variable.
+//              text - The new value, NULL for "".
+// Return:      RC 0; 5 if the script has no such variable; 20 out of memory.
+//------------------------------------------------------------------------------
+static IPTR h_rexx_set(struct IGData *my, const char *name, const char *text)
+{
+    entry_p contxt = global(my->Script);
+    const char *txt = text ? text : "";
+
+    for(entry_p *sym = contxt ? contxt->symbols : NULL; sym && exists(*sym);
+        sym++)
+    {
+        if((*sym)->type != SYMBOL || strcasecmp((*sym)->name, name))
+        {
+            continue;
+        }
+
+        // Room to keep the old value before anything changes.
+        entry_p cur = (*sym)->resolved,
+                *old = realloc(my->Old, (my->Olds + 1) * sizeof(entry_p));
+
+        if(!old)
+        {
+            return 20;
+        }
+
+        my->Old = old;
+
+        // A number, or a string.
+        char *rest = NULL;
+        long num = strtol(txt, &rest, 10);
+        bool isnum = *txt && rest && !*rest &&
+                     !(cur && cur->type == STRING);
+        entry_p val = isnum ? new_number((int32_t) num) :
+                      new_string(DBG_ALLOC(strdup(txt)));
+
+        if(!val)
+        {
+            return 20;
+        }
+
+        // Only a value of the symbol's own is kept, never the static end().
+        if(cur && cur != end() && cur->parent == *sym)
+        {
+            cur->parent = NULL;
+            my->Old[my->Olds++] = cur;
+        }
+
+        val->parent = *sym;
+        (*sym)->resolved = val;
+        return 0;
+    }
+
+    return 5;
 }
 
 //------------------------------------------------------------------------------
@@ -8244,9 +8323,10 @@ static IPTR h_rexx_answer(struct IGData *my, const char *val,
 //          hook (in a0, the application in a2, the arguments in a1), as a
 //          dispatcher is.
 // Return:  RC 0, the answer in MUIA_Application_RexxString; 10 when a
-//          command that reads is given arguments, they take none, or GET
-//          none; 5 when GET names no variable of the script. PROCEED, SKIP,
-//          BACK and ABORT: refer to h_rexx_press; ANSWER: h_rexx_answer.
+//          command that reads is given arguments, they take none, or GET or
+//          SET none; 5 when GET or SET names no variable of the script.
+//          PROCEED, SKIP, BACK and ABORT: refer to h_rexx_press; ANSWER:
+//          h_rexx_answer.
 //------------------------------------------------------------------------------
 // cppcheck-suppress constParameterCallback
 static IPTR h_rexx(DISPATCH_ARGS)
@@ -8268,7 +8348,7 @@ static IPTR h_rexx(DISPATCH_ARGS)
     }
 
     // An answer, to the page given if one is.
-    if(cmd > R_GET)
+    if(cmd > R_SET)
     {
         set(obj, MUIA_Application_RexxString, "");
         return cmd == R_ANSWER ?
@@ -8323,6 +8403,13 @@ static IPTR h_rexx(DISPATCH_ARGS)
                 return 5;
             }
             break;
+
+        case R_SET:
+            // A new value for a variable, the rest of the line: RC 10 without
+            // a variable, as for GET.
+            set(obj, MUIA_Application_RexxString, "");
+            return arg && arg[0] ? h_rexx_set(my, (const char *) arg[0],
+                                              (const char *) arg[1]) : 10;
     }
 
     set(obj, MUIA_Application_RexxString, ans ? ans : "");
@@ -8339,6 +8426,7 @@ static struct MUI_Command h_rexx_cmd[] =
     { "APPNAME", "ARGS/M", 1, &h_rexx_hook[R_APPNAME], { 0 } },
     { "ITEMS", "ARGS/M", 1, &h_rexx_hook[R_ITEMS], { 0 } },
     { "GET", "VAR", 1, &h_rexx_hook[R_GET], { 0 } },
+    { "SET", "VAR,VALUE/F", 2, &h_rexx_hook[R_SET], { 0 } },
     { "PROCEED", "PAGE", 1, &h_rexx_hook[R_PROCEED], { 0 } },
     { "SKIP", "PAGE", 1, &h_rexx_hook[R_SKIP], { 0 } },
     { "BACK", "PAGE", 1, &h_rexx_hook[R_BACK], { 0 } },
