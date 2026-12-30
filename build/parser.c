@@ -2739,7 +2739,7 @@ yydestruct (const char *yymsg,
 
     case YYSYMBOL_start: /* start  */
 #line 319 "../src/parser.y"
-            { run(((*yyvaluep).e));  }
+            { run(((*yyvaluep).e), yyget_extra(scanner)); }
 #line 2744 "parser.c"
         break;
 

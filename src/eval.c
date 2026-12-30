@@ -554,33 +554,32 @@ entry_p invoke(entry_p entry)
     return ret;
 }
 
-// How run() ended and whether the script ended it itself, refer to run_rc()
-// and run_exit(), and the AmigaDOS error code that tells why, refer to
-// run_ioerr().
-static int32_t code, ioerr;
+// Whether the script ended the installation itself, refer to run_exit().
 static bool done;
 
 //------------------------------------------------------------------------------
 // Name:        h_err_rc
-// Description: The return code of an error that stopped the script: a FAIL if
-//              it was out of memory or an internal error, else an ERROR, refer
-//              to run_rc(). Also tells why, refer to run_ioerr().
+// Description: The outcome of an error that stopped the script: a FAIL if it
+//              was out of memory or an internal error, else an ERROR, and why,
+//              refer to run().
 // Input:       entry_p contxt: The start symbol, refer to run().
-// Return:      int32_t:        10 or 20.
+//              outcome_t *out: The outcome.
+// Return:      -
 //------------------------------------------------------------------------------
-static int32_t h_err_rc(entry_p contxt)
+static void h_err_rc(entry_p contxt, outcome_t *out)
 {
     err_t err = error(NULL, 0, ERR_NONE, __func__);
 
     if(err == ERR_PANIC)
     {
-        ioerr = ERROR_NO_FREE_STORE;
-        return 20;
+        out->rc = 20;
+        out->ioerr = ERROR_NO_FREE_STORE;
+        return;
     }
 
     // A DOS error has put its code in @ioerr, refer to error().
-    ioerr = error_code(err) == 4 ? get_num(contxt, "@ioerr") : 0;
-    return 10;
+    out->rc = 10;
+    out->ioerr = error_code(err) == 4 ? get_num(contxt, "@ioerr") : 0;
 }
 
 //------------------------------------------------------------------------------
@@ -588,10 +587,24 @@ static int32_t h_err_rc(entry_p contxt)
 // Description: Run script. Setup and teardown of everything, GUI included.
 //              With the SYNTAX switch set, the script is not executed. We
 //              only get here if it parsed, so there is nothing left to do.
+//              The outcome, for main(), is an AmigaDOS return code: 0 (OK) if
+//              the script ran to its end or ended itself, refer to run_exit(),
+//              5 (WARN) if the user aborted it, 10 (ERROR) if an error or an
+//              (abort) stopped it and 20 (FAIL) if it ran out of memory, had
+//              an internal error or couldn't start the GUI, so that nothing
+//              was run. A user's abort is a warning, as "Aborted by user" in
+//              the Amiga User Interface Style Guide, and a missing resource a
+//              failure, as "Couldn't open the clipboard" there. The CBM
+//              Installer returns 0 in all cases (issue #12). With it goes the
+//              AmigaDOS error code that tells why, for IoErr() and the Shell's
+//              Why: ERROR_BREAK after the user's abort, ERROR_NO_FREE_STORE
+//              when out of memory, the DOS error that stopped the script, else
+//              0.
 // Input:       entry_p entry:  The start symbol, refer to the parser.
+//              outcome_t *out: The outcome, refer to main().
 // Return:      -
 //------------------------------------------------------------------------------
-void run(entry_p entry)
+void run(entry_p entry, outcome_t *out)
 {
     // Syntax check only. Nothing is executed and the GUI is never opened.
     if(arg_get(ARG_SYNTAX))
@@ -631,23 +644,25 @@ void run(entry_p entry)
             if(DID_ERR && NOT_HALT)
             {
                 // The installation failed, whatever (onerror) does.
-                code = h_err_rc(entry);
+                h_err_rc(entry, out);
                 status = n_onerror(entry);
             }
         }
 
         // An error in (effect) is an ERROR too, and a HALT that the script
-        // didn't make itself is the user's abort, a WARN. Refer to run_rc().
-        if(!code)
+        // didn't make itself is the user's abort, a WARN, and a break, as
+        // Ctrl-C in the Shell.
+        if(!out->rc)
         {
-            code = (DID_ERR && NOT_HALT) ? h_err_rc(entry) :
-                   (DID_HALT && !done) ? 5 : 0;
-        }
-
-        // The user's abort is a break, as Ctrl-C in the Shell.
-        if(code == 5)
-        {
-            ioerr = ERROR_BREAK;
+            if(DID_ERR && NOT_HALT)
+            {
+                h_err_rc(entry, out);
+            }
+            else if(DID_HALT && !done)
+            {
+                out->rc = 5;
+                out->ioerr = ERROR_BREAK;
+            }
         }
 
         // Output what we have unless we're running from WB.
@@ -664,8 +679,8 @@ void run(entry_p entry)
     }
     else
     {
-        // Nothing was run. Refer to run_rc() and main().
-        code = 20;
+        // Nothing was run.
+        out->rc = 20;
     }
 
     // i18n and AST teardown.
@@ -677,45 +692,11 @@ void run(entry_p entry)
 // Name:        run_exit
 // Description: Tell run() that the script ends the installation itself, with
 //              (exit) or with a (retrace) that has nowhere to go back to, so
-//              that its HALT isn't taken for the user's abort, refer to
-//              run_rc().
+//              that its HALT isn't taken for the user's abort, refer to run().
 // Input:       -
 // Return:      -
 //------------------------------------------------------------------------------
 void run_exit(void)
 {
     done = true;
-}
-
-//------------------------------------------------------------------------------
-// Name:        run_rc
-// Description: How run() ended, as an AmigaDOS return code for main(): 0 (OK)
-//              if the script ran to its end or ended itself, refer to
-//              run_exit(), 5 (WARN) if the user aborted it, 10 (ERROR) if an
-//              error or an (abort) stopped it and 20 (FAIL) if it ran out of
-//              memory, had an internal error or couldn't start the GUI, so
-//              that nothing was run. A user's abort is a warning, as "Aborted
-//              by user" in the Amiga User Interface Style Guide, and a missing
-//              resource a failure, as "Couldn't open the clipboard" there. The
-//              CBM Installer returns 0 in all cases (issue #12).
-// Input:       -
-// Return:      int32_t:    0, 5, 10 or 20.
-//------------------------------------------------------------------------------
-int32_t run_rc(void)
-{
-    return code;
-}
-
-//------------------------------------------------------------------------------
-// Name:        run_ioerr
-// Description: The AmigaDOS error code that tells why run() ended as it did,
-//              for IoErr() and the Shell's Why: ERROR_BREAK (304) after the
-//              user's abort, ERROR_NO_FREE_STORE (103) when out of memory, the
-//              DOS error that stopped the script, else 0. Refer to run_rc().
-// Input:       -
-// Return:      int32_t:    The error code.
-//------------------------------------------------------------------------------
-int32_t run_ioerr(void)
-{
-    return ioerr;
 }
