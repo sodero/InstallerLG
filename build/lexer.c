@@ -3674,7 +3674,7 @@ int main(int argc, char **argv)
         else
         {
             // We most likely ran out of memory.
-            ioe = 103;                  // ERROR_NO_FREE_STORE
+            ioe = ERROR_NO_FREE_STORE;
             fprintf(stderr, "%s\n", tr(S_UNER));
         }
     }
@@ -3698,7 +3698,7 @@ int main(int argc, char **argv)
     // gives 2 when it runs out of memory.
     if(!syntax)
     {
-        error_set_ioerr(ret ? (ret == 2 ? 103 : ioe) : run_ioerr());
+        error_set_ioerr(ret ? (ret == 2 ? ERROR_NO_FREE_STORE : ioe) : run_ioerr());
     }
 
 #ifdef AMIGA

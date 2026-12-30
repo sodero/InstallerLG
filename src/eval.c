@@ -574,7 +574,7 @@ static int32_t h_err_rc(entry_p contxt)
 
     if(err == ERR_PANIC)
     {
-        ioerr = 103;                    // ERROR_NO_FREE_STORE
+        ioerr = ERROR_NO_FREE_STORE;
         return 20;
     }
 
@@ -647,7 +647,7 @@ void run(entry_p entry)
         // The user's abort is a break, as Ctrl-C in the Shell.
         if(code == 5)
         {
-            ioerr = 304;                // ERROR_BREAK
+            ioerr = ERROR_BREAK;
         }
 
         // Output what we have unless we're running from WB.
