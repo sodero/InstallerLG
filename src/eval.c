@@ -555,21 +555,32 @@ entry_p invoke(entry_p entry)
 }
 
 // How run() ended and whether the script ended it itself, refer to run_rc()
-// and run_exit().
-static int32_t code;
+// and run_exit(), and the AmigaDOS error code that tells why, refer to
+// run_ioerr().
+static int32_t code, ioerr;
 static bool done;
 
 //------------------------------------------------------------------------------
 // Name:        h_err_rc
 // Description: The return code of an error that stopped the script: a FAIL if
 //              it was out of memory or an internal error, else an ERROR, refer
-//              to run_rc().
-// Input:       -
-// Return:      int32_t:    10 or 20.
+//              to run_rc(). Also tells why, refer to run_ioerr().
+// Input:       entry_p contxt: The start symbol, refer to run().
+// Return:      int32_t:        10 or 20.
 //------------------------------------------------------------------------------
-static int32_t h_err_rc(void)
+static int32_t h_err_rc(entry_p contxt)
 {
-    return error(NULL, 0, ERR_NONE, __func__) == ERR_PANIC ? 20 : 10;
+    err_t err = error(NULL, 0, ERR_NONE, __func__);
+
+    if(err == ERR_PANIC)
+    {
+        ioerr = 103;                    // ERROR_NO_FREE_STORE
+        return 20;
+    }
+
+    // A DOS error has put its code in @ioerr, refer to error().
+    ioerr = error_code(err) == 4 ? get_num(contxt, "@ioerr") : 0;
+    return 10;
 }
 
 //------------------------------------------------------------------------------
@@ -620,7 +631,7 @@ void run(entry_p entry)
             if(DID_ERR && NOT_HALT)
             {
                 // The installation failed, whatever (onerror) does.
-                code = h_err_rc();
+                code = h_err_rc(entry);
                 status = n_onerror(entry);
             }
         }
@@ -629,8 +640,14 @@ void run(entry_p entry)
         // didn't make itself is the user's abort, a WARN. Refer to run_rc().
         if(!code)
         {
-            code = (DID_ERR && NOT_HALT) ? h_err_rc() :
+            code = (DID_ERR && NOT_HALT) ? h_err_rc(entry) :
                    (DID_HALT && !done) ? 5 : 0;
+        }
+
+        // The user's abort is a break, as Ctrl-C in the Shell.
+        if(code == 5)
+        {
+            ioerr = 304;                // ERROR_BREAK
         }
 
         // Output what we have unless we're running from WB.
@@ -687,4 +704,18 @@ void run_exit(void)
 int32_t run_rc(void)
 {
     return code;
+}
+
+//------------------------------------------------------------------------------
+// Name:        run_ioerr
+// Description: The AmigaDOS error code that tells why run() ended as it did,
+//              for IoErr() and the Shell's Why: ERROR_BREAK (304) after the
+//              user's abort, ERROR_NO_FREE_STORE (103) when out of memory, the
+//              DOS error that stopped the script, else 0. Refer to run_rc().
+// Input:       -
+// Return:      int32_t:    The error code.
+//------------------------------------------------------------------------------
+int32_t run_ioerr(void)
+{
+    return ioerr;
 }

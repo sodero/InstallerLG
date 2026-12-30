@@ -18,6 +18,7 @@ bool tru(entry_p entry);
 void run(entry_p entry);
 void run_exit(void);
 int32_t run_rc(void);
+int32_t run_ioerr(void);
 char *str(entry_p entry);
 entry_p invoke(entry_p entry);
 void retraced(entry_p list, entry_p val);

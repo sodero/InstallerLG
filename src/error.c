@@ -251,6 +251,38 @@ static int32_t h_ioerr(err_t type)
 }
 
 //------------------------------------------------------------------------------
+// Name:        error_get_ioerr
+// Description: Get the AmigaDOS error code of the last failing DOS call, from
+//              IoErr(). Elsewhere than on the Amiga, 0.
+// Input:       -
+// Return:      int32_t:            The error code.
+//------------------------------------------------------------------------------
+int32_t error_get_ioerr(void)
+{
+    #ifdef AMIGA
+    return (int32_t) IoErr();
+    #else
+    return 0;
+    #endif
+}
+
+//------------------------------------------------------------------------------
+// Name:        error_set_ioerr
+// Description: Set the AmigaDOS error code that IoErr() gives and the Shell's
+//              Why shows. Elsewhere than on the Amiga, nothing is done.
+// Input:       int32_t ioe:        The error code.
+// Return:      -
+//------------------------------------------------------------------------------
+void error_set_ioerr(int32_t ioe)
+{
+    #ifdef AMIGA
+    SetIoErr((LONG) ioe);
+    #else
+    (void) ioe;
+    #endif
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_error_msg
 // Description: Put the message of a trapped error in @error-msg, the way the
 //              CBM Installer does: "<description>: <info>".

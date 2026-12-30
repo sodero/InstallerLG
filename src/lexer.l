@@ -427,6 +427,9 @@ int main(int argc, char **argv)
     // Assume failure.
     int ret = -1;
 
+    // Why it failed, for IoErr(), refer to the end.
+    int32_t ioe = 0;
+
 #ifdef __AXRT__
     (void) argc;
     (void) argv;
@@ -472,6 +475,9 @@ int main(int argc, char **argv)
             }
             else
             {
+                // Why, before printing changes it.
+                ioe = error_get_ioerr();
+
                 // We can't read from the file.
                 fprintf(stderr, tr(S_CNOF), name);
             }
@@ -482,6 +488,7 @@ int main(int argc, char **argv)
         else
         {
             // We most likely ran out of memory.
+            ioe = 103;                  // ERROR_NO_FREE_STORE
             fprintf(stderr, "%s\n", tr(S_UNER));
         }
     }
@@ -501,6 +508,13 @@ int main(int argc, char **argv)
     // refer to run_rc().
     int rc = syntax ? (ret ? (ret == 1 ? 10 : 20) : (warnings ? 5 : 0)) :
              (ret ? 20 : run_rc());
+    // Tell the Shell why, for Why, unless this is a syntax check. The parser
+    // gives 2 when it runs out of memory.
+    if(!syntax)
+    {
+        error_set_ioerr(ret ? (ret == 2 ? 103 : ioe) : run_ioerr());
+    }
+
 #ifdef AMIGA
     return rc;
 #else
