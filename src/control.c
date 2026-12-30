@@ -145,18 +145,15 @@ entry_p n_while(entry_p contxt)
 //
 // Refer to Installer.guide 1.20 (25.10.1999) 1995-99 by Amiga Inc.
 //------------------------------------------------------------------------------
-// Set once a (trace) has run: from then on, a page with a (back) shows Back in
-// place of Abort, as in the CBM installer 44.10 (issue #348).
-static bool h_traced;
-
 entry_p n_trace(entry_p contxt)
 {
     // No arguments.
     C_SANE(0, NULL);
 
     // A trace point has been passed. (retrace) finds it by its place in the
-    // script, see h_retrace().
-    h_traced = true;
+    // script, see h_retrace(). From now on, a page with a (back) shows Back in
+    // place of Abort, as in the CBM installer 44.10 (issue #348).
+    set_num(contxt, LG_TRACED, LG_TRUE);
     R_NUM(LG_TRUE);
 }
 
@@ -209,12 +206,12 @@ static entry_p *h_retrace(entry_p contxt)
 //              Back in place of Abort only from then on (issue #348): one in a
 //              (procedure) that ran counts, one in an (if) that didn't doesn't.
 //              Refer to opt(), which leaves out (back) until then.
-// Input:       -
+// Input:       entry_p contxt: The context.
 // Return:      bool: 'true' once a (trace) has run.
 //------------------------------------------------------------------------------
-bool traced(void)
+bool traced(entry_p contxt)
 {
-    return h_traced;
+    return contxt && get_num(contxt, LG_TRACED);
 }
 
 //------------------------------------------------------------------------------
@@ -241,15 +238,16 @@ entry_p n_retrace(entry_p contxt)
         R_NUM(HALT);
     }
 
-    // Stack frame counter.
-    static int dep = 0;
+    // Keep track of the recursion depth, in the root context.
+    int32_t dep = get_num(contxt, LG_RETDEP) + 1;
 
-    // Keep track of the recursion depth.
-    if(++dep > LG_MAXDEP)
+    if(dep > LG_MAXDEP)
     {
         ERR(ERR_MAX_DEPTH, contxt->name);
         R_NUM(LG_FALSE);
     }
+
+    set_num(contxt, LG_RETDEP, dep);
 
     // Expect failure.
     entry_p ret = end(), list = (*top)->parent;
@@ -262,7 +260,7 @@ entry_p n_retrace(entry_p contxt)
     }
 
     // Leaving stack frame.
-    dep--;
+    set_num(contxt, LG_RETDEP, dep - 1);
 
     // The rest of the list has run. In the CBM installer (retrace) is a jump
     // (44.10, 0x13c12): what comes after it, up to that list, must not run
