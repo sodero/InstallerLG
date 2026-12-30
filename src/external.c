@@ -308,6 +308,8 @@ entry_p n_run(entry_p contxt)
 //              the reply.
 // Input:       const char *port:   The name of the public port.
 //              const char *cmd:    The command.
+//              bool code:          The command is ARexx code, for the port
+//                                  REXX, as RX runs a string in quotes.
 //              char **res:         The result, allocated, or NULL if the
 //                                  host gave none.
 //              bool *snt:          'true' if the command was sent.
@@ -315,8 +317,8 @@ entry_p n_run(entry_p contxt)
 //                                  there is no such port or the command
 //                                  couldn't be sent.
 //------------------------------------------------------------------------------
-static int32_t h_sendrexx(const char *port, const char *cmd, char **res,
-                          bool *snt)
+static int32_t h_sendrexx(const char *port, const char *cmd, bool code,
+                          char **res, bool *snt)
 {
     *res = NULL;
     *snt = false;
@@ -362,7 +364,7 @@ static int32_t h_sendrexx(const char *port, const char *cmd, char **res,
 # else
         msg->rm_Args[0] = arg;
 # endif
-        msg->rm_Action = RXCOMM | RXFF_RESULT;
+        msg->rm_Action = RXCOMM | RXFF_RESULT | (code ? RXFF_STRING : 0);
 
         // The port may go away at any time, so find it and send the command
         // while nothing else runs. Not to a port of our own, InstallerLG's
@@ -426,7 +428,10 @@ static int32_t h_sendrexx(const char *port, const char *cmd, char **res,
     return rc;
 #else
     // Elsewhere, and in the tests, a host named ECHO gives the command back,
-    // one named FAIL fails (RC_ERROR) and there are no other ports.
+    // one named FAIL fails (RC_ERROR) and there are no other ports, REXX for
+    // ARexx code included.
+    (void) code;
+
     if(!strcmp(port, "ECHO"))
     {
         *snt = true;
@@ -440,18 +445,19 @@ static int32_t h_sendrexx(const char *port, const char *cmd, char **res,
 }
 
 //------------------------------------------------------------------------------
-// (sendrexx <port> <command> (help..) (prompt..) (confirm..) (safe))
-//     send a command to an ARexx port, return the result
-//
-// An InstallerLG extension, refer to InstallerLG.guide. The return code goes
-// in @rexx-rc: the host's, 20 if there is no such port, and 0 if nothing is
-// sent. Only with @strict set is a return code other than 0 an error.
+// Name:        h_rexxsend
+// Description: n_sendrexx / n_rexxeval helper: send a command, or ARexx code,
+//              and give back the result. The return code goes in @rexx-rc:
+//              the host's, 20 if there is no such port, and 0 if nothing is
+//              sent. Only with @strict set is a return code other than 0 an
+//              error.
+// Input:       entry_p contxt: The execution context.
+//              bool code:      ARexx code, the only argument, run by RexxMast
+//                              (the port REXX); else a port and a command.
+// Return:      entry_p:        The result, "" if there is none.
 //------------------------------------------------------------------------------
-entry_p n_sendrexx(entry_p contxt)
+static entry_p h_rexxsend(entry_p contxt, bool code)
 {
-    // Two arguments and options.
-    C_SANE(2, contxt);
-
     // Nothing sent so far.
     set_num(contxt, "@rexx-rc", 0);
 
@@ -469,10 +475,11 @@ entry_p n_sendrexx(entry_p contxt)
         R_EST;
     }
 
-    const char *port = str(C_ARG(1)), *cmd = str(C_ARG(2));
+    const char *port = code ? "REXX" : str(C_ARG(1)),
+               *cmd = str(C_ARG(code ? 1 : 2));
     char *res = NULL;
     bool snt = false;
-    int32_t rc = h_sendrexx(port, cmd, &res, &snt);
+    int32_t rc = h_sendrexx(port, cmd, code, &res, &snt);
 
     // Tell the script how it went, and write what was sent to the log file.
     set_num(contxt, "@rexx-rc", rc);
@@ -493,4 +500,36 @@ entry_p n_sendrexx(entry_p contxt)
 
     // The result, or "" if there is none.
     R_STR(res ? res : DBG_ALLOC(strdup("")));
+}
+
+//------------------------------------------------------------------------------
+// (sendrexx <port> <command> (help..) (prompt..) (confirm..) (safe))
+//     send a command to an ARexx port, return the result
+//
+// An InstallerLG extension, refer to InstallerLG.guide and h_rexxsend().
+//------------------------------------------------------------------------------
+entry_p n_sendrexx(entry_p contxt)
+{
+    // Two arguments and options.
+    C_SANE(2, contxt);
+
+    return h_rexxsend(contxt, false);
+}
+
+//------------------------------------------------------------------------------
+// (rexxeval <code> (help..) (prompt..) (confirm..) (safe))
+//     run ARexx code, return its result
+//
+// An InstallerLG extension, refer to InstallerLG.guide and h_rexxsend(). The
+// code goes to RexxMast as a string program, as RX runs one in quotes, with
+// InstallerLG as its host: (rexxeval "RETURN UPPER('abc')") is "ABC", and
+// (rexxeval "OPTIONS RESULTS; 'GET @default-dest'; RETURN RESULT") asks
+// InstallerLG.
+//------------------------------------------------------------------------------
+entry_p n_rexxeval(entry_p contxt)
+{
+    // One argument and options.
+    C_SANE(1, contxt);
+
+    return h_rexxsend(contxt, true);
 }

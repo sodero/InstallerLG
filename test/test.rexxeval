@@ -1,0 +1,8 @@
+(rexxeval) ; "","","Line 1: Too few arguments 'rexxeval' 0",""
+(rexxeval "RETURN 1" "x") ; "","","Line 1: Too many arguments 'rexxeval' 0",""
+(set @strict 0) (cat "[" (rexxeval "RETURN 1") "] " @rexx-rc) ; "","","[] 20",""
+(rexxeval "RETURN 1") ; "","","Line 1: Could not send to ARexx port 'REXX' 0",""
+(trap 4 (rexxeval "RETURN 1")) (cat "[" @rexx-rc "]") ; "","","[20]",""
+(set @pretend 1) (cat "[" (rexxeval "RETURN 1") "] " @rexx-rc) ; "","","[] 0",""
+(user 0) (set @strict 0) (cat "[" (rexxeval "RETURN 1" (confirm) (prompt "p") (help "h")) "]") ; "","","[]",""
+(cat @rexx-rc) ; "","","0",""

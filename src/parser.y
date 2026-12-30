@@ -283,7 +283,7 @@ static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, 
 %token /* comparison.c|h */ EQ GT GTE LT LTE NEQ
 %token /* control.c|h    */ IF SELECT UNTIL WHILE TRACE RETRACE
 %token /* debug.c|h      */ ASTRAW ASBRAW ASBEVAL EVAL OPTIONS
-%token /* external.c|h   */ EXECUTE REXX RUN SENDREXX
+%token /* external.c|h   */ EXECUTE REXX RUN SENDREXX REXXEVAL
 %token /* exit.c|h       */ ABORT EXIT ONERROR TRAP REBOOT
 %token /* file.c|h       */ COPYFILES COPYLIB DELETE EXISTS EXPANDPATH FILEONLY FOREACH MAKEASSIGN MAKEDIR PROTECT STARTUP TEXTFILE TOOLTYPE TRANSCRIPT RENAME
 %token /* information.c  */ COMPLETE DEBUG MESSAGE USER WELCOME WORKING
@@ -306,7 +306,7 @@ static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, 
        /*                */ bitor bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk cat exists expandpath not
        /*                */ earlier fileonly getassign getdefaulttool getposition getstack gettooltype getdevice getdiskspace getenv getsize getsum getversion iconinfo querydisplay
        /*                */ pathonly patmatch div select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib database debug delete execute exit
-       /*                */ foreach makeassign makedir message onerror protect rename rexx run sendrexx startup textfile tooltype trap reboot all append assigns choices command compression
+       /*                */ foreach makeassign makedir message onerror protect rename rexx run sendrexx rexxeval startup textfile tooltype trap reboot all append assigns choices command compression
        /*                */ confirm default mul delopts dest disk files fonts help infos include newname newpath optional back nogauge noposition noreq pattern prompt quiet range safe
        /*                */ resident override setdefaulttool setposition setstack settooltype source swapcolors openwbobject showwbobject closewbobject trace retrace backdrop closemedia effect
        /*                */ setmedia showmedia astraw options asbraw asbeval eval unix
@@ -324,7 +324,7 @@ static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, 
                             bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk exists expandpath earlier not
                             fileonly getassign pattern getdefaulttool getposition getstack gettooltype optional resident override source getdevice getdiskspace getenv getsize getsum
                             getversion iconinfo querydisplay pathonly patmatch select symbolset symbolval tackon transcript complete user working welcome abort copyfiles copylib
-                            database debug delete execute exit foreach makeassign makedir message onerror protect rename rexx run sendrexx startup textfile tooltype trap reboot all assigns
+                            database debug delete execute exit foreach makeassign makedir message onerror protect rename rexx run sendrexx rexxeval startup textfile tooltype trap reboot all assigns
                             choices command compression confirm default delopts dest disk lt lte neq files fonts help infos include newname newpath nogauge noposition settooltype cat
                             noreq prompt quiet range safe setdefaulttool setposition setstack swapcolors append openwbobject showwbobject closewbobject trace retrace back backdrop closemedia
                             effect setmedia showmedia astraw options asbraw asbeval eval unix
@@ -519,6 +519,7 @@ ivp:            add        /* arithmetic.c|h */  |
                 rexx                             |
                 run                              |
                 sendrexx                         |
+                rexxeval                         |
                 abort            /* exit.c|h */  |
                 exit                             |
                 onerror                          |
@@ -642,6 +643,8 @@ run:            '(' RUN vos ')'                  { $$ = h_cmd(scanner, "run", LI
                 '(' RUN opts ps opts ps ')'      { $$ = new_native(DBG_ALLOC(strdup("run")), LINE, n_run, hoist(push(merge($4, $6), h_optctx(merge($3, $5))), true), NUMBER); };
 /* (sendrexx <port> <command>) is an InstallerLG extension: send a command to an ARexx port, refer to n_sendrexx().                                                                     */
 sendrexx:       '(' SENDREXX vos ')'             { $$ = h_cmd(scanner, "sendrexx", LINE, n_sendrexx, $3, 2, 2, STRING, O_MERGE); };
+/* (rexxeval <code>) is an InstallerLG extension: run ARexx code, refer to n_rexxeval().                                                                                                */
+rexxeval:       '(' REXXEVAL vos ')'             { $$ = h_cmd(scanner, "rexxeval", LINE, n_rexxeval, $3, 1, 1, STRING, O_MERGE); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* exit.c|h                                                                                                                                                                             */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/

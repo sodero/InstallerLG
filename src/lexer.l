@@ -176,6 +176,7 @@ static char *strduptr(const char *str);
 "safe"                  { return SAFE;           }
 "select"                { return SELECT;         }
 "sendrexx"              { return SENDREXX;       }
+"rexxeval"              { return REXXEVAL;       }
 "set"                   { return SET;            }
 "setdefaulttool"        { return SETDEFAULTTOOL; }
 "setmedia"              { return SETMEDIA;       }

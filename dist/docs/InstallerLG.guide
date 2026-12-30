@@ -190,6 +190,25 @@ result is then "" and \@rexx-rc 0. (rexx) itself runs an ARexx script,
 as in the original. InstallerLG has an ARexx port of its own too,
 refer to @{"ARexx" LINK "ARexx"}.
 
+(rexxeval <code>) runs ARexx code written in the script and returns
+its result, e.g.
+
+    (set name (rexxeval "RETURN UPPER('my program')"))
+
+The code goes to RexxMast as a program of its own, the way RX runs a
+string in quotes, so RexxMast must be running. The result is what the
+code returns or exits with, "" if it gives none. The code's host is
+InstallerLG's own ARexx port, so it can ask for the script's variables
+and set them, with no ADDRESS line:
+
+    (set n 0)
+    (rexxeval "OPTIONS RESULTS; 'GET \@default-dest'; 'SET n' LENGTH(RESULT)")
+
+\@rexx-rc, \@strict, pretend mode and the options are as for
+(sendrexx); \@rexx-rc is 20 when RexxMast isn't running. With NOGUI
+InstallerLG has no ARexx port, so the code can't reach the script's
+variables.
+
 The (database) function supports a new attribute, 'os', that makes it
 possible for scripts to get the host OS without the guesswork used by
 many multiplatform installers.
