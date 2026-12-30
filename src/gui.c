@@ -216,6 +216,15 @@ struct IGMedia
     struct DrawInfo *Dri;
 };
 
+// (effect): colors in a gradient on an RTG screen, all of them in its last
+// pass's blocks of FX_BLOCK pixels, the size of the squares of the grid of the
+// pens on the screen too; the last pass's blocks on a native (planar) screen,
+// with half the colors for each doubling of the block; the size of the radial
+// effect's table; and a square of the grid whose pen isn't known.
+#define FX_COLORS 32
+#define FX_BLOCK  8
+#define FX_NATIVE 16
+
 //------------------------------------------------------------------------------
 // IG - Class members
 //------------------------------------------------------------------------------
@@ -240,6 +249,12 @@ CLASS_DEF(IG)
     Object *Back;
     bool BackOn, FxSet, FxAgain;
     IPTR FxEff, FxCl1, FxCl2;
+
+    // The pens that the last (effect) got on a palette screen, released by
+    // the next one (IGEffect), and the color map they belong to.
+    struct ColorMap *FxCm;
+    LONG FxPen[FX_COLORS];
+    int FxPens;
 
     // Widgets.
     Object *ExpertLevel, *UserLevel, *Levels, *Progress, *Pretend, *Bottom, *String,
@@ -2596,14 +2611,6 @@ MUIDSP IGWorking(Class *cls, Object *obj, struct MUIP_IG_Working *msg)
     return G_TRUE;
 }
 
-// (effect): colors in a gradient on an RTG screen, all of them in its last
-// pass's blocks of FX_BLOCK pixels, the size of the squares of the grid of the
-// pens on the screen too; the last pass's blocks on a native (planar) screen,
-// with half the colors for each doubling of the block; the size of the radial
-// effect's table; and a square of the grid whose pen isn't known.
-#define FX_COLORS 32
-#define FX_BLOCK  8
-#define FX_NATIVE 16
 #define FX_LUT    512
 #define FX_NONE   0xffff
 
@@ -3334,11 +3341,6 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 {
     struct IGData *my = INST_DATA(cls, obj);
 
-    // Pens of the last effect, kept on a palette screen (see below).
-    static struct ColorMap *pcm;
-    static LONG pv[FX_COLORS];
-    static int np;
-
     // Do we have anything to do?
     if(!(msg->Effect & G_EFFECT))
     {
@@ -3358,13 +3360,13 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
     }
 
     // Release the last effect's pens before getting new ones.
-    while(np > 0)
+    while(my->FxPens > 0)
     {
-        np--;
+        my->FxPens--;
 
-        if(my->Scr && pcm == my->Scr->ViewPort.ColorMap)
+        if(my->Scr && my->FxCm == my->Scr->ViewPort.ColorMap)
         {
-            ReleasePen(pcm, pv[np]);
+            ReleasePen(my->FxCm, my->FxPen[my->FxPens]);
         }
     }
 
@@ -3424,8 +3426,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 // color screen takes more than a second.
                 rtg = !(GetBitMapAttr(bm, BMA_FLAGS) & BMF_STANDARD);
 
-            pcm = cm;
-            pv[np++] = pn;
+            my->FxCm = cm;
+            my->FxPen[my->FxPens++] = pn;
 
             // Get 8-bit RGB start and stop values.
             int r1 = (msg->ColorStart >> 16) & 0xff,
@@ -3477,7 +3479,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 // Release pen and bail on OOM.
                 if(!cv)
                 {
-                    np = 0;
+                    my->FxPens = 0;
                     ReleasePen(cm, pn);
                     return G_ERR;
                 }
@@ -3509,8 +3511,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                 // order). The first pen goes back unless it's in the run.
                 int r = cap < s ? cap : s;
 
-                for(int b = r; !rtg && r > 1 && np == 1 && b + r <= 1 << dep;
-                    b += r)
+                for(int b = r; !rtg && r > 1 && my->FxPens == 1 &&
+                    b + r <= 1 << dep; b += r)
                 {
                     // Not pens 17 to 19, the mouse pointer's colors on a
                     // native screen of 32 colors or more.
@@ -3546,32 +3548,34 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                         ReleasePen(cm, pn);
                     }
 
-                    for(np = 0; np < r; np++)
+                    for(int k = 0; k < r; k++)
                     {
-                        pv[np] = b + (r > 4 ? np : np ^ (np >> 1));
+                        my->FxPen[k] = b + (r > 4 ? k : k ^ (k >> 1));
                     }
+
+                    my->FxPens = r;
                 }
 
                 // Set backdrop pen.
-                SetRPAttrs(my->Win->RPort, RPTAG_APen, pv[0], RPTAG_BPen,
-                           pv[0], TAG_END);
+                SetRPAttrs(my->Win->RPort, RPTAG_APen, my->FxPen[0], RPTAG_BPen,
+                           my->FxPen[0], TAG_END);
 
                 // Otherwise pens wherever they are free.
-                while(np < cap && np < s && (pv[np] =
-                      ObtainPen(cm, -1, 0, 0, 0, PEN_EXCLUSIVE |
-                      PEN_NO_SETCOLOR)) != -1)
+                while(my->FxPens < cap && my->FxPens < s &&
+                      (my->FxPen[my->FxPens] = ObtainPen(cm, -1, 0, 0, 0,
+                      PEN_EXCLUSIVE | PEN_NO_SETCOLOR)) != -1)
                 {
-                    np++;
+                    my->FxPens++;
                 }
 
                 // Each pen the color of the middle of its bands, all of them
                 // with one call: the display is updated once, not once a pen.
                 ULONG *t = tb;
 
-                for(int k = 0; k < np; k++)
+                for(int k = 0; k < my->FxPens; k++)
                 {
-                    int c = (2 * k + 1) * s / (2 * np) * 3;
-                    *t++ = 1UL << 16 | (ULONG) pv[k];
+                    int c = (2 * k + 1) * s / (2 * my->FxPens) * 3;
+                    *t++ = 1UL << 16 | (ULONG) my->FxPen[k];
                     *t++ = cv[c];
                     *t++ = cv[c + 1];
                     *t++ = cv[c + 2];
@@ -3655,7 +3659,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
 
                         for(int b = 0; b < s; b++)
                         {
-                            kt[b] = b * sb / s * s / sb * np / s;
+                            kt[b] = b * sb / s * s / sb * my->FxPens / s;
                         }
 
                         // A row's runs wait for the row below (pr, npr of
@@ -3693,7 +3697,8 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                 {
                                     k = kt[lut[i < last ? i : last]];
 
-                                    if(bk < top && row[x / FX_BLOCK] == pv[k])
+                                    if(bk < top &&
+                                       row[x / FX_BLOCK] == my->FxPen[k])
                                     {
                                         k = -2;
                                     }
@@ -3741,7 +3746,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                 {
                                     h_fx_fill(my->Win->RPort, rtg, on, gw,
                                               p[0], p[3], p[1], y - 1,
-                                              pv[p[2]]);
+                                              my->FxPen[p[2]]);
                                 }
                             }
 
@@ -3755,7 +3760,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                         for(const UWORD *p = pr; p < pr + 4 * npr; p += 4)
                         {
                             h_fx_fill(my->Win->RPort, rtg, on, gw, p[0], p[3],
-                                      p[1], h - 1, pv[p[2]]);
+                                      p[1], h - 1, my->FxPen[p[2]]);
                         }
                     }
                     else
@@ -3767,7 +3772,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                         {
                             int e = j == sb - 1 ? h :
                                     (j + 1) * h / sb / bk * bk,
-                                k = j * s / sb * np / s, y0 = -1;
+                                k = j * s / sb * my->FxPens / s, y0 = -1;
 
                             for(;; y += FX_BLOCK)
                             {
@@ -3778,7 +3783,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                 int u = 0;
 
                                 while(bk < top && y < e && u <= (w - 1) /
-                                      FX_BLOCK && row[u] == pv[k])
+                                      FX_BLOCK && row[u] == my->FxPen[k])
                                 {
                                     u++;
                                 }
@@ -3795,7 +3800,7 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
                                 {
                                     h_fx_fill(my->Win->RPort, rtg, on, gw, 0,
                                               y0, w - 1, (y < e ? y : e) - 1,
-                                              pv[k]);
+                                              my->FxPen[k]);
 
                                     y0 = -1;
                                 }
@@ -3821,9 +3826,9 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
             }
 
             // We're done with the pens, unless the screen has a palette.
-            while(!pal && np > 0)
+            while(!pal && my->FxPens > 0)
             {
-                ReleasePen(cm, pv[--np]);
+                ReleasePen(cm, my->FxPen[--my->FxPens]);
             }
 
             // True even if Window is too small.
