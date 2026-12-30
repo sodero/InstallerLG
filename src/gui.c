@@ -389,6 +389,10 @@ CLASS_DEF(IG)
     // command came, so they go only with the window (IGDispose).
     entry_p *Old;
     size_t Olds;
+
+    // The name of the ARexx port, e.g. INSTALLERLG.1, once gui_rexx_port() has
+    // found it.
+    char Port[32];
 };
 
 //------------------------------------------------------------------------------
@@ -8982,6 +8986,42 @@ void gui_effect(int32_t eff, int32_t cl1, int32_t cl2)
     my->FxAskCl1 = cl1;
     my->FxAskCl2 = cl2;
     DoMethod(Win, MUIM_IG_Effect, eff, cl1, cl2);
+}
+
+//------------------------------------------------------------------------------
+// Name:        gui_rexx_port
+// Description: The name of InstallerLG's own ARexx port: MUI's base name and
+//              the number it added, INSTALLERLG.1, or .2 for a second one
+//              running. The port of that name that is ours.
+// Input:       -
+// Return:      const char *:   The name, or NULL if there is no such port.
+//------------------------------------------------------------------------------
+const char *gui_rexx_port(void)
+{
+    struct IGData *my = Win ? INST_DATA(IGClass->mcc_Class, Win) : NULL;
+
+    if(!my)
+    {
+        return NULL;
+    }
+
+    for(int i = 1; !my->Port[0] && i < 10; i++)
+    {
+        char name[sizeof(my->Port)];
+        (void) snprintf(name, sizeof(name), "INSTALLERLG.%d", i);
+
+        Forbid();
+        const struct MsgPort *mp = FindPort((CONST_STRPTR) name);
+        bool ours = mp && mp->mp_SigTask == (void *) FindTask(NULL);
+        Permit();
+
+        if(ours)
+        {
+            (void) snprintf(my->Port, sizeof(my->Port), "%s", name);
+        }
+    }
+
+    return my->Port[0] ? my->Port : NULL;
 }
 
 //------------------------------------------------------------------------------

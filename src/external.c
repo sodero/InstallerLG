@@ -344,9 +344,13 @@ static int32_t h_sendrexx(const char *port, const char *cmd, char **res,
 #  endif /* __amigaos4__ */
 # endif /* LG_REXX_OPEN */
 
-    // The reply comes back to a port of our own.
+    // The reply comes back to a port of our own. A program that the command
+    // starts, such as one sent to the port REXX, has InstallerLG's own ARexx
+    // port as its host: its commands, such as GET, come to InstallerLG.
     struct MsgPort *rpl = CreateMsgPort();
-    struct RexxMsg *msg = rpl ? CreateRexxMsg(rpl, NULL, NULL) : NULL;
+    struct RexxMsg *msg = rpl ? CreateRexxMsg(rpl, NULL,
+                                              (CONST_STRPTR) ui_rexx_port())
+                              : NULL;
     void *arg = msg ? CreateArgstring((CONST_STRPTR) cmd, (ULONG) strlen(cmd))
                     : NULL;
 

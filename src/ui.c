@@ -109,6 +109,17 @@ void ui_rexx_wait(uint32_t sig)
 }
 
 //------------------------------------------------------------------------------
+// Name:        ui_rexx_port
+// Description: The name of InstallerLG's own ARexx port, e.g. INSTALLERLG.1.
+// Input:       -
+// Return:      const char *:   The name, or NULL with NOGUI, which has none.
+//------------------------------------------------------------------------------
+const char *ui_rexx_port(void)
+{
+    return UI(gui_rexx_port(), NULL);
+}
+
+//------------------------------------------------------------------------------
 // Name:        ui_query_screen
 // Description: FIXME
 // Input:       FIXME
