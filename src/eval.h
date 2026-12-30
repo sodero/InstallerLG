@@ -20,6 +20,7 @@ bool run_failed(void);
 char *str(entry_p entry);
 entry_p invoke(entry_p entry);
 void retraced(entry_p list, entry_p val);
+void backed(entry_p cmd, entry_p val);
 entry_p resolve(entry_p entry);
 entry_p find_symbol(entry_p entry);
 

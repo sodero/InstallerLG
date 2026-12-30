@@ -172,10 +172,11 @@ bool h_confirm(entry_p contxt, const char *hlp, const char *msg, ...)
     inp_t grc = ui_confirm(buf_put(B_KEY), hlp, back != false);
 
     // Back runs the body of (back) instead of the command, as in the CBM
-    // installer 44.10: the command is skipped.
+    // installer 44.10: the command is skipped and gives the value of the
+    // body, refer to backed().
     if(back && grc == G_ABORT)
     {
-        (void) resolve(back);
+        backed(contxt, resolve(back));
         return false;
     }
 
