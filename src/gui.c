@@ -266,6 +266,20 @@ CLASS_DEF(IG)
     // was too tall for the screen (the test machine, 551a0b7).
     bool PagerOff;
 
+    // Is the window asleep since the last answer (IGWait)? MUIA_Window_Sleep
+    // nests, so it's set and cleared once each.
+    bool Asleep;
+
+    // Is (copyfiles) copying (IGCopyFilesStart to IGCopyFilesEnd)? A
+    // confirmation it asks for meanwhile, such as whether to overwrite a file,
+    // interrupts its progress page, which IGConfirm puts back afterwards.
+    bool Copying;
+
+    // Where (effect) put the installer window (G_POSITION), kept there by
+    // h_window_keep as pages make it larger, and the size it was placed with.
+    IPTR Place;
+    LONG PlaceW, PlaceH;
+
     // String buffer.
     char Buf[1 << 10];
 
@@ -942,23 +956,7 @@ static IPTR IGTrans(IPTR signal)
     }
 }
 
-// Is the window asleep since the last answer (IGWait)? MUIA_Window_Sleep
-// nests, so it's set and cleared once each.
-static bool Asleep;
-
-// The button pager (IGData's Bottom), for IGWait: an answer hides the buttons.
-static Object *Buttons;
-
-// Is (copyfiles) copying (IGCopyFilesStart to IGCopyFilesEnd)? A confirmation
-// it asks for meanwhile, such as whether to overwrite a file, interrupts its
-// progress page, which IGConfirm puts back afterwards.
-static bool Copying;
-
-// Where (effect) put the installer window (G_POSITION), kept there by
-// h_window_keep as pages make it larger, and the size it was placed with.
-static IPTR Place;
-static LONG PlaceW, PlaceH;
-static void h_window_keep(void);
+static void h_window_keep(struct IGData *my);
 
 static void IGSetText(struct IGData *my, const char *txt, bool fresh);
 static bool IGPagerWeight(struct IGData *my, ULONG page);
@@ -1083,7 +1081,7 @@ static IPTR IGInput(Object *obj, IPTR *sig)
     // about: the client answers for the user.
     else if((ret == MUIV_IG_Abort || ret == MUIV_IG_AbortYes ||
              ret == MUIV_IG_AbortRun || (ret == MUIV_IG_AbortOnly &&
-             Copying)) && !pressed)
+             my->Copying)) && !pressed)
     {
         Object *but = (Object *) DoMethod(obj, MUIM_FindUData, ret);
         IPTR txt = 0;
@@ -1109,7 +1107,7 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
     struct IGData *my = INST_DATA(IGClass->mcc_Class, obj);
     IPTR sig = 0, ret = 0, n;
 
-    if(Asleep)
+    if(my->Asleep)
     {
         // The page that was answered stays up until the next one is shown,
         // while the script goes on. Drop the clicks made on it meanwhile.
@@ -1136,7 +1134,7 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
 
         // Wake up.
         set(Win, MUIA_Window_Sleep, FALSE);
-        Asleep = false;
+        my->Asleep = false;
 
         // The close gadget or Project/Quit meanwhile: ask on this page.
         if(shut)
@@ -1235,14 +1233,14 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
             // it there: AmigaGPT at expert, its (askchoice) and then 24
             // (askoptions) checkboxes, 2026-12-19. The next page sets its own
             // buttons and wakes them (IGPageSet).
-            if(Buttons)
+            if(my->Bottom)
             {
-                set(Buttons, MUIA_Disabled, TRUE);
+                set(my->Bottom, MUIA_Disabled, TRUE);
             }
 
             // Answered: put the window to sleep until the next page (above).
             set(Win, MUIA_Window_Sleep, TRUE);
-            Asleep = true;
+            my->Asleep = true;
 
             return ret;
         }
@@ -1258,7 +1256,7 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
 
                 // A resize that has come in may need a move (effect), as
                 // below.
-                h_window_keep();
+                h_window_keep(my);
 
                 // Ctrl-C ends the install, as it did when the copy waited
                 // for a tick, Ctrl-C included (below).
@@ -1279,7 +1277,7 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
         ret = IGInput(obj, &sig);
 
         // A resize that has come in may need a move (effect).
-        h_window_keep();
+        h_window_keep(my);
     }
 
     // Quit application.
@@ -1666,7 +1664,7 @@ static void IGSetText(struct IGData *my, const char *txt, bool fresh)
     // an answer gets a new layout. The texts that a script shows many times
     // in a row, (working) between (copyfiles), come while the window is
     // awake.
-    bool fits = !fresh && !Asleep && my->Lines && lines <= my->Lines &&
+    bool fits = !fresh && !my->Asleep && my->Lines && lines <= my->Lines &&
                 !strchr(txt, '\033') &&
                 len + (my->Lines - lines) / 2 < sizeof(buf) &&
                 get(Win, MUIA_Window_Window, &win) && win;
@@ -1974,7 +1972,7 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
 
     // A window that (effect) placed stays there with its margins when a page
     // makes it larger (h_window_keep), here and in IGWait.
-    h_window_keep();
+    h_window_keep(my);
 
     // Always.
     return TRUE;
@@ -2326,7 +2324,7 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
         set(my->List, MUIA_List_Quiet, FALSE);
     }
 
-    Copying = true;
+    my->Copying = true;
 
     if(msg->Confirm && e)
     {
@@ -2532,7 +2530,7 @@ MUIDSP IGCopyFilesEnd(Class *cls, Object *obj)
 {
     struct IGData *my = INST_DATA(cls, obj);
 
-    Copying = false;
+    my->Copying = false;
 
     // Leave the file list the way we found it (empty).
     DoMethod(my->List, MUIM_List_Clear);
@@ -3347,13 +3345,13 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
         // No gradient (the type none) and no screen of its own (refer to
         // run()): the window goes where the position says, as in 44.10.
         struct Window *iwn = NULL;
-        Place = msg->Effect & G_POSITION;
-        h_window_place(obj, Place);
+        my->Place = msg->Effect & G_POSITION;
+        h_window_place(obj, my->Place);
 
         if(get(obj, MUIA_Window_Window, &iwn) && iwn)
         {
-            PlaceW = iwn->Width;
-            PlaceH = iwn->Height;
+            my->PlaceW = iwn->Width;
+            my->PlaceH = iwn->Height;
         }
 
         return G_FALSE;
@@ -3386,13 +3384,13 @@ MUIDSP IGEffect(Class *cls, Object *obj, const struct MUIP_IG_Effect *msg)
         if(!my->FxAgain)
         {
             struct Window *iwn = NULL;
-            Place = msg->Effect & G_POSITION;
-            h_window_place(obj, Place);
+            my->Place = msg->Effect & G_POSITION;
+            h_window_place(obj, my->Place);
 
             if(get(obj, MUIA_Window_Window, &iwn) && iwn)
             {
-                PlaceW = iwn->Width;
-                PlaceH = iwn->Height;
+                my->PlaceW = iwn->Width;
+                my->PlaceH = iwn->Height;
             }
         }
 
@@ -4285,10 +4283,10 @@ static void h_window_onscreen(struct Window *iwn)
 //              ChangeWindowBox() sets the size too, could undo the resize. Only
 //              when the size has changed: a window the user has moved stays
 //              there.
-// Input:       -
+// Input:       struct IGData *my:  The installer's instance data.
 // Return:      -
 //------------------------------------------------------------------------------
-static void h_window_keep(void)
+static void h_window_keep(struct IGData *my)
 {
     struct Window *iwn = NULL;
 
@@ -4299,19 +4297,19 @@ static void h_window_keep(void)
 
     // Only when the size has changed since the last placing, so that a
     // window the user has moved stays where it was put.
-    if((iwn->Width != PlaceW || iwn->Height != PlaceH) && IGLaidOut())
+    if((iwn->Width != my->PlaceW || iwn->Height != my->PlaceH) && IGLaidOut())
     {
-        PlaceW = iwn->Width;
-        PlaceH = iwn->Height;
+        my->PlaceW = iwn->Width;
+        my->PlaceH = iwn->Height;
 
-        if(!Place)
+        if(!my->Place)
         {
             // Not placed by (effect): on the screen, wherever it is.
             h_window_onscreen(iwn);
             return;
         }
 
-        h_window_place(Win, Place);
+        h_window_place(Win, my->Place);
     }
 }
 
@@ -6301,7 +6299,7 @@ MUIDSP IGConfirm(Class *cls, Object *obj, struct MUIP_IG_Confirm *msg)
         // page before it back showed its text, without its gadgets, and live
         // looking buttons that did nothing, while a (run) after a (startup)
         // page ran (xpkDisk37_8c at expert, #296).
-        if(Copying)
+        if(my->Copying)
         {
             set(my->Top, MUIA_Group_ActivePage, top);
             set(my->Bottom, MUIA_Group_ActivePage, btm);
@@ -6889,7 +6887,6 @@ MUIDSP IGNew(Class *cls, Object *obj, struct opSet *msg)
             my->String = st;
             my->Number = nm;
             my->Bottom = bp;
-            Buttons = bp;
             my->Empty = em;
             my->Around[0] = el0;
             my->Around[1] = el1;
@@ -7942,8 +7939,8 @@ static IPTR h_rexx_ready(const struct IGData *my, const char *num)
     }
 
     // A page that waits for an answer, whose buttons can be clicked.
-    return !my->WaitRange || (Buttons && get(Buttons, MUIA_Disabled, &off) && off) ?
-           5 : 0;
+    return !my->WaitRange || (my->Bottom &&
+           get(my->Bottom, MUIA_Disabled, &off) && off) ? 5 : 0;
 }
 
 //------------------------------------------------------------------------------
