@@ -519,25 +519,20 @@ char *str(entry_p entry)
 }
 
 //------------------------------------------------------------------------------
-// The list a (retrace) has run to its end and the value of its last statement,
-// refer to n_retrace().
-//------------------------------------------------------------------------------
-static entry_p h_retraced, h_retval;
-
-//------------------------------------------------------------------------------
 // Name:        retraced
 // Description: Leave what is being executed up to a list whose statements a
 //              (retrace) has run to the end: HALT stops each list on the way,
 //              until invoke() gets back to that one, which is then done and
-//              gives the value of the last statement that ran.
+//              gives the value of the last statement that ran. The list keeps
+//              that value as its mark in 'resolved', which a list (a CONTXT or
+//              a procedure) has no other use for; invoke() takes it back.
 // Input:       entry_p list:   The list, a CONTXT or a procedure.
-//              entry_p val:    The value of the last statement.
+//              entry_p val:    The value of the last statement, borrowed.
 // Return:      -
 //------------------------------------------------------------------------------
 void retraced(entry_p list, entry_p val)
 {
-    h_retraced = list;
-    h_retval = val;
+    list->resolved = val;
     HALT;
 }
 
@@ -559,26 +554,44 @@ entry_p invoke(entry_p entry)
     entry_p ret = end();
     entry_p *cur = entry->children;
 
+    // Only a list can be marked by a (retrace), refer to retraced(). Other
+    // entries, an option or a function, keep their own value in 'resolved'.
+    bool list = entry->type == CONTXT || entry->type == CUSTOM;
+
     // Empty procedures are allowed, there might be no children at all.
     if(cur)
     {
         // Reesolve children and save the last return value.
         while(exists(*cur) && NOT_ERR)
         {
-            // No HALT is pending, so a (retrace)'s mark is from a HALT that
-            // something cleared before it got back: drop it, or a later
-            // (exit) in that list would be taken for it, refer to retraced().
-            h_retraced = NULL;
+            // No HALT is pending, so a (retrace)'s mark on this list is from a
+            // HALT that something cleared before it got back: drop it, or a
+            // later (exit) in the list would be taken for it, refer to
+            // retraced().
+            if(list)
+            {
+                entry->resolved = NULL;
+            }
+
             ret = resolve(*cur);
             cur++;
         }
     }
 
-    // Back at the list a (retrace) ran to its end? It's done, go on after it.
-    if(h_retraced == entry && DID_HALT)
+    // Take the mark back, whatever stopped the list: the value is borrowed,
+    // and del() would free it with the list if it is one of its statements.
+    entry_p val = NULL;
+
+    if(list)
     {
-        h_retraced = NULL;
-        ret = h_retval;
+        val = entry->resolved;
+        entry->resolved = NULL;
+    }
+
+    // Back at the list a (retrace) ran to its end? It's done, go on after it.
+    if(val && DID_HALT)
+    {
+        ret = val;
         RESET;
     }
 
