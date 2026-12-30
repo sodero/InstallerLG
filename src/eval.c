@@ -566,8 +566,8 @@ entry_p invoke(entry_p entry)
         {
             // No HALT is pending, so a (retrace)'s mark on this list is from a
             // HALT that something cleared before it got back: drop it, or a
-            // later (exit) in the list would be taken for it, refer to
-            // retraced().
+            // later HALT in the list, the user's abort, would be taken for it,
+            // refer to retraced().
             if(list)
             {
                 entry->resolved = NULL;
@@ -589,7 +589,8 @@ entry_p invoke(entry_p entry)
     }
 
     // Back at the list a (retrace) ran to its end? It's done, go on after it.
-    if(val && DID_HALT)
+    // Its HALT is a HALT, never the ERR_EXIT of an (exit), refer to QUIT.
+    if(val && DID_HALT && NOT_EXIT)
     {
         ret = val;
         RESET;
