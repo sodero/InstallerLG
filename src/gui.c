@@ -351,6 +351,19 @@ CLASS_DEF(IG)
     // last answer to ITEMS (h_rexx_items).
     entry_p Script;
     char *ItemsBuf;
+
+    // Have the buttons their notifications (IGInit)? Has a layout once not
+    // come in time, so that IGSettle waits no more? When did a copy last
+    // look for input (IGPollDue), and has it? Does the copy page show Back
+    // in place of Abort (IGCopyFilesSetCur)?
+    bool Inited, SettleOff, Polled;
+    LONG PollLast;
+    IPTR CopyBack;
+
+    // The ID of the next (showmedia) (IGShowMedia), and the check boxes of
+    // the last (askoptions), which AnswerBox points to (IGCheckBoxes).
+    IPTR MediaID;
+    Object *Boxes[33];
 };
 
 //------------------------------------------------------------------------------
@@ -1307,20 +1320,20 @@ static IPTR IGWait(Object *obj, IPTR notif, IPTR range)
 //------------------------------------------------------------------------------
 MUIDSP IGInit(Class *cls, Object *obj)
 {
-    static IPTR i = MUIV_IG_FirstButton;
+    struct IGData *my = INST_DATA(cls, obj);
 
     // Have we already done this?
-    if(i == MUIV_IG_LastButton)
+    if(my->Inited)
     {
         // Unknown error.
         GERR(tr(S_UNER));
         return FALSE;
     }
 
-    struct IGData *my = INST_DATA(cls, obj);
+    my->Inited = true;
 
     // Set notifications on all buttons.
-    while(i <= MUIV_IG_LastButton)
+    for(IPTR i = MUIV_IG_FirstButton; i <= MUIV_IG_LastButton; i++)
     {
         // Find current button.
         Object *but = (Object *) DoMethod(obj, MUIM_FindUData, i);
@@ -1335,9 +1348,6 @@ MUIDSP IGInit(Class *cls, Object *obj)
                 MUIM_Application_ReturnID, i
             );
         }
-
-        // Next button.
-        i++;
     }
 
     // Enter in string gadget = proceed.
@@ -1837,12 +1847,12 @@ static bool IGPagerWeight(struct IGData *my, ULONG page)
 //------------------------------------------------------------------------------
 static void IGSettle(Object *obj)
 {
-    static bool off;
+    struct IGData *my = INST_DATA(IGClass->mcc_Class, obj);
     IPTR sig = 0, root = 0;
     struct MUI_InputHandlerNode tick;
     int n = 0;
 
-    if(off || IGLaidOut())
+    if(my->SettleOff || IGLaidOut())
     {
         return;
     }
@@ -1888,7 +1898,7 @@ static void IGSettle(Object *obj)
     }
 
     DoMethod(_app(obj), MUIM_Application_RemInputHandler, &tick);
-    off = n >= 150;
+    my->SettleOff = n >= 150;
 }
 
 static void h_window_place(Object *win, IPTR act);
@@ -2425,11 +2435,11 @@ MUIDSP IGCopyFilesStart(Class *cls, Object *obj,
 //             answer at once, and seldom enough not to slow the copy. By the
 //             clock, not by the number of blocks, so that the size of a block
 //             doesn't matter (#274).
+// Input:      struct IGData *my:  The window's data.
 // Return:     TRUE if so, FALSE otherwise.
 //------------------------------------------------------------------------------
-static BOOL IGPollDue(void)
+static BOOL IGPollDue(struct IGData *my)
 {
-    static LONG last = -1;
     struct DateStamp now;
 
     DateStamp(&now);
@@ -2437,12 +2447,13 @@ static BOOL IGPollDue(void)
     // Ticks since midnight. Going back means a new day.
     LONG tck = now.ds_Minute * 60 * TICKS_PER_SECOND + now.ds_Tick;
 
-    if(last >= 0 && tck >= last && tck - last < 3)
+    if(my->Polled && tck >= my->PollLast && tck - my->PollLast < 3)
     {
         return FALSE;
     }
 
-    last = tck;
+    my->Polled = true;
+    my->PollLast = tck;
     return TRUE;
 }
 
@@ -2456,23 +2467,23 @@ static BOOL IGPollDue(void)
 MUIDSP IGCopyFilesSetCur(Class *cls, Object *obj,
                          struct MUIP_IG_CopyFilesSetCur *msg)
 {
+    struct IGData *my = INST_DATA(cls, obj);
+
     if(msg->File)
     {
-        struct IGData *my = INST_DATA(cls, obj);
         char *file = (char *) msg->File;
         size_t len = strlen(file);
         struct TextExtent ext;
-        static IPTR back;
 
         // Toggle 'Abort' and 'Back'?
-        if(msg->Back != back)
+        if(msg->Back != my->CopyBack)
         {
             // Save value.
-            back = msg->Back;
+            my->CopyBack = msg->Back;
 
             // Set new button text.
             set(my->AbortOnly, MUIA_Text_Contents,
-                back ? tr(S_BACK) : tr(S_ABRT));
+                my->CopyBack ? tr(S_BACK) : tr(S_ABRT));
         }
 
         // Get the number of characters that can be shown given the width of
@@ -2518,7 +2529,7 @@ MUIDSP IGCopyFilesSetCur(Class *cls, Object *obj,
             set(my->Progress, MUIA_Gauge_InfoText, file);
         }
     }
-    else if(IGPollDue())
+    else if(IGPollDue(my))
     {
         // Give the user a chance to abort, and the ARexx port its commands:
         // handle the input that is pending, without waiting for more. It was
@@ -5271,9 +5282,7 @@ MUIDSP IGShowPicture(Class *cls, Object *obj, struct MUIP_IG_ShowPicture *msg)
 MUIDSP IGShowMedia(Class *cls, Object *obj, struct MUIP_IG_ShowMedia *msg)
 {
     struct IGData *my = INST_DATA(cls, obj);
-
-    // ID counter.
-    static IPTR mid;
+    IPTR mid = my->MediaID;
 
     if(!msg->Media)
     {
@@ -5333,7 +5342,8 @@ MUIDSP IGShowMedia(Class *cls, Object *obj, struct MUIP_IG_ShowMedia *msg)
     // Keep it, and return its ID.
     med->Next = my->Media;
     my->Media = med;
-    *((int32_t *) msg->MediaID) = (int32_t) mid++;
+    *((int32_t *) msg->MediaID) = (int32_t) mid;
+    my->MediaID = mid + 1;
     return G_TRUE;
 }
 
@@ -6045,7 +6055,7 @@ MUIDSP IGCheckBoxes(Class *cls, Object *obj, struct MUIP_IG_CheckBoxes *msg)
     }
 
     struct IGData *my = INST_DATA(cls, obj);
-    static Object *cb[33];
+    Object **cb = my->Boxes;
     char **cs = (char **) msg->Names, **nms = cs;
     size_t i = 0, vis = 0, cnt = 0;
     Object *one[32];
