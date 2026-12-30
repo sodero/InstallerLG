@@ -8,6 +8,7 @@
 (set @strict 0) (makedir "_md_" (confirm)) ; "rm -Rf _md_","","1","test -d _md_ && rm -Rf _md_"
 (user 2) (set @strict 0) (makedir "_md_" (confirm) (help "h")) ; "rm -Rf _md_","|","[Proceed] / Skip / Abort / ? > 1","test -d _md_ && rm -Rf _md_"
 (user 2) (set @strict 0) (makedir "_md_" (confirm) (prompt "p")) ; "rm -Rf _md_","|","p [Proceed] / Skip / Abort > 1","test -d _md_ && rm -Rf _md_"
+(trace) (user 2) (set @strict 0) (set r (makedir "_md_" (confirm) (prompt "p") (back (+ 7)))) (cat "[" r "]") ; "rm -Rf _md_","b|","p [Proceed] / Skip / Back > b [7]","test ! -e _md_"
 (set @strict 0) (makedir "_md_" (confirm) (help "h")) ; "rm -Rf _md_","","1","test -d _md_ && rm -Rf _md_"
 (set @strict 0) (makedir "_md_" (confirm) (prompt "p")) ; "rm -Rf _md_","","1","test -d _md_ && rm -Rf _md_"
 (user 2) (set @strict 0) (makedir  (prompt "p") "_md_" (confirm)) ; "rm -Rf _md_","|","p [Proceed] / Skip / Abort > 1","test -d _md_ && rm -Rf _md_"

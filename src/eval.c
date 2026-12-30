@@ -21,11 +21,34 @@
 #include <string.h>
 
 //------------------------------------------------------------------------------
+// The command whose (back) body ran instead of it and the value of that body,
+// refer to backed().
+//------------------------------------------------------------------------------
+static entry_p h_backed, h_backval;
+
+//------------------------------------------------------------------------------
+// Name:        backed
+// Description: Tell h_call() that Back on the confirm page of a command ran the
+//              body of its (back) instead of the command: the command then
+//              gives the value of that body, as in the CBM installer 44.10
+//              (issue #359).
+// Input:       entry_p cmd:    The command.
+//              entry_p val:    The value of its (back) body.
+// Return:      -
+//------------------------------------------------------------------------------
+void backed(entry_p cmd, entry_p val)
+{
+    h_backed = cmd;
+    h_backval = val;
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_call
 // Description: Call a function. A command's conditional options are resolved
 //              anew in each call, refer to opt_new_call().
 // Input:       entry_p entry:  NATIVE or CUSREF.
-// Return:      entry_p:        The result of the call.
+// Return:      entry_p:        The result of the call, or the value of the
+//                              (back) body that ran instead, refer to backed().
 //------------------------------------------------------------------------------
 static entry_p h_call(entry_p entry)
 {
@@ -34,7 +57,16 @@ static entry_p h_call(entry_p entry)
         opt_new_call(entry);
     }
 
-    return entry->call(entry);
+    entry_p ret = entry->call(entry);
+
+    // Back on its confirm page: the value of the (back) body.
+    if(h_backed && h_backed == entry)
+    {
+        h_backed = NULL;
+        ret = h_backval;
+    }
+
+    return ret;
 }
 
 //------------------------------------------------------------------------------
