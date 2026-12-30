@@ -427,6 +427,12 @@ int main(int argc, char **argv)
     // Assume failure.
     int ret = -1;
 
+    // Why it failed, for IoErr(), refer to the end.
+    int32_t ioe = 0;
+
+    // How the installation ended, refer to run() and the end.
+    outcome_t out = {0, 0};
+
 #ifdef __AXRT__
     (void) argc;
     (void) argv;
@@ -454,8 +460,10 @@ int main(int argc, char **argv)
 
             if(script)
             {
-                // Set input file and parse.
+                // Set input file and parse. The parser runs the script and
+                // tells us how it ended, refer to run() and parser.y.
                 yyset_in(script, lexer);
+                yyset_extra(&out, lexer);
 
                 // 1 on syntax error, 0 on success.
                 ret = yyparse(lexer);
@@ -472,6 +480,9 @@ int main(int argc, char **argv)
             }
             else
             {
+                // Why, before printing changes it.
+                ioe = error_get_ioerr();
+
                 // We can't read from the file.
                 fprintf(stderr, tr(S_CNOF), name);
             }
@@ -482,6 +493,7 @@ int main(int argc, char **argv)
         else
         {
             // We most likely ran out of memory.
+            ioe = ERROR_NO_FREE_STORE;
             fprintf(stderr, "%s\n", tr(S_UNER));
         }
     }
@@ -498,9 +510,16 @@ int main(int argc, char **argv)
     // script can't be read and 5 if there are warnings. An installation gives
     // 20 if nothing was run: a syntax error, a script that can't be read or a
     // GUI that couldn't be started. Else it tells how the installation ended,
-    // refer to run_rc().
+    // refer to run().
     int rc = syntax ? (ret ? (ret == 1 ? 10 : 20) : (warnings ? 5 : 0)) :
-             (ret ? 20 : run_rc());
+             (ret ? 20 : out.rc);
+    // Tell the Shell why, for Why, unless this is a syntax check. The parser
+    // gives 2 when it runs out of memory.
+    if(!syntax)
+    {
+        error_set_ioerr(ret ? (ret == 2 ? ERROR_NO_FREE_STORE : ioe) : out.ioerr);
+    }
+
 #ifdef AMIGA
     return rc;
 #else

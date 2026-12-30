@@ -72,10 +72,11 @@ static const char *h_error_str(err_t err)
         "Empty clause not allowed",              // ERR_EMPTY_CLAUSE
         "Invalid parameter for statement",       // ERR_BAD_OPTION
         "Invalid value",                         // ERR_VAL_INVALID
-        "Could not send to ARexx port"           // ERR_REXX_SEND
+        "Could not send to ARexx port",          // ERR_REXX_SEND
+        "Exit"                                   // ERR_EXIT
     };
 
-    return des[err <= ERR_REXX_SEND ? err : ERR_VAL_INVALID];
+    return des[err <= ERR_EXIT ? err : ERR_VAL_INVALID];
 }
 
 //------------------------------------------------------------------------------
@@ -103,6 +104,7 @@ int32_t error_code(err_t err)
     {
     case ERR_NONE:
     case ERR_HALT:
+    case ERR_EXIT:
     case ERR_RESET:
         return 0;
 
@@ -251,6 +253,38 @@ static int32_t h_ioerr(err_t type)
 }
 
 //------------------------------------------------------------------------------
+// Name:        error_get_ioerr
+// Description: Get the AmigaDOS error code of the last failing DOS call, from
+//              IoErr(). Elsewhere than on the Amiga, 0.
+// Input:       -
+// Return:      int32_t:            The error code.
+//------------------------------------------------------------------------------
+int32_t error_get_ioerr(void)
+{
+    #ifdef AMIGA
+    return (int32_t) IoErr();
+    #else
+    return 0;
+    #endif
+}
+
+//------------------------------------------------------------------------------
+// Name:        error_set_ioerr
+// Description: Set the AmigaDOS error code that IoErr() gives and the Shell's
+//              Why shows. Elsewhere than on the Amiga, nothing is done.
+// Input:       int32_t ioe:        The error code.
+// Return:      -
+//------------------------------------------------------------------------------
+void error_set_ioerr(int32_t ioe)
+{
+    #ifdef AMIGA
+    SetIoErr((LONG) ioe);
+    #else
+    (void) ioe;
+    #endif
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_error_msg
 // Description: Put the message of a trapped error in @error-msg, the way the
 //              CBM Installer does: "<description>: <info>".
@@ -306,8 +340,8 @@ err_t error(entry_p contxt, int32_t line, err_t type, const char *info)
     // Clear state or proper error?
     last = (type == ERR_RESET) ? ERR_NONE : type;
 
-    // RESET, ABORT or HALT.
-    if(type <= ERR_RESET)
+    // RESET, ABORT, HALT or EXIT.
+    if(type <= ERR_RESET || type == ERR_EXIT)
     {
         return last;
     }

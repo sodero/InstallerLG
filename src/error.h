@@ -12,10 +12,22 @@
 
 #include "types.h"
 
+#ifdef AMIGA
+#include <dos/dos.h>
+#include <dos/dosasl.h>
+#else
+//------------------------------------------------------------------------------
+// The DOS error codes that IoErr() is given, as in dos/dos.h and dosasl.h
+//------------------------------------------------------------------------------
+#define ERROR_NO_FREE_STORE 103
+#define ERROR_BREAK 304
+#endif
+
 //------------------------------------------------------------------------------
 // Macros
 //------------------------------------------------------------------------------
 #define HALT error(NULL, 0, ERR_HALT, __func__)
+#define QUIT error(NULL, 0, ERR_EXIT, __func__)
 #define RESET error(NULL, 0, ERR_RESET, __func__)
 #define PANIC(C) error((C), __LINE__, ERR_PANIC, __func__)
 #ifndef __clang_analyzer__
@@ -26,8 +38,11 @@
 #define ERR(T,I) ERR_C(contxt,T,I)
 #define DID_ERR error(NULL, 0, ERR_NONE, __func__) != ERR_NONE
 #define NOT_ERR error(NULL, 0, ERR_NONE, __func__) == ERR_NONE
-#define DID_HALT error(NULL, 0, ERR_NONE, __func__) == ERR_HALT
-#define NOT_HALT error(NULL, 0, ERR_NONE, __func__) != ERR_HALT
+#define DID_HALT (error(NULL, 0, ERR_NONE, __func__) == ERR_HALT || \
+                  error(NULL, 0, ERR_NONE, __func__) == ERR_EXIT)
+#define NOT_HALT (error(NULL, 0, ERR_NONE, __func__) != ERR_HALT && \
+                  error(NULL, 0, ERR_NONE, __func__) != ERR_EXIT)
+#define NOT_EXIT error(NULL, 0, ERR_NONE, __func__) != ERR_EXIT
 
 //------------------------------------------------------------------------------
 // Error types
@@ -77,7 +92,8 @@ typedef enum
     ERR_EMPTY_CLAUSE,           // 40
     ERR_BAD_OPTION,             // 41
     ERR_VAL_INVALID,            // 42
-    ERR_REXX_SEND               // 43
+    ERR_REXX_SEND,              // 43
+    ERR_EXIT                    // 44, a HALT by the script, refer to QUIT.
 } err_t;
 
 //------------------------------------------------------------------------------
@@ -86,5 +102,7 @@ typedef enum
 err_t error(entry_p contxt, int32_t line, err_t type, const char *info);
 int32_t error_code(err_t err);
 const char *error_str(err_t err);
+int32_t error_get_ioerr(void);
+void error_set_ioerr(int32_t ioe);
 
 #endif
