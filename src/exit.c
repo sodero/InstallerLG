@@ -158,8 +158,8 @@ entry_p n_exit(entry_p contxt)
 //------------------------------------------------------------------------------
 entry_p n_onerror(entry_p contxt)
 {
-    // A static reference. We might be out of heap when this is invoked.
-    static entry_t ref = { .type = CUSREF, .name = "@onerror" };
+    // A reference on the stack. We might be out of heap when this is invoked.
+    entry_t ref = { .type = CUSREF, .name = "@onerror" };
 
     // Zero or more arguments. No options.
     C_SANE(0, NULL);

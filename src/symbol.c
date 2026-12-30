@@ -285,15 +285,10 @@ entry_p n_symbolval(entry_p contxt)
     // We need one argument, the name of the symbol.
     C_SANE(1, NULL);
 
-    static entry_t entry = { .type = SYMREF };
-    entry_p ret;
-
     // Initialize and resolve dummy.
-    entry.parent = contxt;
-    entry.id = contxt->id;
-    entry.name = str(C_ARG(1));
-
-    ret = resolve(&entry);
+    entry_t entry = { .type = SYMREF, .id = contxt->id, .name = str(C_ARG(1)),
+                      .parent = contxt };
+    entry_p ret = resolve(&entry);
 
     // Return the resolved value if the symbol could be found.
     if(NOT_ERR)

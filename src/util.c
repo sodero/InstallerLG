@@ -827,15 +827,11 @@ bool s_sane(entry_p contxt, size_t cnt)
 //------------------------------------------------------------------------------
 void set_num(entry_p contxt, char *var, int32_t val)
 {
-    // Dummy reference used for searching.
-    static entry_t ref = { .type = SYMREF };
-
     // Validate input.
     LG_ASSERT(contxt && var, LG_VOID);
 
-    // Name and reparent.
-    ref.parent = contxt;
-    ref.name = var;
+    // Dummy reference used for searching, named and parented.
+    entry_t ref = { .type = SYMREF, .name = var, .parent = contxt };
 
     // Find whatever 'var' is.
     entry_p sym = find_symbol(&ref);
@@ -864,12 +860,8 @@ int32_t get_num(entry_p contxt, char *var)
     // Validate input.
     LG_ASSERT(contxt && var, 0);
 
-    // Dummy reference used for searching.
-    static entry_t ref = { .type = SYMREF };
-
-    // Name and reparent dummy.
-    ref.parent = contxt;
-    ref.name = var;
+    // Dummy reference used for searching, named and parented.
+    entry_t ref = { .type = SYMREF, .name = var, .parent = contxt };
 
     // Find whatever 'var' is.
     entry_p sym = find_symbol(&ref);
@@ -935,12 +927,8 @@ char *get_str(entry_p contxt, char *var)
     // Validate input.
     LG_ASSERT(contxt && var, "");
 
-    // Dummy reference used to find the variable.
-    static entry_t ref = { .type = SYMREF };
-
-    // Name and reparent dummy.
-    ref.name = var;
-    ref.parent = contxt;
+    // Dummy reference used to find the variable, named and parented.
+    entry_t ref = { .type = SYMREF, .name = var, .parent = contxt };
 
     // Find whatever 'v' is.
     entry_p sym = find_symbol(&ref);
@@ -1262,12 +1250,8 @@ void set_str(entry_p contxt, char *var, char *val)
     // Validate input.
     LG_ASSERT(contxt && var, LG_VOID);
 
-    // Dummy reference used for searching.
-    static entry_t ref = { .type = SYMREF };
-
-    // Name and reparent dummy.
-    ref.parent = contxt;
-    ref.name = var;
+    // Dummy reference used for searching, named and parented.
+    entry_t ref = { .type = SYMREF, .name = var, .parent = contxt };
 
     // Find whatever 'v' is.
     entry_p sym = find_symbol(&ref);
