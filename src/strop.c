@@ -429,7 +429,9 @@ char *h_pathonly(const char *full)
             memcpy(path, full, len + 1);
 
             // Cut trailing '/' if preceded by something absolute, dir or vol.
-            if(len > 1 && path[len] == '/' && path[len - 1] != '/' &&
+            // A name of one character counts, as in the CBM installer, which
+            // cuts where PathPart() points: (pathonly "c/mytool") is "c".
+            if(len > 0 && path[len] == '/' && path[len - 1] != '/' &&
                path[len - 1] != ':')
             {
                 path[len] = '\0';
