@@ -362,7 +362,8 @@ static int32_t h_sendrexx(const char *port, const char *cmd, char **res,
 
         // The port may go away at any time, so find it and send the command
         // while nothing else runs. Not to a port of our own, InstallerLG's
-        // ARexx port: no one would answer while we wait for the reply.
+        // ARexx port: with NOGUI no one would answer while we wait for the
+        // reply, and a script has its variables at hand anyway.
         Forbid();
         struct MsgPort *dst = FindPort((CONST_STRPTR) port);
 
@@ -380,8 +381,12 @@ static int32_t h_sendrexx(const char *port, const char *cmd, char **res,
 
         if(dst)
         {
-            // Wait for the reply. The result, if any, is ours to free.
+            // Wait for the reply, while the GUI goes on answering, its ARexx
+            // port too: the host may be a program that asks InstallerLG for
+            // the script's variables, or sets them. The result, if any, is
+            // ours to free.
             *snt = true;
+            ui_rexx_wait((uint32_t) 1 << rpl->mp_SigBit);
             WaitPort(rpl);
             (void) GetMsg(rpl);
             rc = (int32_t) msg->rm_Result1;

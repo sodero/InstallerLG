@@ -94,6 +94,21 @@ void ui_effect(int32_t eff, int32_t cl1, int32_t cl2)
 }
 
 //------------------------------------------------------------------------------
+// Name:        ui_rexx_wait
+// Description: Wait for a signal, such as the reply to an ARexx command, while
+//              the GUI goes on answering: its window and its ARexx port, so
+//              that a program the command starts can ask InstallerLG things
+//              meanwhile. The text based user interface has nothing to answer
+//              and returns at once; the caller waits for the reply itself.
+// Input:       uint32_t sig:   The signal mask.
+// Return:      -
+//------------------------------------------------------------------------------
+void ui_rexx_wait(uint32_t sig)
+{
+    UI(gui_rexx_wait(sig), (void) sig);
+}
+
+//------------------------------------------------------------------------------
 // Name:        ui_query_screen
 // Description: FIXME
 // Input:       FIXME

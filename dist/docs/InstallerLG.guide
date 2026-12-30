@@ -181,7 +181,10 @@ The application's result string is returned, or "" if it gives none.
 Its return code goes in the variable \@rexx-rc: 0 on success, the
 application's own code if the command failed, and 20 if there is no
 such port. A failure doesn't stop the script unless \@strict is set.
-The options are those of (rexx): (prompt), (help), (confirm) and
+While it waits, InstallerLG's window and its own ARexx port go on
+answering, so the application, or an ARexx program it runs, can GET
+and SET the script's variables meanwhile. The options are those of
+(rexx): (prompt), (help), (confirm) and
 (safe). In pretend mode nothing is sent unless (safe) is given; the
 result is then "" and \@rexx-rc 0. (rexx) itself runs an ARexx script,
 as in the original. InstallerLG has an ARexx port of its own too,

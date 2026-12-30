@@ -8985,6 +8985,50 @@ void gui_effect(int32_t eff, int32_t cl1, int32_t cl2)
 }
 
 //------------------------------------------------------------------------------
+// Name:        gui_rexx_wait
+// Description: Wait for a signal while MUI answers the window and the ARexx
+//              port, refer to ui_rexx_wait(). The buttons of the page stay as
+//              they were: the last answer disabled them (IGWait), so no click
+//              waits to be taken.
+// Input:       uint32_t sig:   The signal mask.
+// Return:      -
+//------------------------------------------------------------------------------
+void gui_rexx_wait(uint32_t sig)
+{
+    IPTR mui = 0;
+
+    // Without a window there is nothing to answer.
+    if(!Win)
+    {
+        return;
+    }
+
+    // MUI's input loop: NewInput takes the signals that came and gives back
+    // those to wait for, none when it wants to be called again at once.
+    for(;;)
+    {
+        (void) DoMethod(_app(Win), MUIM_Application_NewInput, &mui);
+
+        // The signal may have come while MUI was busy. It stays set for the
+        // caller, whose WaitPort() finds the reply in the port anyway.
+        if(SetSignal(0, 0) & sig)
+        {
+            return;
+        }
+
+        if(mui)
+        {
+            mui = Wait(mui | sig);
+
+            if(mui & sig)
+            {
+                return;
+            }
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
 // Name:        gui_backdrop
 // Description: Show a picture on the installer's screen, behind its window.
 // Input:       const char *pic:    The picture.
