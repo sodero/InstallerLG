@@ -8836,12 +8836,15 @@ inp_t gui_confirm(const char *msg, const char *hlp, bool bck)
 //------------------------------------------------------------------------------
 void gui_error(int32_t line, const char *type, const char *info)
 {
-    static char err[BUFSIZ];
-    static struct EasyStruct es = { .es_TextFormat = (UBYTE *) &err,
-                                    .es_StructSize = sizeof(struct EasyStruct)};
-
-    es.es_Title = (UBYTE *) tr(S_ERRS);
-    es.es_GadgetFormat = (UBYTE *) tr(S_OKEY);
+    // The message is an argument of the format, not the format: it holds the
+    // script's own strings, such as file names, and a '%' in them made
+    // EasyRequest() read arguments that weren't there. The requester is done
+    // when EasyRequest() returns, so all of it can be on the stack.
+    char err[BUFSIZ];
+    struct EasyStruct es = { .es_StructSize = sizeof(struct EasyStruct),
+                             .es_Title = (UBYTE *) tr(S_ERRS),
+                             .es_TextFormat = (UBYTE *) "%s",
+                             .es_GadgetFormat = (UBYTE *) tr(S_OKEY) };
 
     if(line > 0)
     {
@@ -8855,7 +8858,7 @@ void gui_error(int32_t line, const char *type, const char *info)
     }
 
     // We don't have any way of knowing whether this really works.
-    EasyRequest(NULL, &es, NULL);
+    EasyRequest(NULL, &es, NULL, err);
 }
 
 //------------------------------------------------------------------------------
