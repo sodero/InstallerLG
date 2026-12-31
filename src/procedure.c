@@ -208,6 +208,51 @@ entry_p lazy(entry_p thk)
 }
 
 //------------------------------------------------------------------------------
+// Name:        lazy_var
+// Description: For a (set) of a lazy parameter, see n_gosub(): find the
+//              variable that the caller passed, as the caller names it, also
+//              when that is a lazy parameter of the caller, passed on.
+// Input:       entry_p ref:        The symbol of the (set), a SYMBOL.
+//              const char **var:   The name of the variable, or NULL if the
+//                                  argument isn't a variable.
+// Return:      bool:               'true' if 'ref' names a lazy parameter,
+//                                  'false' otherwise.
+//------------------------------------------------------------------------------
+bool lazy_var(entry_p ref, const char **var)
+{
+    entry_p par = find_lazy(ref);
+
+    if(!par)
+    {
+        return false;
+    }
+
+    entry_p thk = par->resolved;
+    *var = NULL;
+
+    // No argument, or one that isn't a variable, or one that refers to itself.
+    if(!thk || thk->type != LAZY || thk->resolved->type != SYMREF || thk->id)
+    {
+        return true;
+    }
+
+    // A variable of the caller, or a lazy parameter of the caller with the
+    // value it had when it was passed, see lazy().
+    entry_p arg = thk->resolved, fn = h_lazy_fn(arg);
+    h_lazy_swap(fn, thk);
+    thk->id = 1;
+
+    if(!lazy_var(arg, var))
+    {
+        *var = arg->name;
+    }
+
+    thk->id = 0;
+    h_lazy_swap(fn, thk);
+    return true;
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_lazy_set
 // Description: Give a lazy parameter an argument for a call, see n_gosub(). The
 //              value it had before is kept, to be given back after the call.
@@ -289,6 +334,16 @@ static void h_lazy_restore(entry_p fn, entry_p *ina, size_t cnt)
 entry_p n_gosub(entry_p contxt)
 {
     LG_ASSERT(s_sane(global(contxt), 0), end());
+
+    // (^name) where ^name is a lazy parameter runs its argument: unlike the
+    // parameter alone, a value, this is a statement, e.g. in a loop body.
+    entry_p lzy = find_lazy(contxt);
+
+    if(lzy)
+    {
+        return resolve(lzy);
+    }
+
     bool strict = get_num(contxt, "@strict") == LG_TRUE;
 
     // Set if a variable has the name, see h_gosub_fmt().

@@ -10,6 +10,7 @@
 #include "alloc.h"
 #include "error.h"
 #include "eval.h"
+#include "procedure.h"
 #include "symbol.h"
 #include "util.h"
 #include <stdlib.h>
@@ -93,6 +94,63 @@ static void h_level(entry_p contxt, const char *name)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_set_global
+// Description: n_set helper. Give a global variable, named, a value, for a (set)
+//              of a lazy parameter whose argument is that variable, see
+//              lazy_var(). A new one is owned by the root, like those of
+//              init(), see push().
+// Input:       entry_p contxt:     Execution context.
+//              const char *name:   The name of the variable.
+//              entry_p res:        The value, owned by the variable after.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_set_global(entry_p contxt, const char *name, entry_p res)
+{
+    entry_p root = global(contxt), var = NULL;
+
+    for(entry_p *cur = root->symbols; cur && exists(*cur); cur++)
+    {
+        if((*cur)->type == SYMBOL && !strcasecmp((*cur)->name, name))
+        {
+            var = *cur;
+            break;
+        }
+    }
+
+    if(var)
+    {
+        del(var->resolved);
+    }
+    else
+    {
+        var = new_symbol(DBG_ALLOC(strdup(name)));
+
+        if(!var)
+        {
+            // Never delete the static end().
+            if(res != end())
+            {
+                del(res);
+            }
+
+            PANIC(contxt);
+            return;
+        }
+
+        var->parent = root;
+        (void) append(&root->symbols, var);
+    }
+
+    // Never reparent the static end().
+    var->resolved = res;
+
+    if(res != end())
+    {
+        res->parent = var;
+    }
+}
+
+//------------------------------------------------------------------------------
 // (set <varname> <value> [<varname2> <value2> ...])
 //      sets the variable `<varname>' to the indicated value.
 //
@@ -136,16 +194,40 @@ entry_p n_set(entry_p contxt)
             res->parent = *sym;
         }
 
-        // Create global reference.
-        del((*sym)->resolved);
-        (*sym)->resolved = res;
+        // A (set ^v ...) of a lazy parameter whose argument is a variable sets
+        // that variable instead, see lazy_var(). An extension of InstallerLG.
+        const char *var = NULL;
 
-        // Push cannot fail in this context.
-        push(global(contxt), *sym);
-        (*sym)->parent = contxt;
+        if(lazy_var(*sym, &var))
+        {
+            if(!var)
+            {
+                // Never delete the static end().
+                if(res != end())
+                {
+                    del(res);
+                }
 
-        // A (set @user-level ...) changes the requesters' level too.
-        h_level(contxt, (*sym)->name);
+                ERR(ERR_NOT_A_SYMBOL, (*sym)->name);
+                return end();
+            }
+
+            h_set_global(contxt, var, res);
+            h_level(contxt, var);
+        }
+        else
+        {
+            // Create global reference.
+            del((*sym)->resolved);
+            (*sym)->resolved = res;
+
+            // Push cannot fail in this context.
+            push(global(contxt), *sym);
+            (*sym)->parent = contxt;
+
+            // A (set @user-level ...) changes the requesters' level too.
+            h_level(contxt, (*sym)->name);
+        }
 
         // We're at the end of the list when both are NULL or end().
         if(*(++sym) == *(++val))

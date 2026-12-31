@@ -110,16 +110,17 @@ static entry_p swap(entry_p *dst, entry_p *src)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_find_lazy
+// Name:        find_lazy
 // Description: Find the lazy parameter (^name, an extension of InstallerLG) that
-//              a symbolic reference names. Unlike other variables, lazy
-//              parameters are local: they belong to a call of the procedure,
-//              found by the tree, the innermost procedure first.
-// Input:       entry_p entry:  A symbolic reference, SYMREF.
+//              a symbolic reference, or the symbol of a (set), names. Unlike
+//              other variables, lazy parameters are local: they belong to a
+//              call of the procedure, found by the tree, the innermost
+//              procedure first.
+// Input:       entry_p entry:  A SYMREF, or a SYMBOL of a (set).
 // Return:      entry_p:        The parameter, a SYMBOL, or NULL if the name
 //                              isn't that of a lazy parameter around 'entry'.
 //------------------------------------------------------------------------------
-static entry_p h_find_lazy(entry_p entry)
+entry_p find_lazy(entry_p entry)
 {
     if(!entry->name || *entry->name != '^')
     {
@@ -156,7 +157,7 @@ entry_p find_symbol(entry_p entry)
 {
     // All symbols are global, but for the lazy parameters (^name) of the
     // procedures around the reference, see n_gosub().
-    entry_p par = h_find_lazy(entry);
+    entry_p par = find_lazy(entry);
 
     if(par)
     {
