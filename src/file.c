@@ -2252,6 +2252,31 @@ static FILE *h_copybuf(FILE *file)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_copybuf_new
+// Description: A buffer to copy files through, see h_copyfile_with(): as large
+//              as the streams' buffers (h_copybuf), one read and one write a
+//              block, or half that, and so on down to BUFSIZ, if there isn't
+//              room for it.
+// Input:       size_t *len:    Its size, when there is one.
+// Return:      char *:         The buffer, to free, or NULL if out of memory.
+//------------------------------------------------------------------------------
+static char *h_copybuf_new(size_t *len)
+{
+    for(size_t siz = LG_CPYBUF; siz >= BUFSIZ; siz /= 2)
+    {
+        char *buf = DBG_ALLOC(malloc(siz));
+
+        if(buf)
+        {
+            *len = siz;
+            return buf;
+        }
+    }
+
+    return NULL;
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_delete_perm
 // Description: Decl. needed by h_copyfile(). See description further down.
 //------------------------------------------------------------------------------
@@ -2300,13 +2325,18 @@ static bool h_delete_perm_bits(const char *name, int32_t prm)
 //                                  the file, see POS_WITH.
 //              const struct pnode_t *fnd: What the directory scan found on
 //                                  the source (met), or NULL.
+//              char *buf:          The buffer to copy through, from
+//                                  h_copybuf_new(). Not used again before the
+//                                  copy is done: the icon is copied after it.
+//              size_t len:         Its size.
 // Return:      inp_t:              G_TRUE / G_FALSE / G_ABORT / G_ERR.
 //------------------------------------------------------------------------------
-static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
-    bool bck, bool sln, bool pos, const struct pnode_t *fnd)
+static inp_t h_copyfile_with(entry_p contxt, const char *src, const char *dst,
+    bool bck, bool sln, bool pos, const struct pnode_t *fnd, char *buf,
+    size_t len)
 {
     // Validate input.
-    LG_ASSERT(contxt && src && dst, G_ERR);
+    LG_ASSERT(contxt && src && dst && buf && len, G_ERR);
 
     // GUI return code.
     inp_t grc = G_TRUE;
@@ -2324,10 +2354,6 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
         return grc;
     }
 
-    // As large as the streams' buffers (h_copybuf): one read and one write
-    // a block, not one for each BUFSIZ (1 KB in libnix) of it (#274). Not
-    // used again before the copy is done: the icon is copied after it.
-    static char buf[LG_CPYBUF];
     meta_t met = { .ok = false };
     FILE *file = NULL;
 
@@ -2354,7 +2380,7 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     }
 
     file = h_copybuf(file);
-    size_t cnt = file ? fread(buf, 1, sizeof(buf), file) : 0;
+    size_t cnt = file ? fread(buf, 1, len, file) : 0;
     int err = file ? DBG_ZERO(ferror(file)) : 0;
 
     if(!file || err)
@@ -2472,7 +2498,7 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
 
             if(grc == G_TRUE)
             {
-                cnt = fread(buf, 1, sizeof(buf), file);
+                cnt = fread(buf, 1, len, file);
             }
             else
             {
@@ -2531,23 +2557,23 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
         // The source icon. Not in a static buffer: the recursive call below
         // builds its own names, and with a shared buffer it went on with
         // X.info.info and skipped the protection bits and comment of X.info.
-        size_t len = strlen(src) + sizeof(".info");
-        char *icon = DBG_ALLOC(malloc(len));
+        size_t nln = strlen(src) + sizeof(".info");
+        char *icon = DBG_ALLOC(malloc(nln));
 
         if(!icon && PANIC(contxt))
         {
             return G_ERR;
         }
 
-        snprintf(icon, len, "%s.info", src);
+        snprintf(icon, nln, "%s.info", src);
 
         // Only if it exists, it's not an error if it's missing. The directory
         // scan has seen the icons of the files it found (#274).
         if(fnd && fnd->scanned ? fnd->icon : h_exists(icon) == LG_FILE)
         {
             // The destination icon.
-            len = strlen(dst) + sizeof(".info");
-            char *copy = DBG_ALLOC(malloc(len));
+            nln = strlen(dst) + sizeof(".info");
+            char *copy = DBG_ALLOC(malloc(nln));
 
             if(!copy && PANIC(contxt))
             {
@@ -2555,12 +2581,13 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
                 return G_ERR;
             }
 
-            snprintf(copy, len, "%s.info", dst);
+            snprintf(copy, nln, "%s.info", dst);
 
             // Recur to copy icon. If info.[...].info exist, they will all be
             // copied as well.
-            grc = h_copyfile(contxt, icon, copy, bck, sln, false,
-                             fnd && !fnd->top ? &h_quiet : NULL);
+            grc = h_copyfile_with(contxt, icon, copy, bck, sln, false,
+                                  fnd && !fnd->top ? &h_quiet : NULL, buf,
+                                  len);
 
             // Reset icon position?
             if(grc == G_TRUE && pos && opt(contxt, OPT_NOPOSITION))
@@ -2613,6 +2640,32 @@ static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
     }
 
     // Unknown status.
+    return grc;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_copyfile
+// Description: h_copyfile_with() through a buffer of its own, for one file and
+//              its icon, as (copylib) copies. (copyfiles) has one for all its
+//              files.
+// Input:       As h_copyfile_with(), without buf and len.
+// Return:      inp_t:              G_TRUE / G_FALSE / G_ABORT / G_ERR.
+//------------------------------------------------------------------------------
+static inp_t h_copyfile(entry_p contxt, const char *src, const char *dst,
+    bool bck, bool sln, bool pos, const struct pnode_t *fnd)
+{
+    size_t len = 0;
+    char *buf = h_copybuf_new(&len);
+
+    if(!buf && PANIC(contxt))
+    {
+        // Out of memory.
+        return G_ERR;
+    }
+
+    inp_t grc = h_copyfile_with(contxt, src, dst, bck, sln, pos, fnd, buf,
+                                len);
+    free(buf);
     return grc;
 }
 
@@ -3309,6 +3362,18 @@ entry_p n_copyfiles(entry_p contxt)
         h_newprm.on = true;
         h_newprm.known = false;
 
+        // One buffer to copy all the files through, not one for each: a copy
+        // of many files on a machine with little memory shouldn't take and
+        // give back 64 KB for every one of them.
+        size_t len = 0;
+        char *buf = h_copybuf_new(&len);
+
+        if(!buf && PANIC(contxt))
+        {
+            // Out of memory.
+            grc = G_ERR;
+        }
+
         // For all files / dirs in list, copy / create.
         for(; cur && grc == G_TRUE; cur = cur->next)
         {
@@ -3364,8 +3429,9 @@ entry_p n_copyfiles(entry_p contxt)
 
             if(cur->type == LG_FILE)
             {
-                grc = h_copyfile(contxt, cur->name, cur->copy, back != false,
-                                 false, cur->pos == POS_WITH, cur);
+                grc = h_copyfile_with(contxt, cur->name, cur->copy,
+                                      back != false, false,
+                                      cur->pos == POS_WITH, cur, buf, len);
 
                 // The icon of a drawer copied on its own loses its position
                 // with (noposition) too, like in the CBM installer.
@@ -3395,6 +3461,9 @@ entry_p n_copyfiles(entry_p contxt)
                 grc = G_FALSE;
             }
         }
+
+        // Done copying.
+        free(buf);
 
         // The last drawer of the list is done too.
         if(top && grc == G_TRUE)
