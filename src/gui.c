@@ -2155,8 +2155,10 @@ MUIDSP IGAskFile(Class *cls, Object *obj, struct MUIP_IG_AskFile *msg)
     }
 
     // Like the CBM installer, show the volumes if the volume of the default
-    // doesn't exist, (newpath) or not.
+    // doesn't exist, (newpath) or not. The default cut down (h_dirpart) stays
+    // in dpt until the answer is in: it may become msg->Default.
     BOOL vol = FALSE;
+    char dpt[1 << 10];
 
     // With (disk), the CBM installer doesn't look at the default at all: it
     // opens the requester on the volume list and keeps the default as
@@ -2166,7 +2168,8 @@ MUIDSP IGAskFile(Class *cls, Object *obj, struct MUIP_IG_AskFile *msg)
     {
         bool gon = false;
         IPTR dir = (IPTR) h_dirpart((const char *) msg->Default,
-                                    msg->Dir ? true : false, &gon);
+                                    msg->Dir ? true : false, &gon, dpt,
+                                    sizeof(dpt));
 
         vol = gon ? TRUE : FALSE;
 
@@ -8650,13 +8653,19 @@ inp_t gui_bool(const char *msg, const char *hlp, const char *yes,
 //              const char *hlp:    Help text.
 //              const char *def:    Default string value.
 //              bool  bck:          Enable back mode.
-//              const char **ret:   String value from user.
+//              char **ret:         Out: string value from user, a copy for
+//                                  the caller to free, or NULL.
 // Return:      inp_t: G_TRUE / G_FALSE / G_ABORT / G_ERR.
 //------------------------------------------------------------------------------
 inp_t gui_string(const char *msg, const char *hlp, const char *def,
-                 bool bck, const char **ret)
+                 bool bck, char **ret)
 {
-    return (inp_t) DoMethod(Win, MUIM_IG_String, msg, hlp, def, bck, ret);
+    const char *val = NULL;
+    inp_t grc = (inp_t) DoMethod(Win, MUIM_IG_String, msg, hlp, def, bck,
+                                 &val);
+
+    *ret = val ? DBG_ALLOC(strdup(val)) : NULL;
+    return grc;
 }
 
 //------------------------------------------------------------------------------
@@ -8709,14 +8718,19 @@ inp_t gui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
 //              bool asn:           Assigns can satisfy the request as well.
 //              const char *def:    Default value.
 //              bool  bck:          Enable back mode.
-//              const char **ret:   File / dir string value.
+//              char **ret:         Out: dir name, a copy for the caller to
+//                                  free, or NULL.
 // Return:      inp_t: G_TRUE / G_FALSE / G_ABORT / G_ERR.
 //------------------------------------------------------------------------------
 inp_t gui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
-                 const char *def, bool bck, const char **ret)
+                 const char *def, bool bck, char **ret)
 {
-    return (inp_t) DoMethod(Win, MUIM_IG_AskFile, msg, hlp, pth, dsk, asn, def,
-        TRUE, bck, ret);
+    const char *val = NULL;
+    inp_t grc = (inp_t) DoMethod(Win, MUIM_IG_AskFile, msg, hlp, pth, dsk,
+                                 asn, def, TRUE, bck, &val);
+
+    *ret = val ? DBG_ALLOC(strdup(val)) : NULL;
+    return grc;
 }
 
 //------------------------------------------------------------------------------
@@ -8728,14 +8742,19 @@ inp_t gui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
 //              bool dsk:           Show drive list first.
 //              const char *def:    Default value.
 //              bool  bck:          Enable back mode.
-//              const char **ret:   File / dir string value.
+//              char **ret:         Out: file name, a copy for the caller to
+//                                  free, or NULL.
 // Return:      inp_t: G_TRUE / G_FALSE / G_ABORT / G_ERR.
 //------------------------------------------------------------------------------
 inp_t gui_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
-                  const char *def, bool bck, const char **ret)
+                  const char *def, bool bck, char **ret)
 {
-    return (inp_t) DoMethod(Win, MUIM_IG_AskFile, msg, hlp, pth, dsk, FALSE,
-        def, FALSE, bck, ret);
+    const char *val = NULL;
+    inp_t grc = (inp_t) DoMethod(Win, MUIM_IG_AskFile, msg, hlp, pth, dsk,
+                                 FALSE, def, FALSE, bck, &val);
+
+    *ret = val ? DBG_ALLOC(strdup(val)) : NULL;
+    return grc;
 }
 
 //------------------------------------------------------------------------------

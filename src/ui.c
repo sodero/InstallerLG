@@ -244,11 +244,12 @@ inp_t ui_bool(const char *msg, const char *hlp, const char *yes,
 //              const char *hlp:    Help text.
 //              const char *def:    Default string value.
 //              bool  bck:          Enable back mode.
-//              const char **ret:   String value from user.
+//              char **ret:         Out: string value from user, for the
+//                                  caller to free, or NULL.
 // Return:      inp_t: G_TRUE / G_FALSE / G_ABORT / G_ERR.
 //------------------------------------------------------------------------------
 inp_t ui_string(const char *msg, const char *hlp, const char *def,
-                bool bck, const char **ret)
+                bool bck, char **ret)
 {
     return UI(gui_string(msg, hlp, def, bck, ret), tui_string(msg, hlp, def, bck, ret));
 }
@@ -338,11 +339,12 @@ inp_t ui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
 //              bool asn:           Assigns can satisfy the request as well.
 //              const char *def:    Default value.
 //              bool  bck:          Enable back mode.
-//              const char **ret:   File / dir string value.
+//              char **ret:         Out: file / dir name, for the caller
+//                                  to free, or NULL.
 // Return:      inp_t: G_TRUE / G_FALSE / G_ABORT / G_ERR.
 //------------------------------------------------------------------------------
 inp_t ui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
-                const char *def, bool bck, const char **ret)
+                const char *def, bool bck, char **ret)
 {
     return UI(gui_askdir(msg, hlp, pth, dsk, asn, def, bck, ret), tui_askdir(msg, hlp, pth, dsk, asn, def, bck, ret));
 }
@@ -356,11 +358,12 @@ inp_t ui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
 //              bool dsk:           Show drive list first.
 //              const char *def:    Default value.
 //              bool  bck:          Enable back mode.
-//              const char **ret:   File / dir string value.
+//              char **ret:         Out: file / dir name, for the caller
+//                                  to free, or NULL.
 // Return:      inp_t: G_TRUE / G_FALSE / G_ABORT / G_ERR.
 //------------------------------------------------------------------------------
 inp_t ui_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
-                 const char *def, bool bck, const char **ret)
+                 const char *def, bool bck, char **ret)
 {
     return UI(gui_askfile(msg, hlp, pth, dsk, def, bck, ret), tui_askfile(msg, hlp, pth, dsk, def, bck, ret));
 }

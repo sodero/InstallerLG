@@ -313,7 +313,8 @@ entry_p n_askdir(entry_p contxt)
         R_STR(DBG_ALLOC(strdup(str(deflt))));
     }
 
-    const char *prt = str(prompt), *hlp = str(help), *def = str(deflt), *ret;
+    const char *prt = str(prompt), *hlp = str(help), *def = str(deflt);
+    char *ret = NULL;
 
     // Could we resolve all options?
     if(DID_ERR)
@@ -331,6 +332,7 @@ entry_p n_askdir(entry_p contxt)
         // On abort execute.
         if(grc == G_ABORT)
         {
+            free(ret);
             return resolve(back);
         }
     }
@@ -338,12 +340,14 @@ entry_p n_askdir(entry_p contxt)
     // FIXME
     if(grc == G_ABORT || grc == G_EXIT)
     {
+        free(ret);
         HALT;
         R_EST;
     }
 
-    // We have a directory.
-    R_STR(DBG_ALLOC(strdup(ret)));
+    // We have a directory. The answer is a copy that is ours (NULL if out of
+    // memory).
+    R_STR(ret);
 }
 
 #if defined(AMIGA) && !defined(LG_TEST)
@@ -634,7 +638,8 @@ entry_p n_askfile(entry_p contxt)
         R_STR(DBG_ALLOC(strdup(str(deflt))));
     }
 
-    const char *prt = str(prompt), *hlp = str(help), *def = str(deflt), *ret;
+    const char *prt = str(prompt), *hlp = str(help), *def = str(deflt);
+    char *ret = NULL;
 
     // Could we resolve all options?
     if(DID_ERR)
@@ -652,6 +657,7 @@ entry_p n_askfile(entry_p contxt)
         // On abort execute.
         if(grc == G_ABORT)
         {
+            free(ret);
             return resolve(back);
         }
     }
@@ -659,12 +665,14 @@ entry_p n_askfile(entry_p contxt)
     // FIXME
     if(grc == G_ABORT || grc == G_EXIT)
     {
+        free(ret);
         HALT;
         R_EST;
     }
 
-    // We have a file.
-    R_STR(DBG_ALLOC(strdup(ret)));
+    // We have a file. The answer is a copy that is ours (NULL if out of
+    // memory).
+    R_STR(ret);
 }
 
 //------------------------------------------------------------------------------
@@ -945,7 +953,8 @@ entry_p n_askstring(entry_p contxt)
         R_STR(DBG_ALLOC(strdup(str(deflt))));
     }
 
-    const char *prt = str(prompt), *hlp = str(help), *def = str(deflt), *res;
+    const char *prt = str(prompt), *hlp = str(help), *def = str(deflt);
+    char *res = NULL;
 
     // Could we resolve all options?
     if(DID_ERR)
@@ -963,6 +972,7 @@ entry_p n_askstring(entry_p contxt)
         // On abort execute.
         if(grc == G_ABORT)
         {
+            free(res);
             return resolve(back);
         }
     }
@@ -970,10 +980,12 @@ entry_p n_askstring(entry_p contxt)
     // FIXME
     if(grc == G_ABORT || grc == G_EXIT)
     {
+        free(res);
         HALT;
         R_EST;
     }
 
-    // We have a string.
-    R_STR(DBG_ALLOC(strdup(res)));
+    // We have a string. The answer is a copy that is ours (NULL if out of
+    // memory).
+    R_STR(res);
 }

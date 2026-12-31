@@ -16,6 +16,7 @@
 #include "tui.h"
 #include "file.h"
 #include "resource.h"
+#include "util.h"
 
 #include <ctype.h>
 #include <errno.h>
@@ -45,10 +46,10 @@
 #define LG_ANS_TEXT 1
 #define LG_ANS_NUM 2
 
-// The last line read from standard input, without its newline. Strings given
-// back by tui_string(), tui_askdir() and tui_askfile() point here, like those
-// MUI gives back, and are copied by the caller.
-static char inp[1 << 10];
+// The size of a line read from standard input, and of a default cut down by
+// h_dirpart(). Each page reads into a buffer of its own; tui_string(),
+// tui_askdir() and tui_askfile() give back a copy that the caller owns.
+#define LG_LINE (1 << 10)
 
 //------------------------------------------------------------------------------
 // Name:        h_break
@@ -77,11 +78,11 @@ static bool h_break(void)
 // Description: Read a line from standard input. What doesn't fit in the
 //              buffer is dropped. Lines that aren't typed, from a file, are
 //              shown as if they were.
-// Input:       -
+// Input:       char *inp:      A buffer of LG_LINE bytes, for the line.
 // Return:      char *:         The line, without its newline, or NULL at the
 //                              end of the input or on Ctrl-C.
 //------------------------------------------------------------------------------
-static char *h_line(void)
+static char *h_line(char *inp)
 {
     // Ctrl-C ends the input, as closing the window would. In a console,
     // Ctrl-C shows when a line is entered.
@@ -102,7 +103,7 @@ static char *h_line(void)
 #endif
 
     // End of input or error.
-    if(!fgets(inp, sizeof(inp), stdin))
+    if(!fgets(inp, LG_LINE, stdin))
     {
         // End the prompt's line, as Enter does in a console.
         if(ech)
@@ -116,7 +117,7 @@ static char *h_line(void)
     size_t len = strcspn(inp, "\n");
 
     // Drop the rest of a line too long for the buffer.
-    if(!inp[len] && len == sizeof(inp) - 1)
+    if(!inp[len] && len == LG_LINE - 1)
     {
         int chr = getchar();
 
@@ -252,13 +253,15 @@ static void h_page(const char *msg)
 //              int32_t def:        The index of the default button.
 //              int32_t flg:        0 (buttons only), LG_ANS_TEXT or
 //                                  LG_ANS_NUM.
-//              const char **val:   Out: the value, or NULL with 0 as flg.
+//              const char **val:   Out: the value, in inp, or NULL with 0
+//                                  as flg.
+//              char *inp:          A buffer of LG_LINE bytes, for the answer.
 // Return:      int32_t:            The index of the button, LG_ANS_VALUE for
 //                                  a value, or LG_ANS_END at the end of the
 //                                  input.
 //------------------------------------------------------------------------------
 static int32_t h_answer(const char *hlp, const char **btn, int32_t def,
-                        int32_t flg, const char **val)
+                        int32_t flg, const char **val, char *inp)
 {
     bool hlo = hlp && *hlp;
 
@@ -273,7 +276,7 @@ static int32_t h_answer(const char *hlp, const char **btn, int32_t def,
 
         printf("%s > ", hlo ? " / ?" : "");
 
-        char *rsp = h_line();
+        char *rsp = h_line(inp);
 
         // End of input.
         if(!rsp)
@@ -354,7 +357,8 @@ static int32_t h_answer(const char *hlp, const char **btn, int32_t def,
 static inp_t h_buttons(const char *hlp, const char **btn, int32_t def,
                        const inp_t *grc)
 {
-    int32_t ans = h_answer(hlp, btn, def, 0, NULL);
+    char inp[LG_LINE];
+    int32_t ans = h_answer(hlp, btn, def, 0, NULL, inp);
 
     return ans == LG_ANS_END ? G_EXIT : grc[ans];
 }
@@ -432,22 +436,24 @@ static int32_t h_item(const char **nms, int32_t cnt, const char *str)
 //              const char *hlp:    Help text.
 //              const char *def:    Default value.
 //              bool bck:           Enable back mode.
-//              const char **ret:   Out: the string.
+//              char **ret:         Out: the string, for the caller to free,
+//                                  or NULL if out of memory.
 // Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 static inp_t h_ask_text(const char *msg, const char *hlp, const char *def,
-                        bool bck, const char **ret)
+                        bool bck, char **ret)
 {
     const char *btn[] = { tr(S_PRCD), tr(bck ? S_BACK : S_ABRT), NULL },
                *val = def;
+    char inp[LG_LINE];
 
     h_page(msg);
     printf("  \"%s\"\n", def);
 
-    int32_t ans = h_answer(hlp, btn, 0, LG_ANS_TEXT, &val);
+    int32_t ans = h_answer(hlp, btn, 0, LG_ANS_TEXT, &val, inp);
 
-    // The default, or what was typed.
-    *ret = val;
+    // The default, or what was typed, which is in inp.
+    *ret = DBG_ALLOC(strdup(val));
 
     return ans == LG_ANS_END ? G_EXIT : ans == 1 ? G_ABORT : G_TRUE;
 }
@@ -569,7 +575,8 @@ inp_t tui_choice(const char *msg, const char *hlp, const char **nms,
         h_list(nms, cnt, *ret, true);
 
         const char *val = NULL;
-        int32_t ans = h_answer(hlp, btn, 0, LG_ANS_NUM, &val);
+        char inp[LG_LINE];
+        int32_t ans = h_answer(hlp, btn, 0, LG_ANS_NUM, &val, inp);
 
         // A value: the number of a string picks it and proceeds.
         if(ans == LG_ANS_VALUE)
@@ -623,7 +630,8 @@ inp_t tui_options(const char *msg, const char *hlp, const char **nms,
         h_list(nms, cnt, *ret, false);
 
         const char *val = NULL;
-        int32_t ans = h_answer(hlp, btn, 0, LG_ANS_NUM, &val);
+        char inp[LG_LINE];
+        int32_t ans = h_answer(hlp, btn, 0, LG_ANS_NUM, &val, inp);
 
         // Buttons and the end of the input.
         if(ans != LG_ANS_VALUE)
@@ -683,11 +691,12 @@ inp_t tui_bool(const char *msg, const char *hlp, const char *yes,
 //              const char *hlp:    Help text.
 //              const char *def:    Default string value.
 //              bool bck:           Enable back mode.
-//              const char **ret:   Out: string value from user.
+//              char **ret:         Out: string value from user, for the
+//                                  caller to free.
 // Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t tui_string(const char *msg, const char *hlp, const char *def,
-                 bool bck, const char **ret)
+                 bool bck, char **ret)
 {
     return h_ask_text(msg, hlp, def, bck, ret);
 }
@@ -721,7 +730,8 @@ inp_t tui_number(const char *msg, const char *hlp, int32_t min, int32_t max,
         printf("  %d (%d..%d)\n", (int) *ret, (int) min, (int) max);
 
         const char *val = NULL;
-        int32_t num = 0, ans = h_answer(hlp, btn, 0, LG_ANS_NUM, &val);
+        char inp[LG_LINE];
+        int32_t num = 0, ans = h_answer(hlp, btn, 0, LG_ANS_NUM, &val, inp);
 
         // A value: a number within the range proceeds with it.
         if(ans == LG_ANS_VALUE)
@@ -808,7 +818,8 @@ inp_t tui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
         (void) h_radio(lev + fst, 3 - fst, sel, 0, min == 2);
 
         const char *val = NULL;
-        ans = h_answer(NULL, btn, 0, LG_ANS_NUM, &val);
+        char inp[LG_LINE];
+        ans = h_answer(NULL, btn, 0, LG_ANS_NUM, &val, inp);
 
         // A value: the number of a level picks it and proceeds.
         if(ans == LG_ANS_VALUE)
@@ -854,7 +865,8 @@ inp_t tui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
         (void) h_radio(log, 2, lsl, mid, nlg);
 
         const char *val = NULL;
-        ans = h_answer(NULL, btn, 0, LG_ANS_NUM, &val);
+        char inp[LG_LINE];
+        ans = h_answer(NULL, btn, 0, LG_ANS_NUM, &val, inp);
 
         // Buttons and the end of the input.
         if(ans != LG_ANS_VALUE)
@@ -899,20 +911,22 @@ inp_t tui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt,
 //                                  not used.
 //              const char *def:    Default value.
 //              bool bck:           Enable back mode.
-//              const char **ret:   Out: directory name.
+//              char **ret:         Out: directory name, for the caller to
+//                                  free.
 // Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t tui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
-                 const char *def, bool bck, const char **ret)
+                 const char *def, bool bck, char **ret)
 {
     bool vol = false;
+    char dir[LG_LINE];
 
     (void) asn;
 
     // As in MUI, without (disk) and (newpath) the default is the nearest dir
     // that exists, as the CBM installer's requester gives it back.
-    return h_ask_text(msg, hlp, dsk || pth ? def : h_dirpart(def, true, &vol),
-                      bck, ret);
+    return h_ask_text(msg, hlp, dsk || pth ? def :
+                      h_dirpart(def, true, &vol, dir, sizeof(dir)), bck, ret);
 }
 
 //------------------------------------------------------------------------------
@@ -924,19 +938,20 @@ inp_t tui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn,
 //              bool dsk:           Show drive list first.
 //              const char *def:    Default value.
 //              bool bck:           Enable back mode.
-//              const char **ret:   Out: file name.
+//              char **ret:         Out: file name, for the caller to free.
 // Return:      inp_t:              G_TRUE / G_ABORT / G_EXIT.
 //------------------------------------------------------------------------------
 inp_t tui_askfile(const char *msg, const char *hlp, bool pth, bool dsk,
-                  const char *def, bool bck, const char **ret)
+                  const char *def, bool bck, char **ret)
 {
     bool vol = false;
+    char dir[LG_LINE];
 
     // As in MUI, without (disk) and (newpath) the default is the nearest dir
     // that exists, with a '/' and the file's name if the file doesn't exist,
     // as the CBM installer's requester gives it back.
-    return h_ask_text(msg, hlp, dsk || pth ? def : h_dirpart(def, false, &vol),
-                      bck, ret);
+    return h_ask_text(msg, hlp, dsk || pth ? def :
+                      h_dirpart(def, false, &vol, dir, sizeof(dir)), bck, ret);
 }
 
 //------------------------------------------------------------------------------
@@ -997,7 +1012,8 @@ inp_t tui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst,
         }
 
         const char *val = NULL;
-        ans = h_answer(hlp, btn, 0, LG_ANS_NUM, &val);
+        char inp[LG_LINE];
+        ans = h_answer(hlp, btn, 0, LG_ANS_NUM, &val, inp);
 
         // Buttons and the end of the input.
         if(ans != LG_ANS_VALUE)

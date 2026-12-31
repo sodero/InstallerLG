@@ -297,6 +297,8 @@ int32_t h_exists(const char *name)
 //              bool dir:           'true' for (askdir), 'false' for (askfile).
 //              bool *vol:          Out: 'true' if the volume of the path
 //                                  doesn't exist.
+//              char *buf:          The caller's buffer, for the result.
+//              size_t siz:         Its size.
 // Return:      const char *:       A file that exists: for (askfile) the path
 //                                  itself, for (askdir) its dir. Else the
 //                                  nearest existing dir of the path: the path
@@ -306,19 +308,17 @@ int32_t h_exists(const char *name)
 //                                  followed by the file part of a path that
 //                                  doesn't exist. The path itself if no part
 //                                  of it exists, and on other systems than
-//                                  AmigaOS. Valid until the next call.
+//                                  AmigaOS. In buf, or path itself.
 //------------------------------------------------------------------------------
-const char *h_dirpart(const char *path, bool dir, bool *vol)
+const char *h_dirpart(const char *path, bool dir, bool *vol, char *buf,
+                      size_t siz)
 {
     *vol = false;
 
     #if defined(AMIGA) && !defined(LG_TEST)
     // The default, cut down in place.
-    static char buf[1 << 10];
-
-    // Copy path string.
-    strncpy(buf, path, sizeof(buf) - 1);
-    buf[sizeof(buf) - 1] = '\0';
+    strncpy(buf, path, siz - 1);
+    buf[siz - 1] = '\0';
 
     struct Process *prc = (struct Process *) FindTask(NULL);
 
@@ -406,13 +406,15 @@ const char *h_dirpart(const char *path, bool dir, bool *vol)
         const char *sep = buf[len - 1] == ':' ||
                           buf[len - 1] == '/' ? "" : "/";
 
-        snprintf(buf + len, sizeof(buf) - len, "%s%s", sep, name);
+        snprintf(buf + len, siz - len, "%s%s", sep, name);
     }
 
     return buf;
     #else
     // Elsewhere the path as it is.
     (void) dir;
+    (void) buf;
+    (void) siz;
     return path;
     #endif
 }
