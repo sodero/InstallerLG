@@ -369,6 +369,14 @@ CLASS_DEF(IG)
     // the last (askoptions), which AnswerBox points to (IGCheckBoxes).
     IPTR MediaID;
     Object *Boxes[33];
+
+    // Text that must outlive the call that writes it: the wrapped text of a
+    // page, also its help bubble, which MUI doesn't copy (IGWrapString), the
+    // text moved down to the middle (IGSetText), and the answer to an ARexx
+    // command, which MUI reads once the hook is done (h_rexx).
+    char WrapBuf[1 << 12];
+    char TextBuf[(1 << 12) + (1 << 6)];
+    char RexxBuf[32];
 };
 
 //------------------------------------------------------------------------------
@@ -1442,20 +1450,22 @@ MUIDSP IGAbout(Class *cls, Object *obj)
 }
 
 //------------------------------------------------------------------------------
-// IGWrapString - Wrap and chomp strings. Please note this function uses its
-//                own static buffer. Care (and possibly copies) needs to be
-//                taken when used by multiple callers.
-// Input:         const char * src:     String to be wrapped.
+// IGWrapString - Wrap and chomp strings. Please note this function writes
+//                to the window's WrapBuf. Care (and possibly copies) needs
+//                to be taken when used by multiple callers.
+// Input:         struct IGData *my:    Class data.
+//                const char * src:     String to be wrapped.
 //                size_t len:           Line length.
 //                bool chomp:           Chomp trailing whitespace when true.
 // Return:        A wrapped and chomped copy of src.
 //------------------------------------------------------------------------------
-MUIDSP IGWrapString(const char *src, size_t len, bool chomp)
+MUIDSP IGWrapString(struct IGData *my, const char *src, size_t len,
+                    bool chomp)
 {
     // Create capped copy.
-    static char buf[1 << 12];
+    char *buf = my->WrapBuf;
     size_t cnt = strlen(src);
-    cnt = cnt < (sizeof(buf) - 1) ? cnt : (sizeof(buf) - 1);
+    cnt = cnt < (sizeof(my->WrapBuf) - 1) ? cnt : (sizeof(my->WrapBuf) - 1);
     memcpy(buf, src, cnt);
     buf[cnt] = '\0';
 
@@ -1672,7 +1682,7 @@ static void IGTallRescue(struct IGData *my)
 //------------------------------------------------------------------------------
 static void IGSetText(struct IGData *my, const char *txt, bool fresh)
 {
-    static char buf[(1 << 12) + (1 << 6)];
+    char *buf = my->TextBuf;
     size_t len = strlen(txt), lines = 1;
     IPTR win = 0;
 
@@ -1696,7 +1706,7 @@ static void IGSetText(struct IGData *my, const char *txt, bool fresh)
     // awake.
     bool fits = !fresh && !my->Asleep && my->Lines && lines <= my->Lines &&
                 !strchr(txt, '\033') &&
-                len + (my->Lines - lines) / 2 < sizeof(buf) &&
+                len + (my->Lines - lines) / 2 < sizeof(my->TextBuf) &&
                 get(Win, MUIA_Window_Window, &win) && win;
 
     if(fits)
@@ -1955,8 +1965,8 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
     }
 
     // Show message. Wrap at 53 characters like the CBM installer.
-    IGSetText(my, (const char *) IGWrapString(msg->Message ? (const char *)
-        msg->Message : "", 53, false), fresh);
+    IGSetText(my, (const char *) IGWrapString(my, msg->Message ?
+              (const char *) msg->Message : "", 53, false), fresh);
 
     // And the one the text asked for. A window that the layout of a tall
     // text closed opens again (IGTallRescue).
@@ -1987,13 +1997,13 @@ MUIDSP IGPageSet(Class *cls, Object *obj, struct MUIP_IG_PageSet *msg)
     // On AROS/Zune no line wrapping is done in help bubbles. We need to take
     // care of that ourselves. Use 53 characters as limit.
 #ifdef __AROS__
-    IPTR help = msg->Help ? IGWrapString((const char *) msg->Help, 53, true) :
-                (IPTR) msg->Help;
+    IPTR help = msg->Help ? IGWrapString(my, (const char *) msg->Help, 53,
+                                         true) : (IPTR) msg->Help;
 #else
     // On MorphOS line wrapping is done in help bubbles, but it doesn't work if
     // the string ends with newlines, so chomping is needed.
-    IPTR help = msg->Help ? IGWrapString((const char *) msg->Help, INT_MAX,
-                true) : (IPTR) msg->Help;
+    IPTR help = msg->Help ? IGWrapString(my, (const char *) msg->Help,
+                                         INT_MAX, true) : (IPTR) msg->Help;
 #endif /* __AROS__ */
 
     // The text has it, and so has the box that scrolls a tall one.
@@ -8233,7 +8243,8 @@ static IPTR h_rexx(DISPATCH_ARGS)
     struct IGData *my = INST_DATA(IGClass->mcc_Class, Win);
     const struct Hook *hook = (const struct Hook *) cls;
     const IPTR *arg = (const IPTR *) msg;
-    static char res[32];
+    char *res = my->RexxBuf;
+    const size_t rsz = sizeof(my->RexxBuf);
     const char *ans = "";
     IPTR cmd = (IPTR) hook->h_Data;
 
@@ -8259,7 +8270,7 @@ static IPTR h_rexx(DISPATCH_ARGS)
         case R_PAGE:
             // KIND N: the page that is up and its number, NONE between pages
             // with the number of the last one.
-            (void) snprintf(res, sizeof(res), "%s %lu", my->PageKind,
+            (void) snprintf(res, rsz, "%s %lu", my->PageKind,
                             my->PageNum);
             ans = res;
             break;
@@ -8275,7 +8286,7 @@ static IPTR h_rexx(DISPATCH_ARGS)
 
         case R_APPNAME:
             // As the welcome page has it: (set @app-name) included.
-            ans = h_rexx_var(my, "@app-name", res, sizeof(res));
+            ans = h_rexx_var(my, "@app-name", res, rsz);
             break;
 
         case R_ITEMS:
@@ -8292,7 +8303,7 @@ static IPTR h_rexx(DISPATCH_ARGS)
                 return 10;
             }
 
-            ans = h_rexx_var(my, (const char *) arg[0], res, sizeof(res));
+            ans = h_rexx_var(my, (const char *) arg[0], res, rsz);
 
             if(!ans)
             {
