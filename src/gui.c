@@ -250,6 +250,11 @@ CLASS_DEF(IG)
     bool BackOn, FxSet, FxAgain;
     IPTR FxEff, FxCl1, FxCl2;
 
+    // The last (effect) asked for, of any type, if one was: the same again
+    // does nothing (gui_effect).
+    bool FxAsked;
+    int32_t FxAskEff, FxAskCl1, FxAskCl2;
+
     // The pens that the last (effect) got on a palette screen, released by
     // the next one (IGEffect), and the color map they belong to.
     struct ColorMap *FxCm;
@@ -8855,7 +8860,10 @@ void gui_error(int32_t line, const char *type, const char *info)
 
 //------------------------------------------------------------------------------
 // Name:        gui_effect
-// Description: Show custom screen gradient.
+// Description: Show custom screen gradient, unless it's the same (effect) as
+//              the last one: drawing a gradient takes long on a slow machine,
+//              and a picture that (backdrop) has shown since stays. IGEffect
+//              itself draws the gradient again around a picture (IGBackdrop).
 // Input:       int32_t eff:    Type and position.
 //              int32_t cl1:    Color 1.
 //              int32_t cl2:    Color 2.
@@ -8863,6 +8871,18 @@ void gui_error(int32_t line, const char *type, const char *info)
 //------------------------------------------------------------------------------
 void gui_effect(int32_t eff, int32_t cl1, int32_t cl2)
 {
+    struct IGData *my = INST_DATA(IGClass->mcc_Class, Win);
+
+    if(my->FxAsked && eff == my->FxAskEff && cl1 == my->FxAskCl1 &&
+       cl2 == my->FxAskCl2)
+    {
+        return;
+    }
+
+    my->FxAsked = true;
+    my->FxAskEff = eff;
+    my->FxAskCl1 = cl1;
+    my->FxAskCl2 = cl2;
     DoMethod(Win, MUIM_IG_Effect, eff, cl1, cl2);
 }
 
