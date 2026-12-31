@@ -120,6 +120,7 @@ static void init_tooltypes(entry_p contxt)
     init_num(contxt, LG_LEVEL, l_def < l_min ? l_min : l_def);
     init_num(contxt, LG_TRACED, LG_FALSE);
     init_num(contxt, LG_RETDEP, 0);
+    init_num(contxt, LG_PRCDEP, 0);
     init_num(contxt, "@user-level", LG_NOVICE);
     init_num(contxt, "@user-min", l_min);
 

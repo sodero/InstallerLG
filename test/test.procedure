@@ -7,6 +7,7 @@
 (set @strict 0 f2 606) (procedure f1 (+ 303)) (procedure f2 (+ 808)) (f2); "","","808",""
 (procedure f1 a (if (< a 32) (f1 (+ a 1)) (+ 0))) (f1 1); "","","0",""
 (procedure f1 a (if (< a 33) (f1 (+ a 1)) (+ 0))) (f1 1); "","","Line 1: Max recursion depth exceeded 'f1' 0",""
+(onerror (debug (f1 1))) (procedure f1 a (if (< a 31) (f1 (+ a 1)) ("ok %ld" a))) (procedure f2 (f2)) (f2); "","","Line 1: Max recursion depth exceeded 'f2' ok 31 1",""
 (set d "X") (procedure fnc a b ((debug a b d) (set c a) (set a b) (set b c) (fnc a b))) (fnc "a" "b"); "","","a b X b a X a b X b a X a b X b a X a b X b a X a b X b a X a b X b a X a b X b a X a b X b a X a b X b a X a b X b a X a b X b a X a b X b a X a b X b a X a b X b a X a b X b a X a b X b a X Line 1: Max recursion depth exceeded 'fnc' 0",""
 (procedure fnc a b ((debug a b) (set c a) (set a b) (set b c) (fnc a b))) (fnc "a" "b"); "","","a b b a a b b a a b b a a b b a a b b a a b b a a b b a a b b a a b b a a b b a a b b a a b b a a b b a a b b a a b b a a b b a Line 1: Max recursion depth exceeded 'fnc' 0",""
 (procedure fnc a b ((debug a b) (set a "b") (fnc a b))) (fnc "a" "b"); "","","a b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b b Line 1: Max recursion depth exceeded 'fnc' 0",""
