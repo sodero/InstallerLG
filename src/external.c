@@ -313,15 +313,18 @@ entry_p n_run(entry_p contxt)
 //              char **res:         The result, allocated, or NULL if the
 //                                  host gave none.
 //              bool *snt:          'true' if the command was sent.
+//              bool *qit:          'true' if the user ended the installation
+//                                  while we waited for the reply.
 // Return:      int32_t:            The return code of the host, or 20 if
 //                                  there is no such port or the command
 //                                  couldn't be sent.
 //------------------------------------------------------------------------------
 static int32_t h_sendrexx(const char *port, const char *cmd, bool code,
-                          char **res, bool *snt)
+                          char **res, bool *snt, bool *qit)
 {
     *res = NULL;
     *snt = false;
+    *qit = false;
 
 #if defined(AMIGA) && !defined(LG_TEST)
     int32_t rc = LG_REXX_FAIL;
@@ -391,9 +394,10 @@ static int32_t h_sendrexx(const char *port, const char *cmd, bool code,
             // Wait for the reply, while the GUI goes on answering, its ARexx
             // port too: the host may be a program that asks InstallerLG for
             // the script's variables, or sets them. The result, if any, is
-            // ours to free.
+            // ours to free. If the user ends the installation meanwhile, the
+            // reply must still come before its port goes.
             *snt = true;
-            ui_rexx_wait((uint32_t) 1 << rpl->mp_SigBit);
+            *qit = ui_rexx_wait((uint32_t) 1 << rpl->mp_SigBit) != G_TRUE;
             WaitPort(rpl);
             (void) GetMsg(rpl);
             rc = (int32_t) msg->rm_Result1;
@@ -479,8 +483,8 @@ static entry_p h_rexxsend(entry_p contxt, bool code)
     const char *port = code ? "REXX" : str(C_ARG(1)),
                *cmd = str(C_ARG(code ? 1 : 2));
     char *res = NULL;
-    bool snt = false;
-    int32_t rc = h_sendrexx(port, cmd, code, &res, &snt);
+    bool snt = false, qit = false;
+    int32_t rc = h_sendrexx(port, cmd, code, &res, &snt, &qit);
 
     // Tell the script how it went, and write what was sent to the log file.
     set_num(contxt, "@rexx-rc", rc);
@@ -488,6 +492,14 @@ static entry_p h_rexxsend(entry_p contxt, bool code)
     if(snt)
     {
         h_log(contxt, tr(S_RXSN), cmd, port);
+    }
+
+    // The user ended the installation while we waited.
+    if(qit)
+    {
+        free(res);
+        HALT;
+        R_EST;
     }
 
     // Only an error when the script wants it to be: the command if the host
@@ -533,4 +545,188 @@ entry_p n_rexxeval(entry_p contxt)
     C_SANE(1, contxt);
 
     return h_rexxsend(contxt, true);
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_rexxport
+// Description: n_rexxport helper. Open a public ARexx port, wait for one
+//              command, answer it with return code 0 and close the port.
+// Input:       const char *name:   The name of the port.
+//              char **cmd:         The command, allocated, or NULL.
+//              bool *qit:          'true' if the user ended the installation
+//                                  while we waited.
+// Return:      int32_t:            0 once a command came, 20 if the port
+//                                  couldn't be opened, e.g. if the name is
+//                                  taken, and 5 if nothing came.
+//------------------------------------------------------------------------------
+static int32_t h_rexxport(const char *name, char **cmd, bool *qit)
+{
+    *cmd = NULL;
+    *qit = false;
+
+    if(!*name)
+    {
+        return LG_REXX_FAIL;
+    }
+
+#if defined(AMIGA) && !defined(LG_TEST)
+    int32_t rc = LG_REXX_FAIL;
+
+# ifdef LG_REXX_OPEN
+    RexxSysBase = (void *) OpenLibrary((CONST_STRPTR) "rexxsyslib.library", 36);
+
+    if(!RexxSysBase)
+    {
+        return rc;
+    }
+
+#  ifdef __amigaos4__
+    IRexxSys = (struct RexxSysIFace *) GetInterface(RexxSysBase, "main", 1,
+                                                    NULL);
+
+    if(!IRexxSys)
+    {
+        CloseLibrary(RexxSysBase);
+        return rc;
+    }
+#  endif /* __amigaos4__ */
+# endif /* LG_REXX_OPEN */
+
+    struct MsgPort *port = CreateMsgPort();
+    char *pnm = port ? DBG_ALLOC(strdup(name)) : NULL;
+
+    if(pnm)
+    {
+        // The name must be free, and stay ours from the look to the add.
+        port->mp_Node.ln_Name = pnm;
+        port->mp_Node.ln_Pri = 0;
+        Forbid();
+        bool tkn = FindPort((CONST_STRPTR) pnm) != NULL;
+
+        if(!tkn)
+        {
+            AddPort(port);
+        }
+
+        Permit();
+
+        if(!tkn)
+        {
+            struct RexxMsg *msg = NULL;
+            rc = 5;
+
+            // Wait, the GUI and its own ARexx port answering meanwhile, until
+            // an ARexx message comes. Anything else is sent back as it came.
+            while(!*cmd && !*qit)
+            {
+                msg = (struct RexxMsg *) GetMsg(port);
+
+                if(!msg)
+                {
+                    *qit = ui_rexx_wait((uint32_t) 1 << port->mp_SigBit) !=
+                           G_TRUE;
+                    continue;
+                }
+
+                if(IsRexxMsg(msg))
+                {
+                    const char *arg = (const char *) msg->rm_Args[0];
+                    *cmd = DBG_ALLOC(strdup(arg ? arg : ""));
+                    rc = *cmd ? 0 : LG_REXX_FAIL;
+                    msg->rm_Result1 = *cmd ? 0 : 10;
+                    msg->rm_Result2 = 0;
+                }
+
+                ReplyMsg((struct Message *) msg);
+            }
+
+            // Close the port. Commands that came meanwhile fail, as they would
+            // if it weren't there.
+            Forbid();
+            RemPort(port);
+
+            while((msg = (struct RexxMsg *) GetMsg(port)) != NULL)
+            {
+                if(IsRexxMsg(msg))
+                {
+                    msg->rm_Result1 = LG_REXX_FAIL;
+                    msg->rm_Result2 = 0;
+                }
+
+                ReplyMsg((struct Message *) msg);
+            }
+
+            Permit();
+        }
+
+        free(pnm);
+    }
+
+    if(port)
+    {
+        DeleteMsgPort(port);
+    }
+
+# ifdef LG_REXX_OPEN
+#  ifdef __amigaos4__
+    DropInterface((struct Interface *) IRexxSys);
+#  endif /* __amigaos4__ */
+    CloseLibrary((struct Library *) RexxSysBase);
+# endif /* LG_REXX_OPEN */
+
+    return rc;
+#else
+    // Elsewhere, and in the tests, the name BUSY is taken, and any other port
+    // gets its own name as its command.
+    if(!strcmp(name, "BUSY"))
+    {
+        return LG_REXX_FAIL;
+    }
+
+    *cmd = DBG_ALLOC(strdup(name));
+    return *cmd ? 0 : LG_REXX_FAIL;
+#endif /* AMIGA && !LG_TEST */
+}
+
+//------------------------------------------------------------------------------
+// (rexxport <name>)
+//     open an ARexx port, wait for one command and return it
+//
+// An InstallerLG extension, refer to InstallerLG.guide. The command is
+// answered with return code 0 at once; a script that has more to say sends it
+// with (sendrexx). The window and InstallerLG's own ARexx port go on answering
+// while (rexxport) waits, so the client can GET and SET the script's variables
+// first. The return code goes in @rexx-rc: 0 once a command came, 20 if the
+// port couldn't be opened (an error with @strict set). Closing the window
+// ends the installation, after asking, as on a page.
+//------------------------------------------------------------------------------
+entry_p n_rexxport(entry_p contxt)
+{
+    // One argument, no options.
+    C_SANE(1, NULL);
+
+    const char *name = str(C_ARG(1));
+    char *cmd = NULL;
+    bool qit = false;
+    int32_t rc = h_rexxport(name, &cmd, &qit);
+
+    set_num(contxt, "@rexx-rc", rc);
+
+    // The user ended the installation while we waited.
+    if(qit)
+    {
+        free(cmd);
+        HALT;
+        R_EST;
+    }
+
+    if(rc && get_num(contxt, "@strict"))
+    {
+        free(cmd);
+        ERR(ERR_REXX_PORT, name);
+        R_EST;
+    }
+
+    // The command, or "" if none came.
+    R_STR(cmd ? cmd : DBG_ALLOC(strdup("")));
 }

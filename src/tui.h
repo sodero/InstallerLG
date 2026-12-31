@@ -39,6 +39,7 @@ inp_t tui_welcome(const char *msg, int32_t *lvl, int32_t *lgf, int32_t *prt, int
 inp_t tui_askdir(const char *msg, const char *hlp, bool pth, bool dsk, bool asn, const char *def, bool bck, const char **ret);
 inp_t tui_askfile(const char *msg, const char *hlp, bool pth, bool dsk, const char *def, bool bck, const char **ret);
 inp_t tui_confirm(const char *msg, const char *hlp, bool bck);
+inp_t tui_rexx_wait(uint32_t sig);
 inp_t tui_copyfiles_setcur(const char *cur, bool nga, bool bck);
 inp_t tui_copyfiles_start(const char *msg, const char *hlp, pnode_p lst, bool cnf, bool bck);
 

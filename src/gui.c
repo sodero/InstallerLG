@@ -9029,40 +9029,59 @@ const char *gui_rexx_port(void)
 // Description: Wait for a signal while MUI answers the window and the ARexx
 //              port, refer to ui_rexx_wait(). The buttons of the page stay as
 //              they were: the last answer disabled them (IGWait), so no click
-//              waits to be taken.
+//              waits to be taken. The close gadget asks first, as on a page
+//              (IGInput).
 // Input:       uint32_t sig:   The signal mask.
-// Return:      -
+// Return:      inp_t:          G_TRUE once the signal came, G_EXIT if the user
+//                              ended the installation (the close gadget, or
+//                              Ctrl-C) before it did.
 //------------------------------------------------------------------------------
-void gui_rexx_wait(uint32_t sig)
+inp_t gui_rexx_wait(uint32_t sig)
 {
     IPTR mui = 0;
 
-    // Without a window there is nothing to answer.
+    // Without a window there is nothing to answer: wait for the signal alone.
     if(!Win)
     {
-        return;
+        return (Wait(sig | SIGBREAKF_CTRL_C) & sig) ? G_TRUE : G_EXIT;
     }
 
     // MUI's input loop: NewInput takes the signals that came and gives back
     // those to wait for, none when it wants to be called again at once.
     for(;;)
     {
-        (void) DoMethod(_app(Win), MUIM_Application_NewInput, &mui);
+        if(IGInput(Win, &mui) == (IPTR) MUIV_Application_ReturnID_Quit)
+        {
+            return G_EXIT;
+        }
 
         // The signal may have come while MUI was busy. It stays set for the
-        // caller, whose WaitPort() finds the reply in the port anyway.
-        if(SetSignal(0, 0) & sig)
+        // caller, whose WaitPort() or GetMsg() finds the message anyway.
+        ULONG got = SetSignal(0, 0);
+
+        if(got & sig)
         {
-            return;
+            return G_TRUE;
+        }
+
+        if(got & SIGBREAKF_CTRL_C)
+        {
+            (void) SetSignal(0, SIGBREAKF_CTRL_C);
+            return G_EXIT;
         }
 
         if(mui)
         {
-            mui = Wait(mui | sig);
+            mui = Wait(mui | sig | SIGBREAKF_CTRL_C);
 
             if(mui & sig)
             {
-                return;
+                return G_TRUE;
+            }
+
+            if(mui & SIGBREAKF_CTRL_C)
+            {
+                return G_EXIT;
             }
         }
     }

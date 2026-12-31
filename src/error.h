@@ -93,7 +93,8 @@ typedef enum
     ERR_BAD_OPTION,             // 41
     ERR_VAL_INVALID,            // 42
     ERR_REXX_SEND,              // 43
-    ERR_EXIT                    // 44, a HALT by the script, refer to QUIT.
+    ERR_REXX_PORT,              // 44
+    ERR_EXIT                    // 45, a HALT by the script, refer to QUIT.
 } err_t;
 
 //------------------------------------------------------------------------------

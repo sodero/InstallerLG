@@ -1108,6 +1108,31 @@ void tui_complete(int32_t com)
 }
 
 //------------------------------------------------------------------------------
+// Name:        tui_rexx_wait
+// Description: Wait for a signal, such as an ARexx message, refer to
+//              ui_rexx_wait(). Ctrl-C ends the installation, as at a page.
+// Input:       uint32_t sig:   The signal mask.
+// Return:      inp_t:          G_TRUE once the signal came, G_EXIT on Ctrl-C.
+//------------------------------------------------------------------------------
+inp_t tui_rexx_wait(uint32_t sig)
+{
+#if defined(AMIGA) && !defined(LG_TEST)
+    if(Wait(sig | SIGBREAKF_CTRL_C) & sig)
+    {
+        return G_TRUE;
+    }
+
+    fflush(stdout);
+    PrintFault(ERROR_BREAK, NULL);
+    return G_EXIT;
+#else
+    // Nothing to wait for: there is no ARexx here.
+    (void) sig;
+    return G_TRUE;
+#endif
+}
+
+//------------------------------------------------------------------------------
 // Name:        tui_confirm
 // Description: Get user confirmation.
 // Input:       const char *msg:    Message shown to the user.

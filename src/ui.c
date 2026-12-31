@@ -99,13 +99,14 @@ void ui_effect(int32_t eff, int32_t cl1, int32_t cl2)
 //              the GUI goes on answering: its window and its ARexx port, so
 //              that a program the command starts can ask InstallerLG things
 //              meanwhile. The text based user interface has nothing to answer
-//              and returns at once; the caller waits for the reply itself.
+//              and waits for the signal or Ctrl-C.
 // Input:       uint32_t sig:   The signal mask.
-// Return:      -
+// Return:      inp_t:          G_TRUE once the signal came, G_EXIT if the user
+//                              ended the installation first.
 //------------------------------------------------------------------------------
-void ui_rexx_wait(uint32_t sig)
+inp_t ui_rexx_wait(uint32_t sig)
 {
-    UI(gui_rexx_wait(sig), (void) sig);
+    return UI(gui_rexx_wait(sig), tui_rexx_wait(sig));
 }
 
 //------------------------------------------------------------------------------

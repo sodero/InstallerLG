@@ -209,6 +209,23 @@ and set them, with no ADDRESS line:
 InstallerLG has no ARexx port, so the code can't reach the script's
 variables.
 
+(rexxport <name>) opens an ARexx port of that name, waits for one
+command to it and returns the command, e.g.
+
+    (set cmd (rexxport "MYAPP"))
+    (if (= cmd "FULL") (set parts 3))
+
+The command is answered at once with return code 0; a script that has
+more to say can send it with (sendrexx). The port is there only while
+(rexxport) waits, so a client finds it with WaitForPort MYAPP first.
+Meanwhile the window and InstallerLG's own port go on answering, so the
+client can SET the script's variables before it sends the command.
+\@rexx-rc is 0 once a command came and 20 if the port couldn't be
+opened, e.g. if the name is taken, which with \@strict set is an
+error. Pretend mode makes no difference: nothing is changed by waiting.
+Closing the window ends the installation, after asking, and so does
+Ctrl-C with NOGUI.
+
 The (database) function supports a new attribute, 'os', that makes it
 possible for scripts to get the host OS without the guesswork used by
 many multiplatform installers.
