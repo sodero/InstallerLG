@@ -1734,10 +1734,10 @@ static void IGSetText(struct IGData *my, const char *txt, bool fresh)
 
         for(const char *cur = txt; fits && *cur;)
         {
-            const char *end = strchr(cur, '\n');
-            size_t n = end ? (size_t) (end - cur) : strlen(cur);
+            const char *eol = strchr(cur, '\n');
+            size_t n = eol ? (size_t) (eol - cur) : strlen(cur);
             fits = TextLength(rp, (STRPTR) cur, n) <= _mwidth(my->Text);
-            cur += n + (end ? 1 : 0);
+            cur += n + (eol ? 1 : 0);
         }
 
         SetFont(rp, old);
@@ -5495,7 +5495,7 @@ static Object *h_columns(Object **one, size_t vis, size_t cnt)
     size_t col = (cnt + G_ROWS - 1) / G_ROWS, row = (cnt + col - 1) / col;
     Object *grp = (Object *) MUI_NewObject(MUIC_Group, MUIA_Group_Horiz, TRUE,
                                            TAG_END), *box[3] = { NULL },
-           *spc[4] = { NULL }, *end[3] = { NULL };
+           *spc[4] = { NULL }, *gap[3] = { NULL };
     bool bad = !grp || col > 3;
 
     // The columns, the space around them and below a short one.
@@ -5508,8 +5508,8 @@ static Object *h_columns(Object **one, size_t vis, size_t cnt)
         {
             box[ndx] = (Object *) MUI_NewObject(MUIC_Group,
                                                 MUIA_HorizWeight, 0, TAG_END);
-            end[ndx] = (Object *) MUI_MakeObject(MUIO_VSpace, 0);
-            bad = !box[ndx] || !end[ndx];
+            gap[ndx] = (Object *) MUI_MakeObject(MUIO_VSpace, 0);
+            bad = !box[ndx] || !gap[ndx];
         }
     }
 
@@ -5518,7 +5518,7 @@ static Object *h_columns(Object **one, size_t vis, size_t cnt)
         for(size_t ndx = 0; ndx < 4; ndx++)
         {
             Object *obs[] = { spc[ndx], ndx < 3 ? box[ndx] : NULL,
-                              ndx < 3 ? end[ndx] : NULL };
+                              ndx < 3 ? gap[ndx] : NULL };
 
             for(size_t num = 0; num < 3; num++)
             {
@@ -5545,7 +5545,7 @@ static Object *h_columns(Object **one, size_t vis, size_t cnt)
             DoMethod(box[ndx], OM_ADDMEMBER, one[num]);
         }
 
-        DoMethod(box[ndx], OM_ADDMEMBER, end[ndx]);
+        DoMethod(box[ndx], OM_ADDMEMBER, gap[ndx]);
         DoMethod(grp, OM_ADDMEMBER, spc[ndx]);
         DoMethod(grp, OM_ADDMEMBER, box[ndx]);
     }
@@ -8052,10 +8052,10 @@ static IPTR h_rexx_ready(const struct IGData *my, const char *num)
 
     if(num)
     {
-        char *end = NULL;
-        unsigned long pag = strtoul(num, &end, 10);
+        char *rest = NULL;
+        unsigned long pag = strtoul(num, &rest, 10);
 
-        if(*num < '0' || *num > '9' || *end)
+        if(*num < '0' || *num > '9' || *rest)
         {
             return 10;
         }
@@ -8142,7 +8142,7 @@ static IPTR h_rexx_press(struct IGData *my, IPTR cmd, const char *num)
 static bool h_rexx_number(const char *str, long *val)
 {
     const char *dig = str + (*str == '-' ? 1 : 0);
-    char *end = NULL;
+    char *rest = NULL;
 
     if(*dig < '0' || *dig > '9')
     {
@@ -8150,8 +8150,8 @@ static bool h_rexx_number(const char *str, long *val)
     }
 
     errno = 0;
-    *val = strtol(str, &end, 10);
-    return !*end && errno != ERANGE;
+    *val = strtol(str, &rest, 10);
+    return !*rest && errno != ERANGE;
 }
 
 //------------------------------------------------------------------------------
