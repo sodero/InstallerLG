@@ -7583,7 +7583,6 @@ DISPATCH(IG)
 {
     DISPATCH_HEAD;
     h_page_t old;
-    static const char *yesno[3];
 
     // Dispatch according to MethodID
     switch (msg->MethodID)
@@ -7699,10 +7698,18 @@ DISPATCH(IG)
             return IGPageEnd(cls, obj, old, IGRadio(cls, obj, (struct MUIP_IG_Radio *) msg));
 
         case MUIM_IG_Bool:
-            yesno[0] = (const char *) ((struct MUIP_IG_Bool *) msg)->Yes;
-            yesno[1] = (const char *) ((struct MUIP_IG_Bool *) msg)->No;
+        {
+            // The page's items until IGPageEnd puts back the last page's.
+            const char *yesno[] =
+            {
+                (const char *) ((struct MUIP_IG_Bool *) msg)->Yes,
+                (const char *) ((struct MUIP_IG_Bool *) msg)->No,
+                NULL
+            };
+
             old = IGPageBegin(cls, obj, "ASKBOOL", yesno);
             return IGPageEnd(cls, obj, old, IGBool(cls, obj, (struct MUIP_IG_Bool *) msg));
+        }
 
         case MUIM_IG_String:
             old = IGPageBegin(cls, obj, "ASKSTRING", NULL);
