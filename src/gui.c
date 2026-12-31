@@ -295,8 +295,13 @@ CLASS_DEF(IG)
     IPTR Place;
     LONG PlaceW, PlaceH;
 
-    // String buffer.
-    char Buf[1 << 10];
+    // The last answer of (askdir) and (askfile) (IGAskFile), as long as the
+    // string gadget allows, and the window's title with the progress
+    // (IGComplete). Two buffers: MUI keeps the title's pointer and draws it
+    // again whenever the title bar is redrawn, so an answer written over it
+    // became the title.
+    char Buf[PATH_MAX];
+    char Title[1 << 8];
 
     // The file name shown in the gauge. The gauge keeps a pointer to its
     // text, not a copy.
@@ -6236,9 +6241,9 @@ MUIDSP IGComplete(Class *cls, Object *obj, const struct MUIP_IG_Complete *msg)
     if(my->Complete != msg->Progress + 1)
     {
         my->Complete = msg->Progress + 1;
-        snprintf(my->Buf, sizeof(my->Buf), "%s (%lu%%)", IGTitle(),
+        snprintf(my->Title, sizeof(my->Title), "%s (%lu%%)", IGTitle(),
             msg->Progress);
-        set(Win, MUIA_Window_Title, my->Buf);
+        set(Win, MUIA_Window_Title, my->Title);
     }
     return LG_TRUE;
 }
