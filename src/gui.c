@@ -2475,7 +2475,10 @@ MUIDSP IGCopyFilesSetCur(Class *cls, Object *obj,
         size_t len = strlen(file);
         struct TextExtent ext;
 
-        // Toggle 'Abort' and 'Back'?
+        // Toggle 'Abort' and 'Back'? An InstallerLG extension: the progress
+        // page of the CBM installer 44.10 reads Abort Install, (back) or not
+        // (_lg_test_ on 3.9). Kept by design, as being able to go back from
+        // a copy is useful; the close gadget still ends the installation.
         if(msg->Back != my->CopyBack)
         {
             // Save value.

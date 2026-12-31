@@ -131,6 +131,13 @@ Unlike the original AmigaOS implementation, the (effect) statement is
 treated like any other statement by InstallerLG. This means that it's
 possible to change effect during the installation.
 
+Once a (trace) has run, a (copyfiles) with a (back) has a Back button
+while its files are copied, where the CBM installer has Abort Install.
+Back stops copying, keeps the whole files copied so far (not the one it
+was in the middle of) and runs the body of (back), as Back on the page
+that lists the files does. To end the installation from there, close
+the window: InstallerLG asks first.
+
 (backdrop <picture> [<mode>]) shows a picture on the installer's
 screen, behind its window, e.g.
 
