@@ -9025,29 +9025,18 @@ const char *gui_rexx_port(void)
 }
 
 //------------------------------------------------------------------------------
-// Name:        gui_rexx_wait
-// Description: Wait for a signal while MUI answers the window and the ARexx
-//              port, refer to ui_rexx_wait(). The buttons of the page stay as
-//              they were: the last answer disabled them (IGWait), so no click
-//              waits to be taken. The close gadget asks first, as on a page
-//              (IGInput).
+// Name:        h_rexx_input
+// Description: gui_rexx_wait helper: MUI's input loop until the signal comes.
 // Input:       uint32_t sig:   The signal mask.
 // Return:      inp_t:          G_TRUE once the signal came, G_EXIT if the user
-//                              ended the installation (the close gadget, or
-//                              Ctrl-C) before it did.
+//                              ended the installation first.
 //------------------------------------------------------------------------------
-inp_t gui_rexx_wait(uint32_t sig)
+static inp_t h_rexx_input(uint32_t sig)
 {
     IPTR mui = 0;
 
-    // Without a window there is nothing to answer: wait for the signal alone.
-    if(!Win)
-    {
-        return (Wait(sig | SIGBREAKF_CTRL_C) & sig) ? G_TRUE : G_EXIT;
-    }
-
-    // MUI's input loop: NewInput takes the signals that came and gives back
-    // those to wait for, none when it wants to be called again at once.
+    // NewInput takes the signals that came and gives back those to wait for,
+    // none when it wants to be called again at once.
     for(;;)
     {
         if(IGInput(Win, &mui) == (IPTR) MUIV_Application_ReturnID_Quit)
@@ -9085,6 +9074,52 @@ inp_t gui_rexx_wait(uint32_t sig)
             }
         }
     }
+}
+
+//------------------------------------------------------------------------------
+// Name:        gui_rexx_wait
+// Description: Wait for a signal while MUI answers the window and the ARexx
+//              port, refer to ui_rexx_wait(). The buttons of the page stay as
+//              they were: the last answer disabled them (IGWait), so no click
+//              waits to be taken. The close gadget asks first, as on a page
+//              (IGInput).
+// Input:       uint32_t sig:   The signal mask.
+// Return:      inp_t:          G_TRUE once the signal came, G_EXIT if the user
+//                              ended the installation (the close gadget, or
+//                              Ctrl-C) before it did.
+//------------------------------------------------------------------------------
+inp_t gui_rexx_wait(uint32_t sig)
+{
+    // Without a window there is nothing to answer: wait for the signal alone.
+    if(!Win)
+    {
+        return (Wait(sig | SIGBREAKF_CTRL_C) & sig) ? G_TRUE : G_EXIT;
+    }
+
+    // The window sleeps from an answer to the next page (IGWait), and a
+    // sleeping window takes no input, its close gadget included: closing it
+    // while (rexxport) waited did nothing (the test machine on 3.9,
+    // 2026-12-31). So it's awake while we wait, the buttons of the page that
+    // was answered still ghosted, and asleep again after, for IGWait to drop
+    // what was clicked on the page.
+    struct IGData *my = INST_DATA(IGClass->mcc_Class, Win);
+    bool slept = my->Asleep;
+
+    if(slept)
+    {
+        set(Win, MUIA_Window_Sleep, FALSE);
+        my->Asleep = false;
+    }
+
+    inp_t grc = h_rexx_input(sig);
+
+    if(slept && !my->Asleep)
+    {
+        set(Win, MUIA_Window_Sleep, TRUE);
+        my->Asleep = true;
+    }
+
+    return grc;
 }
 
 //------------------------------------------------------------------------------
