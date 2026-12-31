@@ -194,20 +194,22 @@ entry_p n_gosub(entry_p contxt)
             }
         }
 
-        // Keep track of the recursion depth. Do not go beyond LG_MAXDEP.
-        static size_t dep;
+        // Keep track of the recursion depth (LG_PRCDEP). Do not go beyond
+        // LG_MAXDEP.
+        int32_t dep = get_num(contxt, LG_PRCDEP) + 1;
 
-        if(dep++ < LG_MAXDEP)
+        if(dep > LG_MAXDEP)
         {
-            // Invoke user defined procedure.
-            entry_p ret = invoke(fn);
-            dep--;
-            return ret;
+            // We risk running out of stack if we don't abort.
+            ERR(ERR_MAX_DEPTH, contxt->name);
+            return end();
         }
 
-        // We risk running out of stack if we don't abort.
-        ERR(ERR_MAX_DEPTH, contxt->name);
-        return end();
+        // Invoke user defined procedure.
+        set_num(contxt, LG_PRCDEP, dep);
+        entry_p ret = invoke(fn);
+        set_num(contxt, LG_PRCDEP, dep - 1);
+        return ret;
     }
 
     // (swing <statements>), an extension of InstallerNG (its readme, "UNDO-REDO
