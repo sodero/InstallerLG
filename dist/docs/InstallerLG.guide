@@ -209,6 +209,11 @@ and set them, with no ADDRESS line:
 InstallerLG has no ARexx port, so the code can't reach the script's
 variables.
 
+On MorphOS, whose own ARexx can't run programs yet, (rexxeval) and
+(sendrexx "REXX" ...) bring up its "ARexx reimplementation is not yet
+finished" requester, as RX does there, unless the original
+rexxsyslib.library is installed.
+
 (rexxport <name>) opens an ARexx port of that name, waits for one
 command to it and returns the command, e.g.
 
