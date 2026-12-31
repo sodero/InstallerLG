@@ -734,7 +734,8 @@ static bool h_font_name(const char *name)
 //------------------------------------------------------------------------------
 static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                           const char *dst, entry_p files, entry_p fonts,
-                          entry_p choices, entry_p pattern, entry_p infos);
+                          entry_p choices, entry_p pattern, entry_p infos,
+                          size_t dep);
 
 //------------------------------------------------------------------------------
 // Name:        h_choices
@@ -815,10 +816,11 @@ static pnode_p h_choices(entry_p contxt, entry_p choices, entry_p fonts,
         // Traverse (old, if info or font) directory if applicable.
         if(type == LG_DIR && !h_dir_special(f_nam))
         {
-            // Get tree of subdirectory. Don't promote (choices).
+            // Get tree of subdirectory. Don't promote (choices). Choices are
+            // at the top, so the drawer is too.
             node->next = h_filetree
             (
-                contxt, src, name, copy, NULL, NULL, NULL, NULL, infos
+                contxt, src, name, copy, NULL, NULL, NULL, NULL, infos, 0
             );
 
             // Fast forward to the end of the list.
@@ -1318,11 +1320,14 @@ static void h_dir_close(hdir_t *hdr)
 //              entry_p pattern:    * File / dir pattern.
 //              entry_p infos:      * Include icons (choices).
 //                                  * Refer to the Installer.guide.
+//              size_t dep:         How many drawers deep this call is, 0 at
+//                                  the top. No deeper than LG_MAXDEP.
 // Return:      entry_p:            A linked list of file and dir pairs.
 //------------------------------------------------------------------------------
 static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                           const char *dst, entry_p files, entry_p fonts,
-                          entry_p choices, entry_p pattern, entry_p infos)
+                          entry_p choices, entry_p pattern, entry_p infos,
+                          size_t dep)
 {
     // Validate input.
     LG_ASSERT(src && dst, NULL);
@@ -1435,9 +1440,7 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                     if(!files && !h_dir_special(ent))
                     {
                         // Keep track of recursion depth.
-                        static size_t dep;
-
-                        if(dep++ < LG_MAXDEP)
+                        if(dep < LG_MAXDEP)
                         {
                             // Get subdirectory tree. Don't promote (choices),
                             // dirs will be considered files. Don't promote
@@ -1445,8 +1448,7 @@ static pnode_p h_filetree(entry_p contxt, const char *srt, const char *src,
                             // that dir should be copied.
                             node->next = h_filetree(contxt, srt, n_src, n_dst,
                                                     files, fonts, NULL, NULL,
-                                                    infos);
-                            dep--;
+                                                    infos, dep + 1);
 
                             // Its first node is the drawer itself.
                             if(node->next)
@@ -3241,7 +3243,7 @@ entry_p n_copyfiles(entry_p contxt)
 
     // Traverse source directory and create destination strings.
     pnode_p tree = h_filetree(contxt, src, src, rdst, files, fonts, choices,
-                              pattern, infos);
+                              pattern, infos, 0);
     if(!tree)
     {
         // I/O error or out of memory. Status set by h_filetree. The CBM
