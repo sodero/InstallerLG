@@ -192,20 +192,9 @@ entry_p n_effect(entry_p contxt)
         R_NUM(LG_FALSE);
     }
 
-    // Invalid values to enable the first invocation.
-    static int32_t oc1, oc2, oef = G_RADIAL | G_HORIZONTAL;
-
-    // Show gradient on the first invocation or if the input has changed.
-    if(ief != oef || ic1 != oc1 || ic2 != oc2)
-    {
-        // Show gradient.
-        ui_effect(ief, ic1, ic2);
-
-        // Save current values.
-        oef = ief;
-        oc1 = ic1;
-        oc2 = ic2;
-    }
+    // Show the gradient. The same (effect) as the last one does nothing (refer
+    // to gui_effect()).
+    ui_effect(ief, ic1, ic2);
 
     // Always.
     R_NUM(LG_TRUE);
