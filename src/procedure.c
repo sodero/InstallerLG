@@ -119,6 +119,167 @@ static bool h_param_set(entry_p par, entry_p val)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_lazy_par
+// Description: Tell whether a parameter of a user defined procedure is lazy
+//              (^name, an extension of InstallerLG), see n_gosub().
+// Input:       entry_p par:    The parameter, a SYMBOL.
+// Return:      bool:           'true' if lazy, 'false' otherwise.
+//------------------------------------------------------------------------------
+static bool h_lazy_par(entry_p par)
+{
+    return par->name && *par->name == '^';
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_lazy_fn
+// Description: Find the user defined procedure that an argument of a lazy
+//              parameter was written in, see lazy().
+// Input:       entry_p arg:    The argument.
+// Return:      entry_p:        The procedure, a CUSTOM, or NULL if the argument
+//                              wasn't written in a procedure.
+//------------------------------------------------------------------------------
+static entry_p h_lazy_fn(entry_p arg)
+{
+    entry_p fn = local(arg);
+
+    while(fn && fn->type != CUSTOM)
+    {
+        fn = local(fn->parent);
+    }
+
+    return fn;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_lazy_swap
+// Description: Swap the values of the lazy parameters of the procedure that an
+//              argument was written in with those they had when it was passed,
+//              see lazy().
+// Input:       entry_p fn:     The procedure, a CUSTOM, or NULL.
+//              entry_p thk:    The argument, a LAZY.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_lazy_swap(entry_p fn, entry_p thk)
+{
+    if(!fn || !fn->symbols || !thk->symbols)
+    {
+        return;
+    }
+
+    for(size_t i = 0; exists(fn->symbols[i]); i++)
+    {
+        if(h_lazy_par(fn->symbols[i]))
+        {
+            entry_p val = fn->symbols[i]->resolved;
+            fn->symbols[i]->resolved = thk->symbols[i];
+            thk->symbols[i] = val;
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        lazy
+// Description: Resolve the argument of a lazy parameter, see n_gosub(). Its
+//              names are those of the code that it was written in: if that's
+//              the body of a procedure, the lazy parameters of that procedure
+//              have the values they had when the argument was passed, also
+//              when the procedure has been called again since, by recursion.
+// Input:       entry_p thk:    The argument, a LAZY.
+// Return:      entry_p:        The resolved value.
+//------------------------------------------------------------------------------
+entry_p lazy(entry_p thk)
+{
+    entry_p arg = thk->resolved;
+
+    // An argument that refers to itself. Stop instead of running out of stack.
+    if(thk->id)
+    {
+        ERR_C(arg, ERR_MAX_DEPTH, thk->parent ? thk->parent->name : "");
+        return end();
+    }
+
+    entry_p fn = h_lazy_fn(arg);
+    h_lazy_swap(fn, thk);
+    thk->id = 1;
+    entry_p res = resolve(arg);
+    thk->id = 0;
+    h_lazy_swap(fn, thk);
+    return res;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_lazy_set
+// Description: Give a lazy parameter an argument for a call, see n_gosub(). The
+//              value it had before is kept, to be given back after the call.
+// Input:       entry_p par:    The parameter, a SYMBOL.
+//              entry_p arg:    The argument as written by the caller.
+// Return:      bool:           'true' on success, 'false' if out of memory.
+//------------------------------------------------------------------------------
+static bool h_lazy_set(entry_p par, entry_p arg)
+{
+    entry_p fn = h_lazy_fn(arg);
+    size_t cnt = 0;
+
+    // The values of the lazy parameters of the procedure the argument was
+    // written in, if any, as they are now, see lazy().
+    for(entry_p *sym = fn ? fn->symbols : NULL; sym && exists(*sym); sym++)
+    {
+        cnt++;
+    }
+
+    entry_p thk = DBG_ALLOC(calloc(1, sizeof(entry_t)));
+    entry_p *old = DBG_ALLOC(calloc(2, sizeof(entry_p)));
+    entry_p *val = cnt ? DBG_ALLOC(calloc(cnt + 1, sizeof(entry_p))) : NULL;
+
+    if(!thk || !old || (cnt && !val))
+    {
+        free(thk);
+        free(old);
+        free(val);
+        return false;
+    }
+
+    for(size_t i = 0; i < cnt; i++)
+    {
+        val[i] = h_lazy_par(fn->symbols[i]) ? fn->symbols[i]->resolved : NULL;
+    }
+
+    // The argument and the values are not owned by the LAZY, refer to del().
+    thk->type = LAZY;
+    thk->resolved = arg;
+    thk->symbols = val;
+    thk->children = old;
+    thk->parent = par;
+    old[0] = par->resolved;
+    par->resolved = thk;
+    return true;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_lazy_restore
+// Description: Give the lazy parameters of a procedure back the values they had
+//              before a call, see n_gosub().
+// Input:       entry_p fn:     The procedure, a CUSTOM.
+//              entry_p *ina:   The arguments of the call.
+//              size_t cnt:     The number of arguments given to parameters.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_lazy_restore(entry_p fn, entry_p *ina, size_t cnt)
+{
+    for(size_t i = 0; i < cnt && exists(fn->symbols[i]) && exists(ina[i]); i++)
+    {
+        entry_p par = fn->symbols[i], thk = par->resolved;
+
+        if(h_lazy_par(par) && thk && thk->type == LAZY && thk->parent == par)
+        {
+            par->resolved = thk->children[0];
+            thk->children[0] = NULL;
+            del(thk);
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
 // (<procedure-name>)
 //
 // Trampoline function for invoking user defined procedures.
@@ -163,6 +324,9 @@ entry_p n_gosub(entry_p contxt)
         // Copy parameter values to procedure context.
         entry_p *arg = fn->symbols, *ina = contxt->children;
 
+        // The number of arguments given to parameters, see h_lazy_restore().
+        size_t cnt = 0;
+
         if(arg && ina)
         {
             // From the Installer.guide:
@@ -178,14 +342,41 @@ entry_p n_gosub(entry_p contxt)
             //
             // (message (P_ADDMUL 1 2 3)) ; shows 9
             // (message (P_ADDMUL 4 5))   ; shows 27
+            //
+            // A lazy parameter (^name, an extension of InstallerLG) gets the
+            // argument as written, resolved where the parameter is referred
+            // to, each time, see lazy(). Unlike the others, it's local: it
+            // belongs to this call, and gets its old value back after it.
             while(exists(*arg) && exists(*ina))
             {
-                // Exit on OOM.
-                LG_ASSERT(h_param_set(*arg, resolve(*ina)), end());
+                if(h_lazy_par(*arg))
+                {
+                    if(!h_lazy_set(*arg, *ina))
+                    {
+                        // Exit on OOM.
+                        h_lazy_restore(fn, contxt->children, cnt);
+                        PANIC(contxt);
+                        return end();
+                    }
+
+                    cnt++;
+                    arg++;
+                    ina++;
+                    continue;
+                }
+
+                if(!h_param_set(*arg, resolve(*ina)))
+                {
+                    // Exit on OOM.
+                    h_lazy_restore(fn, contxt->children, cnt);
+                    PANIC(contxt);
+                    return end();
+                }
 
                 // Turn function arguments into global variables.
                 push(global(contxt), *arg);
                 (*arg)->parent = fn;
+                cnt++;
 
                 // Continue until we have no more arguments or until the
                 // procedure doesn't take any more arguments.
@@ -202,6 +393,7 @@ entry_p n_gosub(entry_p contxt)
         {
             // We risk running out of stack if we don't abort.
             ERR(ERR_MAX_DEPTH, contxt->name);
+            h_lazy_restore(fn, contxt->children, cnt);
             return end();
         }
 
@@ -209,6 +401,7 @@ entry_p n_gosub(entry_p contxt)
         set_num(contxt, LG_PRCDEP, dep);
         entry_p ret = invoke(fn);
         set_num(contxt, LG_PRCDEP, dep - 1);
+        h_lazy_restore(fn, contxt->children, cnt);
         return ret;
     }
 

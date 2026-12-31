@@ -13,6 +13,7 @@
 #include "eval.h"
 #include "exit.h"
 #include "media.h"
+#include "procedure.h"
 #include "resource.h"
 #include "ui.h"
 #include "util.h"
@@ -109,6 +110,42 @@ static entry_p swap(entry_p *dst, entry_p *src)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_find_lazy
+// Description: Find the lazy parameter (^name, an extension of InstallerLG) that
+//              a symbolic reference names. Unlike other variables, lazy
+//              parameters are local: they belong to a call of the procedure,
+//              found by the tree, the innermost procedure first.
+// Input:       entry_p entry:  A symbolic reference, SYMREF.
+// Return:      entry_p:        The parameter, a SYMBOL, or NULL if the name
+//                              isn't that of a lazy parameter around 'entry'.
+//------------------------------------------------------------------------------
+static entry_p h_find_lazy(entry_p entry)
+{
+    if(!entry->name || *entry->name != '^')
+    {
+        return NULL;
+    }
+
+    for(entry_p fn = local(entry); fn; fn = local(fn->parent))
+    {
+        if(fn->type != CUSTOM || !fn->symbols)
+        {
+            continue;
+        }
+
+        for(entry_p *par = fn->symbols; exists(*par); par++)
+        {
+            if(!strcasecmp((*par)->name, entry->name))
+            {
+                return *par;
+            }
+        }
+    }
+
+    return NULL;
+}
+
+//------------------------------------------------------------------------------
 // Name:        find_symbol
 // Description: Find the referent of a symbolic reference.
 // Input:       entry_p entry:  A symbolic reference, SYMREF.
@@ -117,7 +154,16 @@ static entry_p swap(entry_p *dst, entry_p *src)
 //------------------------------------------------------------------------------
 entry_p find_symbol(entry_p entry)
 {
-    // All symbols are global.
+    // All symbols are global, but for the lazy parameters (^name) of the
+    // procedures around the reference, see n_gosub().
+    entry_p par = h_find_lazy(entry);
+
+    if(par)
+    {
+        return par;
+    }
+
+    // All other symbols are global.
     entry_p contxt = global(entry);
 
     // No panic if symbols don't exist.
@@ -189,9 +235,15 @@ entry_p resolve(entry_p entry)
 
     switch(entry->type)
     {
-        // Symbols are resolved from birth.
+        // Symbols are resolved from birth, but for the lazy parameters, whose
+        // argument is resolved at each reference, see n_gosub().
         case SYMBOL:
-            return entry->resolved;
+            return entry->resolved && entry->resolved->type == LAZY ?
+                   lazy(entry->resolved) : entry->resolved;
+
+        // The argument of a lazy parameter.
+        case LAZY:
+            return lazy(entry);
 
         // References are resolved by resolving the symbol it refers to.
         case SYMREF:
@@ -349,6 +401,10 @@ int32_t num(entry_p entry)
         case SYMBOL:
             return num(entry->resolved);
 
+        // The argument of a lazy parameter, see n_gosub().
+        case LAZY:
+            return num(lazy(entry));
+
         // Recur.
         case SYMREF:
             return num(find_symbol(entry));
@@ -500,6 +556,10 @@ char *str(entry_p entry)
         // Recur.
         case SYMBOL:
             return str(entry->resolved);
+
+        // The argument of a lazy parameter, see n_gosub().
+        case LAZY:
+            return str(lazy(entry));
 
         // Recur.
         case SYMREF:

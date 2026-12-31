@@ -14,5 +14,6 @@
 
 entry_p n_gosub(entry_p contxt);
 entry_p n_procedure(entry_p contxt);
+entry_p lazy(entry_p thunk);
 
 #endif

@@ -1296,7 +1296,8 @@ static void dump_indent(entry_p entry, size_t indent)
 
     // Data type descriptions.
     const char *tps[] = { "NUMBER", "STRING", "SYMBOL", "SYMREF", "NATIVE",
-                          "OPTION", "CUSTOM", "CUSREF", "CONTXT", "DANGLE" };
+                          "OPTION", "CUSTOM", "CUSREF", "CONTXT", "DANGLE",
+                          "LAZY" };
 
     // All entries have a type, a parent and an ID.
     OUT("%s\n", tps[entry->type]);

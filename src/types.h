@@ -89,7 +89,8 @@ typedef enum
     CUSTOM,
     CUSREF,
     CONTXT,
-    DANGLE
+    DANGLE,
+    LAZY                    // A lazy parameter's argument, see n_gosub().
 } type_t;
 
 //------------------------------------------------------------------------------
