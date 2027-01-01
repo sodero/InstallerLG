@@ -2222,13 +2222,6 @@ static inp_t h_copyfile_reset(entry_p contxt, const char *icon)
 }
 
 //------------------------------------------------------------------------------
-// The icon that (infos) copies with a file in a drawer that (copyfiles) copies
-// as a whole isn't logged, see h_copyfile() and pnode_t. Like the CBM
-// installer, that of an entry of its list is, as a line of its own.
-//------------------------------------------------------------------------------
-static const struct pnode_t h_quiet = { .met = false, .top = false };
-
-//------------------------------------------------------------------------------
 // Name:        h_copybuf
 // Description: Give a stream of a file copy a large buffer. The C library
 //              reads and writes a file through its stream buffer, a block of
@@ -2583,11 +2576,16 @@ static inp_t h_copyfile_with(entry_p contxt, const char *src, const char *dst,
 
             snprintf(copy, nln, "%s.info", dst);
 
+            // The icon that (infos) copies with a file in a drawer that
+            // (copyfiles) copies as a whole isn't logged, see h_copyfile()
+            // and pnode_t. Like the CBM installer, that of an entry of its
+            // list is, as a line of its own.
+            static const struct pnode_t qui = { .met = false, .top = false };
+
             // Recur to copy icon. If info.[...].info exist, they will all be
             // copied as well.
             grc = h_copyfile_with(contxt, icon, copy, bck, sln, false,
-                                  fnd && !fnd->top ? &h_quiet : NULL, buf,
-                                  len);
+                                  fnd && !fnd->top ? &qui : NULL, buf, len);
 
             // Reset icon position?
             if(grc == G_TRUE && pos && opt(contxt, OPT_NOPOSITION))
