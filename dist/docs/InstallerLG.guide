@@ -244,9 +244,12 @@ variable, so that a procedure can have a loop variable:
 
 If the argument isn't a variable, (set ^v ...) stops with "Symbol name
 expected". Unlike other variables, lazy parameters are local to a call
-of the procedure: they get their old values back after it, and an
-argument sees the names of the code it was written in, also through
-recursion. Each reference runs the argument again: a recursive
+of the procedure: they get their old values back after it. An omitted
+^ argument is therefore empty, where an ordinary parameter keeps the
+value of the last call; only in a call that a procedure makes to
+itself is it the argument of the call that made it. An argument sees
+the names of the code it was written in, also through recursion. Each
+reference runs the argument again: a recursive
 procedure that passes (- ^n 1) on takes time that grows with the
 square of the depth, so pass a value that is needed often through an
 ordinary parameter, which is resolved once. The CBM installer has no

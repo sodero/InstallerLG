@@ -134,3 +134,5 @@
 (procedure P_S ^x (set ^x 1)) (P_S); "","","Line 1: Symbol name expected '^x' 0",""
 (procedure P_LVL ^v (set ^v 2)) (P_LVL @user-level) (+ @user-level); "","","2",""
 (procedure P_RUN ^b ((^b) (^b))) (set n 0) (P_RUN (set n (+ n 1))) (+ n); "","","2",""
+(procedure foo (cat "f")) (procedure P_NEW ^v (set ^v "new")) (P_NEW foo) (foo); "","","Line 1: Undefined function 'foo' 0",""
+(procedure P_C ^a n (if n (cat ^a) ((set n 1) (P_C)))) (cat (P_C "v" 0) "|" (P_C)); "","","v|",""

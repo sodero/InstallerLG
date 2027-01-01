@@ -97,8 +97,9 @@ static void h_level(entry_p contxt, const char *name)
 // Name:        h_set_global
 // Description: n_set helper. Give a global variable, named, a value, for a (set)
 //              of a lazy parameter whose argument is that variable, see
-//              lazy_var(). A new one is owned by the root, like those of
-//              init(), see push().
+//              lazy_var(). Like a plain (set), this replaces whatever has the
+//              name in the global table, a variable or a procedure, see push().
+//              The new variable is owned by the root, like those of init().
 // Input:       entry_p contxt:     Execution context.
 //              const char *name:   The name of the variable.
 //              entry_p res:        The value, owned by the variable after.
@@ -106,39 +107,18 @@ static void h_level(entry_p contxt, const char *name)
 //------------------------------------------------------------------------------
 static void h_set_global(entry_p contxt, const char *name, entry_p res)
 {
-    entry_p root = global(contxt), var = NULL;
+    entry_p var = new_symbol(DBG_ALLOC(strdup(name)));
 
-    for(entry_p *cur = root->symbols; cur && exists(*cur); cur++)
+    if(!var)
     {
-        if((*cur)->type == SYMBOL && !strcasecmp((*cur)->name, name))
+        // Never delete the static end().
+        if(res != end())
         {
-            var = *cur;
-            break;
-        }
-    }
-
-    if(var)
-    {
-        del(var->resolved);
-    }
-    else
-    {
-        var = new_symbol(DBG_ALLOC(strdup(name)));
-
-        if(!var)
-        {
-            // Never delete the static end().
-            if(res != end())
-            {
-                del(res);
-            }
-
-            PANIC(contxt);
-            return;
+            del(res);
         }
 
-        var->parent = root;
-        (void) append(&root->symbols, var);
+        PANIC(contxt);
+        return;
     }
 
     // Never reparent the static end().
@@ -148,6 +128,10 @@ static void h_set_global(entry_p contxt, const char *name, entry_p res)
     {
         res->parent = var;
     }
+
+    // On OOM, push() deletes 'var' and its value.
+    var->parent = global(contxt);
+    (void) push(global(contxt), var);
 }
 
 //------------------------------------------------------------------------------
