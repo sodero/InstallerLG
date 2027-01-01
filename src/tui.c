@@ -45,11 +45,6 @@
 #define LG_ANS_TEXT 1
 #define LG_ANS_NUM 2
 
-// The last line read from standard input, without its newline. Strings given
-// back by tui_string(), tui_askdir() and tui_askfile() point here, like those
-// MUI gives back, and are copied by the caller.
-static char inp[1 << 10];
-
 //------------------------------------------------------------------------------
 // Name:        h_break
 // Description: Tell whether Ctrl-C has been pressed, and if so say so, as
@@ -83,6 +78,11 @@ static bool h_break(void)
 //------------------------------------------------------------------------------
 static char *h_line(void)
 {
+    // The last line read, without its newline. Strings given back by
+    // tui_string(), tui_askdir() and tui_askfile() point here, like those MUI
+    // gives back, and are copied by the caller.
+    static char inp[1 << 10];
+
     // Ctrl-C ends the input, as closing the window would. In a console,
     // Ctrl-C shows when a line is entered.
     if(h_break())
