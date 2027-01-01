@@ -14,7 +14,5 @@
 
 entry_p n_gosub(entry_p contxt);
 entry_p n_procedure(entry_p contxt);
-entry_p lazy(entry_p thunk);
-bool lazy_var(entry_p ref, const char **var);
 
 #endif

@@ -10,7 +10,6 @@
 #include "alloc.h"
 #include "error.h"
 #include "eval.h"
-#include "procedure.h"
 #include "symbol.h"
 #include "util.h"
 #include <stdlib.h>
@@ -138,7 +137,8 @@ static void h_set_global(entry_p contxt, const char *name, entry_p res)
 // Name:        h_set_lazy
 // Description: n_set helper. Make a lazy variable (^name, an extension of
 //              InstallerLG): (set ^x <expression>) keeps the expression as
-//              written, and runs it each time ^x is referred to, see lazy().
+//              written, and runs it each time ^x is referred to, see lazy() in
+//              eval.c.
 // Input:       entry_p contxt:     Execution context.
 //              entry_p sym:        The symbol of the (set).
 //              entry_p val:        The expression.
@@ -239,7 +239,8 @@ entry_p n_set(entry_p contxt)
         }
 
         // A (set ^v ...) of a lazy parameter whose argument is a variable sets
-        // that variable instead, see lazy_var(). An extension of InstallerLG.
+        // that variable instead, see lazy_var() in eval.c. An extension of
+        // InstallerLG.
         const char *var = NULL;
 
         if(lazy_var(*sym, &var))

@@ -13,7 +13,6 @@
 #include "eval.h"
 #include "exit.h"
 #include "media.h"
-#include "procedure.h"
 #include "resource.h"
 #include "ui.h"
 #include "util.h"
@@ -144,6 +143,151 @@ entry_p find_lazy(entry_p entry)
     }
 
     return NULL;
+}
+
+//------------------------------------------------------------------------------
+// Name:        lazy_par
+// Description: Tell whether a parameter of a user defined procedure is lazy
+//              (^name, an extension of InstallerLG), see n_gosub().
+// Input:       entry_p par:    The parameter, a SYMBOL.
+// Return:      bool:           'true' if lazy, 'false' otherwise.
+//------------------------------------------------------------------------------
+bool lazy_par(entry_p par)
+{
+    return par->name && *par->name == '^';
+}
+
+//------------------------------------------------------------------------------
+// Name:        lazy_fn
+// Description: Find the user defined procedure that an argument of a lazy
+//              parameter was written in, see lazy().
+// Input:       entry_p arg:    The argument.
+// Return:      entry_p:        The procedure, a CUSTOM, or NULL if the argument
+//                              wasn't written in a procedure.
+//------------------------------------------------------------------------------
+entry_p lazy_fn(entry_p arg)
+{
+    entry_p fn = local(arg);
+
+    while(fn && fn->type != CUSTOM)
+    {
+        fn = local(fn->parent);
+    }
+
+    return fn;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_lazy_swap
+// Description: Swap the values of the lazy parameters of the procedure that an
+//              argument was written in with those they had when it was passed,
+//              see lazy().
+// Input:       entry_p fn:     The procedure, a CUSTOM, or NULL.
+//              entry_p thk:    The argument, a LAZY.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_lazy_swap(entry_p fn, entry_p thk)
+{
+    if(!fn || !fn->symbols || !thk->symbols)
+    {
+        return;
+    }
+
+    for(size_t i = 0; exists(fn->symbols[i]); i++)
+    {
+        if(lazy_par(fn->symbols[i]))
+        {
+            entry_p val = fn->symbols[i]->resolved;
+            fn->symbols[i]->resolved = thk->symbols[i];
+            thk->symbols[i] = val;
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
+// Name:        lazy
+// Description: Resolve the argument of a lazy parameter, see n_gosub() in
+//              procedure.c, or the expression of a lazy variable, see n_set()
+//              in symbol.c. Its names are those of the code that it was written
+//              in: if that's the body of a procedure, the lazy parameters of
+//              that procedure have the values they had when the argument was
+//              passed, also when the procedure has been called again since, by
+//              recursion. A lazy variable keeps no such values: its names are
+//              looked up when it runs.
+// Input:       entry_p thk:    The argument or expression, a LAZY.
+// Return:      entry_p:        The resolved value.
+//------------------------------------------------------------------------------
+entry_p lazy(entry_p thk)
+{
+    entry_p arg = thk->resolved;
+
+    // An argument that refers to itself. Stop instead of running out of stack,
+    // naming the line of the command the argument was written in.
+    if(thk->id)
+    {
+        entry_p cmd = arg;
+
+        while(cmd && cmd->type != NATIVE && cmd->type != CUSREF)
+        {
+            cmd = cmd->parent;
+        }
+
+        ERR_C(cmd, ERR_MAX_DEPTH, thk->parent ? thk->parent->name : "");
+        return end();
+    }
+
+    entry_p fn = lazy_fn(arg);
+    h_lazy_swap(fn, thk);
+    thk->id = 1;
+    entry_p res = resolve(arg);
+    thk->id = 0;
+    h_lazy_swap(fn, thk);
+    return res;
+}
+
+//------------------------------------------------------------------------------
+// Name:        lazy_var
+// Description: For a (set) of a lazy parameter, see n_gosub(): find the
+//              variable that the caller passed, as the caller names it, also
+//              when that is a lazy parameter of the caller, passed on.
+// Input:       entry_p ref:        The symbol of the (set), a SYMBOL.
+//              const char **var:   The name of the variable, or NULL if the
+//                                  argument isn't a variable.
+// Return:      bool:               'true' if 'ref' names a lazy parameter,
+//                                  'false' otherwise.
+//------------------------------------------------------------------------------
+bool lazy_var(entry_p ref, const char **var)
+{
+    entry_p par = find_lazy(ref);
+
+    if(!par)
+    {
+        return false;
+    }
+
+    entry_p thk = par->resolved;
+    *var = NULL;
+
+    // No argument, or one that isn't a variable, or one that refers to itself.
+    if(!thk || thk->type != LAZY || thk->resolved->type != SYMREF || thk->id)
+    {
+        return true;
+    }
+
+    // A variable of the caller, or a lazy parameter of the caller with the
+    // value it had when it was passed, see lazy().
+    entry_p arg = thk->resolved, fn = lazy_fn(arg);
+    h_lazy_swap(fn, thk);
+    thk->id = 1;
+
+    if(!lazy_var(arg, var))
+    {
+        *var = arg->name;
+    }
+
+    thk->id = 0;
+    h_lazy_swap(fn, thk);
+    return true;
 }
 
 //------------------------------------------------------------------------------
