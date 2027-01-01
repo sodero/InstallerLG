@@ -192,7 +192,7 @@ Object *DoSuperNew(struct IClass *cl, Object *obj, ...)
 //------------------------------------------------------------------------------
 // IG - Installer window
 //------------------------------------------------------------------------------
-Object *Win;
+static Object *Win;
 
 //------------------------------------------------------------------------------
 // IG - An open (showmedia): a picture in an MUI window, or any other datatype
