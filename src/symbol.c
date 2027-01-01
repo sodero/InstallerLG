@@ -195,7 +195,7 @@ entry_p n_set(entry_p contxt)
         // A (set ^x ...), where ^x isn't a lazy parameter, makes a lazy
         // variable: the RHS is kept as written, see h_set_lazy(). It has no
         // value yet, so the (set) has none either. An extension of InstallerLG.
-        if((*sym)->name && *(*sym)->name == '^' && !find_lazy(*sym))
+        if(lazy_name(*sym) && !find_lazy(*sym))
         {
             if(!h_set_lazy(contxt, *sym, *val))
             {

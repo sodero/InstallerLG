@@ -109,6 +109,19 @@ static entry_p swap(entry_p *dst, entry_p *src)
 }
 
 //------------------------------------------------------------------------------
+// Name:        lazy_name
+// Description: Tell whether a name is lazy (^name, an extension of
+//              InstallerLG): that of a lazy parameter, see n_gosub() in
+//              procedure.c, or of a lazy variable, see n_set() in symbol.c.
+// Input:       entry_p entry:  A SYMBOL, SYMREF or CUSREF.
+// Return:      bool:           'true' if lazy, 'false' otherwise.
+//------------------------------------------------------------------------------
+bool lazy_name(entry_p entry)
+{
+    return entry->name && *entry->name == '^';
+}
+
+//------------------------------------------------------------------------------
 // Name:        find_lazy
 // Description: Find the lazy parameter (^name, an extension of InstallerLG) that
 //              a symbolic reference, or the symbol of a (set), names. Unlike
@@ -121,7 +134,7 @@ static entry_p swap(entry_p *dst, entry_p *src)
 //------------------------------------------------------------------------------
 entry_p find_lazy(entry_p entry)
 {
-    if(!entry->name || *entry->name != '^')
+    if(!lazy_name(entry))
     {
         return NULL;
     }
@@ -143,18 +156,6 @@ entry_p find_lazy(entry_p entry)
     }
 
     return NULL;
-}
-
-//------------------------------------------------------------------------------
-// Name:        lazy_par
-// Description: Tell whether a parameter of a user defined procedure is lazy
-//              (^name, an extension of InstallerLG), see n_gosub().
-// Input:       entry_p par:    The parameter, a SYMBOL.
-// Return:      bool:           'true' if lazy, 'false' otherwise.
-//------------------------------------------------------------------------------
-bool lazy_par(entry_p par)
-{
-    return par->name && *par->name == '^';
 }
 
 //------------------------------------------------------------------------------
@@ -195,7 +196,7 @@ static void h_lazy_swap(entry_p fn, entry_p thk)
 
     for(size_t i = 0; exists(fn->symbols[i]); i++)
     {
-        if(lazy_par(fn->symbols[i]))
+        if(lazy_name(fn->symbols[i]))
         {
             entry_p val = fn->symbols[i]->resolved;
             fn->symbols[i]->resolved = thk->symbols[i];

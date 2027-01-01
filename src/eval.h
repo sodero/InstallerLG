@@ -32,7 +32,7 @@ void backed(entry_p cmd, entry_p val);
 entry_p resolve(entry_p entry);
 entry_p find_symbol(entry_p entry);
 entry_p find_lazy(entry_p entry);
-bool lazy_par(entry_p par);
+bool lazy_name(entry_p entry);
 entry_p lazy_fn(entry_p arg);
 entry_p lazy(entry_p thk);
 bool lazy_var(entry_p ref, const char **var);

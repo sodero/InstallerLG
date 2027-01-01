@@ -152,7 +152,7 @@ static bool h_lazy_set(entry_p par, entry_p arg)
 
     for(size_t i = 0; i < cnt; i++)
     {
-        val[i] = lazy_par(fn->symbols[i]) ? fn->symbols[i]->resolved : NULL;
+        val[i] = lazy_name(fn->symbols[i]) ? fn->symbols[i]->resolved : NULL;
     }
 
     // The argument and the values are not owned by the LAZY, refer to del().
@@ -181,7 +181,7 @@ static void h_lazy_restore(entry_p fn, entry_p *ina, size_t cnt)
     {
         entry_p par = fn->symbols[i], thk = par->resolved;
 
-        if(lazy_par(par) && thk && thk->type == LAZY && thk->parent == par)
+        if(lazy_name(par) && thk && thk->type == LAZY && thk->parent == par)
         {
             par->resolved = thk->children[0];
             thk->children[0] = NULL;
@@ -280,7 +280,7 @@ entry_p n_gosub(entry_p contxt)
             // after it.
             while(exists(*arg) && exists(*ina))
             {
-                if(lazy_par(*arg))
+                if(lazy_name(*arg))
                 {
                     if(!h_lazy_set(*arg, *ina))
                     {
@@ -389,7 +389,7 @@ entry_p n_procedure(entry_p contxt)
         // A lazy parameter is local to a call, see n_gosub(): it takes no
         // value from a global variable and is not one itself. find_lazy()
         // finds it in the procedure.
-        if(lazy_par(*arg))
+        if(lazy_name(*arg))
         {
             (*arg)->parent = cus;
             continue;
