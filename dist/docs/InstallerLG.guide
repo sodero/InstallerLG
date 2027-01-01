@@ -225,17 +225,36 @@ The CBM installer answers 'unknown' for every '-name' and '-model'
 attribute, so a script that is to run with both installers can fall
 back to 'cpu', 'fpu' and 'chiprev'.
 
-A parameter of a (procedure) whose name starts with ^ is lazy: it gets
-the argument as written, not its value, and the argument runs each
-time the parameter is referred to. Control structures can then be
-written in the language itself:
+A name that starts with ^ is lazy: it stands for an expression, not
+for a value, and the expression runs each time the name is used, not
+before. Ordinary and lazy variables:
+
+    (set n 1)
+    (set a (* n 10))    ; (* n 10) runs now: a is 10
+    (set ^b (* n 10))   ; nothing runs: ^b keeps (* n 10)
+    (set n 2)
+    (message a " " ^b)  ; shows "10 20": (* n 10) runs now, n is 2
+
+Ordinary and lazy parameters of a (procedure):
+
+    (procedure P_ORD x (cat x x))
+    (procedure P_LAZY ^x (cat ^x ^x))
+    (set n 0)
+    (message (P_ORD (set n (+ n 1))))   ; shows "11": ran once, first
+    (set n 0)
+    (message (P_LAZY (set n (+ n 1))))  ; shows "12": ran at each ^x
+
+An argument that the procedure never uses never runs. Control
+structures can then be written in the language itself:
 
     (procedure P_UNLESS ^c ^body (if ^c 0 (^body)))
     (P_UNLESS (exists "S:User-Startup") (message "No User-Startup"))
+    (P_UNLESS 1 (message "Never shown"))
 
-(^body) runs the argument as a statement; ^body alone is its value.
-(set ^v value), where the argument of ^v is a variable, sets that
-variable, so that a procedure can have a loop variable:
+(^body) runs the expression as a statement; ^body alone is its value.
+(^x) runs a lazy variable the same way. (set ^v value), where ^v is a
+lazy parameter whose argument is a variable, sets that variable to
+the value, so that a procedure can have a loop variable:
 
     (procedure P_FOR ^v ^from ^to ^body
         (set ^v ^from)
@@ -243,17 +262,27 @@ variable, so that a procedure can have a loop variable:
     (P_FOR i 1 3 (message i))
 
 If the argument isn't a variable, (set ^v ...) stops with "Symbol name
-expected". Unlike other variables, lazy parameters are local to a call
-of the procedure: they get their old values back after it. An omitted
-^ argument is therefore empty, where an ordinary parameter keeps the
+expected". Any other (set ^x ...) makes a lazy variable, and has no
+value itself.
+
+Unlike other variables, lazy parameters are local to a call of the
+procedure: they get their old values back after it. An omitted ^
+argument is therefore empty, where an ordinary parameter keeps the
 value of the last call; only in a call that a procedure makes to
 itself is it the argument of the call that made it. An argument sees
-the names of the code it was written in, also through recursion. Each
-reference runs the argument again: a recursive
-procedure that passes (- ^n 1) on takes time that grows with the
-square of the depth, so pass a value that is needed often through an
-ordinary parameter, which is resolved once. The CBM installer has no
-lazy parameters: a script that uses them runs only with InstallerLG.
+the names of the code it was written in, also through recursion. A
+lazy variable looks up its names when it runs: one set in a procedure
+finds the procedure's ^ parameters with their old values after the
+call.
+
+An expression that refers to its own name, such as (set ^n (+ ^n 1)),
+stops with "Max recursion depth exceeded": use an ordinary variable
+for that. Each use runs the expression again: a recursive procedure
+that passes (- ^n 1) on takes time that grows with the square of the
+depth, so pass a value that is needed often through an ordinary
+parameter, which is resolved once. The CBM installer has no lazy
+parameters or variables: a script that uses them runs only with
+InstallerLG.
 
 Since InstallerLG is compatible with the latest Installer for AmigaOS
 3, it has features not present in the AmigaOS 4 Installer (which must

@@ -135,6 +135,43 @@ static void h_set_global(entry_p contxt, const char *name, entry_p res)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_set_lazy
+// Description: n_set helper. Make a lazy variable (^name, an extension of
+//              InstallerLG): (set ^x <expression>) keeps the expression as
+//              written, and runs it each time ^x is referred to, see lazy().
+// Input:       entry_p contxt:     Execution context.
+//              entry_p sym:        The symbol of the (set).
+//              entry_p val:        The expression.
+// Return:      bool:               'true' on success, 'false' if out of memory.
+//------------------------------------------------------------------------------
+static bool h_set_lazy(entry_p contxt, entry_p sym, entry_p val)
+{
+    entry_p thk = DBG_ALLOC(calloc(1, sizeof(entry_t)));
+
+    if(!thk)
+    {
+        PANIC(contxt);
+        return false;
+    }
+
+    // The expression is not owned by the LAZY, refer to del(). Nor are the
+    // values of lazy parameters kept, as for arguments, see h_lazy_set() in
+    // procedure.c: the names of the expression are looked up when it runs.
+    thk->type = LAZY;
+    thk->resolved = val;
+    thk->parent = sym;
+
+    // Create global reference.
+    del(sym->resolved);
+    sym->resolved = thk;
+
+    // Push cannot fail in this context.
+    push(global(contxt), sym);
+    sym->parent = contxt;
+    return true;
+}
+
+//------------------------------------------------------------------------------
 // (set <varname> <value> [<varname2> <value2> ...])
 //      sets the variable `<varname>' to the indicated value.
 //
@@ -151,6 +188,25 @@ entry_p n_set(entry_p contxt)
 
     while(exists(*sym) && exists(*val))
     {
+        // A (set ^x ...), where ^x isn't a lazy parameter, makes a lazy
+        // variable: the RHS is kept as written, see h_set_lazy(). It has no
+        // value yet, so the (set) has none either. An extension of InstallerLG.
+        if((*sym)->name && *(*sym)->name == '^' && !find_lazy(*sym))
+        {
+            if(!h_set_lazy(contxt, *sym, *val))
+            {
+                return end();
+            }
+
+            // We're at the end of the list when both are NULL or end().
+            if(*(++sym) == *(++val))
+            {
+                return end();
+            }
+
+            continue;
+        }
+
         // Resolve the RHS value.
         entry_p rhs = resolve(*val);
 

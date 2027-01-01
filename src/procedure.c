@@ -191,10 +191,18 @@ entry_p lazy(entry_p thk)
 {
     entry_p arg = thk->resolved;
 
-    // An argument that refers to itself. Stop instead of running out of stack.
+    // An argument that refers to itself. Stop instead of running out of stack,
+    // naming the line of the command the argument was written in.
     if(thk->id)
     {
-        ERR_C(arg, ERR_MAX_DEPTH, thk->parent ? thk->parent->name : "");
+        entry_p cmd = arg;
+
+        while(cmd && cmd->type != NATIVE && cmd->type != CUSREF)
+        {
+            cmd = cmd->parent;
+        }
+
+        ERR_C(cmd, ERR_MAX_DEPTH, thk->parent ? thk->parent->name : "");
         return end();
     }
 
@@ -354,6 +362,15 @@ entry_p n_gosub(entry_p contxt)
     {
         // There should be nothing but variables and user procedures here.
         LG_ASSERT((*cus)->type == CUSTOM || (*cus)->type == SYMBOL, end());
+
+        // (^name) where ^name is a lazy variable runs it, as for a lazy
+        // parameter above, also in strict mode, see n_set().
+        if((*cus)->type == SYMBOL && (*cus)->resolved &&
+           (*cus)->resolved->type == LAZY && !strcasecmp((*cus)->name,
+           contxt->name))
+        {
+            return resolve(*cus);
+        }
 
         // Skip symbol if we don't have a match. Note that in sloppy mode the
         // ambiguous (sym) form is allowed where 'sym' can be either a user
