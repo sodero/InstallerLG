@@ -527,6 +527,15 @@ entry_p n_procedure(entry_p contxt)
     // Create global reference to arguments and reparent.
     for(entry_p *arg = cus->symbols; exists(*arg); arg++)
     {
+        // A lazy parameter is local to a call, see n_gosub(): it takes no
+        // value from a global variable and is not one itself. find_lazy()
+        // finds it in the procedure.
+        if(h_lazy_par(*arg))
+        {
+            (*arg)->parent = cus;
+            continue;
+        }
+
         // A parameter is the global variable of that name. Like the CBM
         // installer 44.10, a variable that is already set keeps its value
         // when a procedure with a parameter of that name is defined: the

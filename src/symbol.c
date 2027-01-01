@@ -146,24 +146,28 @@ static void h_set_global(entry_p contxt, const char *name, entry_p res)
 //------------------------------------------------------------------------------
 static bool h_set_lazy(entry_p contxt, entry_p sym, entry_p val)
 {
-    entry_p thk = DBG_ALLOC(calloc(1, sizeof(entry_t)));
-
-    if(!thk)
+    // The same (set) run again keeps its LAZY: the expression is the same, and
+    // it may be running, e.g. (procedure P (set ^x (P))) when ^x is read.
+    if(!sym->resolved || sym->resolved->type != LAZY)
     {
-        PANIC(contxt);
-        return false;
+        entry_p thk = DBG_ALLOC(calloc(1, sizeof(entry_t)));
+
+        if(!thk)
+        {
+            PANIC(contxt);
+            return false;
+        }
+
+        // The expression is not owned by the LAZY, refer to del(). Nor are the
+        // values of lazy parameters kept, as for arguments, see h_lazy_set()
+        // in procedure.c: the names of the expression are looked up when it
+        // runs.
+        thk->type = LAZY;
+        thk->resolved = val;
+        thk->parent = sym;
+        del(sym->resolved);
+        sym->resolved = thk;
     }
-
-    // The expression is not owned by the LAZY, refer to del(). Nor are the
-    // values of lazy parameters kept, as for arguments, see h_lazy_set() in
-    // procedure.c: the names of the expression are looked up when it runs.
-    thk->type = LAZY;
-    thk->resolved = val;
-    thk->parent = sym;
-
-    // Create global reference.
-    del(sym->resolved);
-    sym->resolved = thk;
 
     // Push cannot fail in this context.
     push(global(contxt), sym);

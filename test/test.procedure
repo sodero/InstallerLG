@@ -150,3 +150,5 @@
 (set n 1) (set a (* n 10)) (set ^b (* n 10)) (set n 2) (cat a "|" ^b); "","","10|20",""
 (procedure P_ORD x (cat x x)) (procedure P_LAZY ^x (cat ^x ^x)) (set n 0) (set o (P_ORD (set n (+ n 1)))) (set n 0) (cat o "|" (P_LAZY (set n (+ n 1)))); "","","11|12",""
 (procedure P_UNLESS ^c ^body (if ^c 0 (^body))) (set s "run") (P_UNLESS 1 (set s "ran")) (cat s); "","","run",""
+(procedure P ^x ((procedure Q ^x (cat ^x)) (cat ^x))) (debug (P "a")) (debug (Q "b")); "","","a b 1",""
+(procedure P_SET (set ^x (P_SET))) (P_SET) (+ ^x); "","","0",""
