@@ -135,29 +135,27 @@ static void h_set_global(entry_p contxt, const char *name, entry_p res)
 
 //------------------------------------------------------------------------------
 // Name:        h_set_lazy
-// Description: n_set helper. Make a lazy variable (^name, an extension of
-//              InstallerLG): (set ^x <expression>) keeps the expression as
-//              written, and runs it each time ^x is referred to, see lazy() in
-//              eval.c.
-// Input:       entry_p contxt:     Execution context.
-//              entry_p sym:        The symbol of the (set).
+// Description: n_set helper. The value of a lazy variable (^name, an extension
+//              of InstallerLG): (set ^x <expression>) keeps the expression as
+//              written, and it runs each time ^x is referred to, see lazy() in
+//              eval.c. The same (set) run again keeps its LAZY: the expression
+//              is the same, and it may be running, e.g. (procedure P (set ^x
+//              (P))) when ^x is read.
+// Input:       entry_p sym:        The symbol of the (set).
 //              entry_p val:        The expression.
-// Return:      bool:               'true' on success, 'false' if out of memory.
+// Return:      entry_p:            The LAZY, or NULL if out of memory.
 //------------------------------------------------------------------------------
-static bool h_set_lazy(entry_p contxt, entry_p sym, entry_p val)
+static entry_p h_set_lazy(entry_p sym, entry_p val)
 {
-    // The same (set) run again keeps its LAZY: the expression is the same, and
-    // it may be running, e.g. (procedure P (set ^x (P))) when ^x is read.
-    if(!sym->resolved || sym->resolved->type != LAZY)
+    if(sym->resolved && sym->resolved->type == LAZY)
     {
-        entry_p thk = DBG_ALLOC(calloc(1, sizeof(entry_t)));
+        return sym->resolved;
+    }
 
-        if(!thk)
-        {
-            PANIC(contxt);
-            return false;
-        }
+    entry_p thk = DBG_ALLOC(calloc(1, sizeof(entry_t)));
 
+    if(thk)
+    {
         // The expression is not owned by the LAZY, refer to del(). Nor are the
         // values of lazy parameters kept, as for arguments, see h_lazy_set()
         // in procedure.c: the names of the expression are looked up when it
@@ -165,14 +163,9 @@ static bool h_set_lazy(entry_p contxt, entry_p sym, entry_p val)
         thk->type = LAZY;
         thk->resolved = val;
         thk->parent = sym;
-        del(sym->resolved);
-        sym->resolved = thk;
     }
 
-    // Push cannot fail in this context.
-    push(global(contxt), sym);
-    sym->parent = contxt;
-    return true;
+    return thk;
 }
 
 //------------------------------------------------------------------------------
@@ -192,50 +185,44 @@ entry_p n_set(entry_p contxt)
 
     while(exists(*sym) && exists(*val))
     {
-        // A (set ^x ...), where ^x isn't a lazy parameter, makes a lazy
-        // variable: the RHS is kept as written, see h_set_lazy(). It has no
-        // value yet, so the (set) has none either. An extension of InstallerLG.
-        if(lazy_name(*sym) && !find_lazy(*sym))
-        {
-            if(!h_set_lazy(contxt, *sym, *val))
-            {
-                return end();
-            }
-
-            // We're at the end of the list when both are NULL or end().
-            if(*(++sym) == *(++val))
-            {
-                return end();
-            }
-
-            continue;
-        }
-
-        // Resolve the RHS value.
-        entry_p rhs = resolve(*val);
-
-        if(DID_ERR)
-        {
-            // Unresolvable.
-            return end();
-        }
-
-        // A RHS without a value, such as a variable that isn't set (sloppy
-        // mode), an (if) or (while) that runs no statement or an empty
-        // procedure, is end(). The LHS gets it too, the way CBM Installer
-        // 44.10 empties the LHS instead of keeping its value.
         entry_p res = end();
 
-        if(rhs != end())
+        // A (set ^x ...), where ^x isn't a lazy parameter, makes a lazy
+        // variable: the RHS is kept as written, see h_set_lazy(). An extension
+        // of InstallerLG.
+        if(lazy_name(*sym) && !find_lazy(*sym))
         {
-            // Do a deep copy the resolved RHS.
-            res = h_copy_deep(rhs);
+            res = h_set_lazy(*sym, *val);
 
             // Exit on OOM.
             LG_ASSERT(res, end());
+        }
+        else
+        {
+            // Resolve the RHS value.
+            entry_p rhs = resolve(*val);
 
-            // Reparent.
-            res->parent = *sym;
+            if(DID_ERR)
+            {
+                // Unresolvable.
+                return end();
+            }
+
+            // A RHS without a value, such as a variable that isn't set (sloppy
+            // mode), an (if) or (while) that runs no statement or an empty
+            // procedure, is end(). The LHS gets it too, the way CBM Installer
+            // 44.10 empties the LHS instead of keeping its value.
+            if(rhs != end())
+            {
+                // Do a deep copy the resolved RHS.
+                res = h_copy_deep(rhs);
+
+                // Exit on OOM.
+                LG_ASSERT(res, end());
+
+                // Reparent.
+                res->parent = *sym;
+            }
         }
 
         // A (set ^v ...) of a lazy parameter whose argument is a variable sets
@@ -262,9 +249,12 @@ entry_p n_set(entry_p contxt)
         }
         else
         {
-            // Create global reference.
-            del((*sym)->resolved);
-            (*sym)->resolved = res;
+            // Create global reference, unless it's there, see h_set_lazy().
+            if((*sym)->resolved != res)
+            {
+                del((*sym)->resolved);
+                (*sym)->resolved = res;
+            }
 
             // Push cannot fail in this context.
             push(global(contxt), *sym);
@@ -274,10 +264,11 @@ entry_p n_set(entry_p contxt)
             h_level(contxt, (*sym)->name);
         }
 
-        // We're at the end of the list when both are NULL or end().
+        // We're at the end of the list when both are NULL or end(). A lazy
+        // variable has no value yet, so the (set) has none either.
         if(*(++sym) == *(++val))
         {
-            return res;
+            return res->type == LAZY ? end() : res;
         }
     }
 

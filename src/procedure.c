@@ -201,13 +201,12 @@ entry_p n_gosub(entry_p contxt)
 {
     LG_ASSERT(s_sane(global(contxt), 0), end());
 
-    // (^name) where ^name is a lazy parameter runs its argument: unlike the
-    // parameter alone, a value, this is a statement, e.g. in a loop body.
-    entry_p lzy = find_lazy(contxt);
-
-    if(lzy)
+    // (^name) runs the lazy parameter or variable ^name, see lazy() in
+    // eval.c: unlike ^name alone, a value, this is a statement, e.g. in a
+    // loop body.
+    if(lazy_name(contxt))
     {
-        return resolve(lzy);
+        return resolve(find_symbol(contxt));
     }
 
     bool strict = get_num(contxt, "@strict") == LG_TRUE;
@@ -220,15 +219,6 @@ entry_p n_gosub(entry_p contxt)
     {
         // There should be nothing but variables and user procedures here.
         LG_ASSERT((*cus)->type == CUSTOM || (*cus)->type == SYMBOL, end());
-
-        // (^name) where ^name is a lazy variable runs it, as for a lazy
-        // parameter above, also in strict mode, see n_set().
-        if((*cus)->type == SYMBOL && (*cus)->resolved &&
-           (*cus)->resolved->type == LAZY && !strcasecmp((*cus)->name,
-           contxt->name))
-        {
-            return resolve(*cus);
-        }
 
         // Skip symbol if we don't have a match. Note that in sloppy mode the
         // ambiguous (sym) form is allowed where 'sym' can be either a user
