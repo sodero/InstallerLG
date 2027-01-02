@@ -272,6 +272,24 @@ parameter, which is resolved once. The CBM installer has no lazy
 parameters or variables: a script that uses them runs only with
 InstallerLG.
 
+A name that starts with @@ is local: each call of a procedure has its
+own variables of that kind, and they go when the call ends. Ordinary
+and local parameters of a procedure that calls itself:
+
+    (procedure P_SUM n (if (> n 0) (+ (P_SUM (- n 1)) n) 0))
+    (procedure P_LSUM @@n (if (> @@n 0) (+ (P_LSUM (- @@n 1)) @@n) 0))
+    (message (P_SUM 4))    ; shows "0": the calls share n, which ends at 0
+    (message (P_LSUM 4))   ; shows "10": each call has its own @@n
+
+(set @@x ...) in a procedure sets the @@x of the running call; the
+procedures it calls don't see it. Outside of a procedure, an @@ name
+is an ordinary global variable. An @@ parameter without an argument is
+empty. ^@@x is a lazy local variable; as a parameter it is the same as
+^x. An @@ name in an argument or in a lazy variable belongs to the
+procedure it was written in, and to the call of it that is running.
+(symbolset) and (symbolval) reach only global variables. The CBM
+installer has no local variables either.
+
 Since InstallerLG is compatible with the latest Installer for AmigaOS
 3, it has features not present in the AmigaOS 4 Installer (which must
 be an older implementation, despite being labeled V53.x), for example
