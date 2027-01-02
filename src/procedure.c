@@ -130,7 +130,8 @@ static bool h_param_set(entry_p par, entry_p val)
 // Name:        h_local_param
 // Description: Give a local parameter (@@name) of a user defined procedure a
 //              copy of a value: a variable in the frame of the call, see
-//              n_gosub().
+//              n_gosub(). The frame between calls, which @onerror uses, may
+//              have the variable from an earlier call: it gets the value.
 // Input:       entry_p frm:    The frame, a CONTXT.
 //              entry_p par:    The parameter, an ESYMBOL.
 //              entry_p val:    The value, end() if there's no argument.
@@ -138,6 +139,26 @@ static bool h_param_set(entry_p par, entry_p val)
 //------------------------------------------------------------------------------
 static bool h_local_param(entry_p frm, entry_p par, entry_p val)
 {
+    for(entry_p *cur = frm->symbols; exists(*cur); cur++)
+    {
+        if((*cur)->type == ESYMBOL && !strcasecmp((*cur)->name, par->name))
+        {
+            if(val != end())
+            {
+                return h_param_set(*cur, val);
+            }
+
+            // Never delete the static end().
+            if((*cur)->resolved && (*cur)->resolved->parent == *cur)
+            {
+                del((*cur)->resolved);
+            }
+
+            (*cur)->resolved = end();
+            return true;
+        }
+    }
+
     entry_p var = new_esymbol(DBG_ALLOC(strdup(par->name)));
 
     if(!var || (val != end() && !h_param_set(var, val)) ||
