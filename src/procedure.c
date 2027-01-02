@@ -259,11 +259,10 @@ entry_p n_gosub(entry_p contxt)
             // (message (P_ADDMUL 1 2 3)) ; shows 9
             // (message (P_ADDMUL 4 5))   ; shows 27
             //
-            // A lazy parameter (^name, an extension of InstallerLG) gets the
-            // argument as written, resolved where the parameter is referred
-            // to, each time, see lazy() in eval.c. Unlike the others, it's
-            // local: it belongs to this call, and gets its old value back
-            // after it.
+            // A lazy parameter (^name) gets the argument as written, resolved
+            // where the parameter is referred to, each time, see lazy() in
+            // eval.c. Unlike the others, it's local: it belongs to this call,
+            // and gets its old value back after it.
             while(exists(*arg) && exists(*ina))
             {
                 if((*arg)->type == LSYMBOL)
@@ -348,9 +347,8 @@ entry_p n_gosub(entry_p contxt)
 //------------------------------------------------------------------------------
 // (^name)
 //
-// Run the lazy parameter or variable ^name, an extension of InstallerLG, see
-// lazy() in eval.c: unlike ^name alone, a value, this is a statement, e.g. in a
-// loop body.
+// Run the lazy parameter or variable ^name, see lazy() in eval.c: unlike ^name
+// alone, a value, this is a statement, e.g. in a loop body.
 //------------------------------------------------------------------------------
 entry_p n_lazy(entry_p contxt)
 {

@@ -2203,7 +2203,7 @@ YY_RULE_SETUP
 /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Symbols                                                                                                                                                                          */
 /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-/* A lazy name, ^name, an extension of InstallerLG: a lazy parameter of a procedure or a lazy variable, see n_gosub() and n_set(). A lone ^ is a symbol, see below.                 */
+/* A lazy name, ^name. A lone ^ is a symbol, see below.                                                                                                                             */
 case 151:
 YY_RULE_SETUP
 #line 255 "../src/lexer.l"

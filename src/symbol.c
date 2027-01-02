@@ -153,8 +153,8 @@ entry_p n_set(entry_p contxt)
         entry_p res = end();
 
         // A (set ^x ...), where ^x isn't a lazy parameter, makes a lazy
-        // variable, an extension of InstallerLG: the symbol refers to the
-        // expression, which runs at each reference, see lazy() in eval.c.
+        // variable: the symbol refers to the expression, which runs at each
+        // reference, see lazy() in eval.c.
         bool lzy = (*sym)->type == LSYMBOL, lzv = lzy && !find_lazy(*sym);
 
         if(lzv)
@@ -190,8 +190,7 @@ entry_p n_set(entry_p contxt)
         }
 
         // A (set ^v ...) of a lazy parameter whose argument is a variable sets
-        // that variable instead, see lazy_var() in eval.c. An extension of
-        // InstallerLG.
+        // that variable instead, see lazy_var() in eval.c.
         const char *var = NULL;
 
         if(lzy && lazy_var(*sym, &var))

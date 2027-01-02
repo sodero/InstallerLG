@@ -250,7 +250,7 @@ static char *strduptr(const char *str);
     /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
     /* Symbols                                                                                                                                                                          */
     /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-    /* A lazy name, ^name, an extension of InstallerLG: a lazy parameter of a procedure or a lazy variable, see n_gosub() and n_set(). A lone ^ is a symbol, see below.                 */
+    /* A lazy name, ^name. A lone ^ is a symbol, see below.                                                                                                                             */
 \^[^"' ;\r\n\t\(\)\\]+       {
     yylval->s = DBG_ALLOC(strdup(yytext));
     return yylval->s ? LSYM : OOM;

@@ -132,11 +132,10 @@ entry_p lazy_fn(entry_p entry)
 
 //------------------------------------------------------------------------------
 // Name:        find_lazy
-// Description: Find the lazy parameter (^name, an extension of InstallerLG) that
-//              a symbolic reference, or the symbol of a (set), names. Unlike
-//              other variables, lazy parameters are local: they belong to a
-//              call of the procedure, found by the tree, the innermost
-//              procedure first.
+// Description: Find the lazy parameter (^name) that a symbolic reference, or
+//              the symbol of a (set), names. Unlike other variables, lazy
+//              parameters are local: they belong to a call of the procedure,
+//              found by the tree, the innermost procedure first.
 // Input:       entry_p entry:  An LSYMREF, or the LSYMBOL of a (set ^x ...).
 // Return:      entry_p:        The parameter, an LSYMBOL, or NULL if there's
 //                              none of that name around 'entry'.

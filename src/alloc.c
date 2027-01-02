@@ -258,8 +258,8 @@ entry_p new_esymref(char *name, int32_t line)
 
 //------------------------------------------------------------------------------
 // Name:        new_lsymbol
-// Description: Allocate LSYMBOL, a lazy parameter (^name) of a procedure, an
-//              extension of InstallerLG, see n_gosub().
+// Description: Allocate LSYMBOL, a lazy parameter (^name) of a procedure, see
+//              n_gosub(), or a lazy variable, see n_set().
 // Input:       char *name:     The name, see new_esymbol().
 // Return:      entry_p:        An LSYMBOL on success, NULL otherwise.
 //------------------------------------------------------------------------------
@@ -278,7 +278,7 @@ entry_p new_lsymbol(char *name)
 //------------------------------------------------------------------------------
 // Name:        new_lsymref
 // Description: Allocate LSYMREF, a reference to a lazy name (^name), a lazy
-//              parameter or variable, an extension of InstallerLG.
+//              parameter or variable.
 // Input:       char *name:     The name, see new_esymref().
 //              int32_t line:   The source code line number.
 // Return:      entry_p:        An LSYMREF on success, NULL otherwise.
