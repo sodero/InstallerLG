@@ -122,6 +122,28 @@ bool lazy_name(entry_p entry)
 }
 
 //------------------------------------------------------------------------------
+// Name:        lazy_fn
+// Description: Find the innermost user defined procedure around an entry: the
+//              one whose lazy parameters a reference may name, see find_lazy(),
+//              or that an argument of a lazy parameter was written in, see
+//              lazy().
+// Input:       entry_p entry:  The entry.
+// Return:      entry_p:        The procedure, a CUSTOM, or NULL if the entry
+//                              isn't in a procedure.
+//------------------------------------------------------------------------------
+entry_p lazy_fn(entry_p entry)
+{
+    entry_p fn = local(entry);
+
+    while(fn && fn->type != CUSTOM)
+    {
+        fn = local(fn->parent);
+    }
+
+    return fn;
+}
+
+//------------------------------------------------------------------------------
 // Name:        find_lazy
 // Description: Find the lazy parameter (^name, an extension of InstallerLG) that
 //              a symbolic reference, or the symbol of a (set), names. Unlike
@@ -139,14 +161,9 @@ entry_p find_lazy(entry_p entry)
         return NULL;
     }
 
-    for(entry_p fn = local(entry); fn; fn = local(fn->parent))
+    for(entry_p fn = lazy_fn(entry); fn; fn = lazy_fn(fn->parent))
     {
-        if(fn->type != CUSTOM || !fn->symbols)
-        {
-            continue;
-        }
-
-        for(entry_p *par = fn->symbols; exists(*par); par++)
+        for(entry_p *par = fn->symbols; par && exists(*par); par++)
         {
             if(!strcasecmp((*par)->name, entry->name))
             {
@@ -156,26 +173,6 @@ entry_p find_lazy(entry_p entry)
     }
 
     return NULL;
-}
-
-//------------------------------------------------------------------------------
-// Name:        lazy_fn
-// Description: Find the user defined procedure that an argument of a lazy
-//              parameter was written in, see lazy().
-// Input:       entry_p arg:    The argument.
-// Return:      entry_p:        The procedure, a CUSTOM, or NULL if the argument
-//                              wasn't written in a procedure.
-//------------------------------------------------------------------------------
-entry_p lazy_fn(entry_p arg)
-{
-    entry_p fn = local(arg);
-
-    while(fn && fn->type != CUSTOM)
-    {
-        fn = local(fn->parent);
-    }
-
-    return fn;
 }
 
 //------------------------------------------------------------------------------

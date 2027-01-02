@@ -33,7 +33,7 @@ entry_p resolve(entry_p entry);
 entry_p find_symbol(entry_p entry);
 entry_p find_lazy(entry_p entry);
 bool lazy_name(entry_p entry);
-entry_p lazy_fn(entry_p arg);
+entry_p lazy_fn(entry_p entry);
 entry_p lazy(entry_p thk);
 bool lazy_var(entry_p ref, const char **var);
 
