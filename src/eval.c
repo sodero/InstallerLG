@@ -164,7 +164,8 @@ entry_p find_lazy(entry_p entry)
 //              argument was written in with those they had when it was passed,
 //              see lazy().
 // Input:       entry_p fn:     The procedure, a CUSTOM, or NULL.
-//              entry_p thk:    The argument, a LAZY.
+//              entry_p thk:    The binding, a LAZY, or a lazy variable, which
+//                              has no values.
 // Return:      -
 //------------------------------------------------------------------------------
 static void h_lazy_swap(entry_p fn, entry_p thk)
@@ -187,23 +188,30 @@ static void h_lazy_swap(entry_p fn, entry_p thk)
 
 //------------------------------------------------------------------------------
 // Name:        lazy
-// Description: Resolve the argument of a lazy parameter, see n_gosub() in
-//              procedure.c, or the expression of a lazy variable, see n_set()
-//              in symbol.c. Its names are those of the code that it was written
-//              in: if that's the body of a procedure, the lazy parameters of
-//              that procedure have the values they had when the argument was
-//              passed, also when the procedure has been called again since, by
-//              recursion. A lazy variable keeps no such values: its names are
-//              looked up when it runs.
-// Input:       entry_p thk:    The argument or expression, a LAZY.
+// Description: Resolve a lazy parameter, see n_gosub() in procedure.c, or a
+//              lazy variable, see n_set() in symbol.c. In a call, a lazy
+//              parameter refers to its binding, a LAZY: the argument, and the
+//              values that the lazy parameters of the procedure it was written
+//              in had when it was passed, if any, also when the procedure has
+//              been called again since, by recursion. A lazy variable refers to
+//              its expression and keeps no values: its names are looked up
+//              when it runs.
+// Input:       entry_p sym:    The parameter or variable, an LSYMBOL.
 // Return:      entry_p:        The resolved value.
 //------------------------------------------------------------------------------
-entry_p lazy(entry_p thk)
+entry_p lazy(entry_p sym)
 {
+    // A lazy parameter outside of a call, or whose argument was left out.
+    if(sym->resolved == end())
+    {
+        return end();
+    }
+
+    entry_p thk = sym->resolved->type == LAZY ? sym->resolved : sym;
     entry_p arg = thk->resolved;
 
-    // An argument that refers to itself. Stop instead of running out of stack,
-    // naming the line of the command the argument was written in.
+    // An argument or expression that refers to itself. Stop instead of running
+    // out of stack, naming the line of the command it was written in.
     if(thk->id)
     {
         entry_p cmd = arg;
@@ -213,7 +221,7 @@ entry_p lazy(entry_p thk)
             cmd = cmd->parent;
         }
 
-        ERR_C(cmd, ERR_MAX_DEPTH, thk->parent ? thk->parent->name : "");
+        ERR_C(cmd, ERR_MAX_DEPTH, sym->name);
         return end();
     }
 
@@ -231,7 +239,8 @@ entry_p lazy(entry_p thk)
 // Description: For a (set) of a lazy parameter, see n_gosub(): find the
 //              variable that the caller passed, as the caller names it, also
 //              when that is a lazy parameter of the caller, passed on.
-// Input:       entry_p ref:        The symbol of the (set), a SYMBOL.
+// Input:       entry_p ref:        The symbol of the (set), an LSYMBOL, or
+//                                  an argument, an LSYMREF.
 //              const char **var:   The name of the variable, or NULL if the
 //                                  argument isn't a variable.
 // Return:      bool:               'true' if 'ref' names a lazy parameter,
@@ -369,15 +378,12 @@ entry_p resolve(entry_p entry)
 
     switch(entry->type)
     {
-        // Symbols are resolved from birth, but for the lazy parameters and
-        // variables, resolved at each reference, see lazy().
+        // Symbols are resolved from birth.
         case SYMBOL:
-        case LSYMBOL:
-            return entry->resolved && entry->resolved->type == LAZY ?
-                   lazy(entry->resolved) : entry->resolved;
+            return entry->resolved;
 
-        // A lazy argument or expression.
-        case LAZY:
+        // Lazy parameters and variables are resolved at each reference.
+        case LSYMBOL:
             return lazy(entry);
 
         // References are resolved by resolving the symbol it refers to.
@@ -408,6 +414,10 @@ entry_p resolve(entry_p entry)
 
         case CUSTOM:
             return end();
+
+        // A binding is reached only through its parameter, see lazy().
+        case LAZY:
+            break;
     }
 
     // We should never end up here.
@@ -537,11 +547,10 @@ int32_t num(entry_p entry)
 
         // Recur.
         case SYMBOL:
-        case LSYMBOL:
             return num(entry->resolved);
 
-        // A lazy argument or expression, see lazy().
-        case LAZY:
+        // Recur.
+        case LSYMBOL:
             return num(lazy(entry));
 
         // Recur.
@@ -567,6 +576,10 @@ int32_t num(entry_p entry)
         // Procedure line number.
         case CUSTOM:
             return entry->id;
+
+        // A binding is reached only through its parameter, see lazy().
+        case LAZY:
+            break;
     }
 
     PANIC(entry);
@@ -697,11 +710,10 @@ char *str(entry_p entry)
 
         // Recur.
         case SYMBOL:
-        case LSYMBOL:
             return str(entry->resolved);
 
-        // A lazy argument or expression, see lazy().
-        case LAZY:
+        // Recur.
+        case LSYMBOL:
             return str(lazy(entry));
 
         // Recur.
@@ -723,6 +735,10 @@ char *str(entry_p entry)
         // Recur.
         case CONTXT:
             return str(resolve(entry));
+
+        // A binding is reached only through its parameter, see lazy().
+        case LAZY:
+            break;
     }
 
     PANIC(entry);

@@ -424,13 +424,13 @@ sps:            sps sym xpb                      { $$ = push(push_pair($1, new_s
                 sym xpb                          { $$ = push(push_pair(new_contxt(), new_symbol($1)), $2); } |
                 sps sym                          { $$ = push_pair($1, new_symbol($2)); } |
                 sym                              { $$ = push_pair(new_contxt(), new_symbol($1)); } |
-                sps LSYM xpb                     { entry_p sym = new_lsymbol($2); (void) new_lazy(sym, $3); $$ = push(push_pair($1, sym), $3); } |
-                LSYM xpb                         { entry_p sym = new_lsymbol($1); (void) new_lazy(sym, $2); $$ = push(push_pair(new_contxt(), sym), $2); };
+                sps LSYM xpb                     { $$ = push(push_pair($1, new_lsymbol($2)), $3); } |
+                LSYM xpb                         { $$ = push(push_pair(new_contxt(), new_lsymbol($1)), $2); };
 /* Pairs ending in a value, followed by a value where a name should be, (set a 1 "b"). See set.                                                                                     */
 spsx:           sps sym xpb                      { $$ = push(push_pair($1, new_symbol($2)), $3) ; } |
                 sym xpb                          { $$ = push(push_pair(new_contxt(), new_symbol($1)), $2); } |
-                sps LSYM xpb                     { entry_p sym = new_lsymbol($2); (void) new_lazy(sym, $3); $$ = push(push_pair($1, sym), $3); } |
-                LSYM xpb                         { entry_p sym = new_lsymbol($1); (void) new_lazy(sym, $2); $$ = push(push_pair(new_contxt(), sym), $2); };
+                sps LSYM xpb                     { $$ = push(push_pair($1, new_lsymbol($2)), $3); } |
+                LSYM xpb                         { $$ = push(push_pair(new_contxt(), new_lsymbol($1)), $2); };
 /* Keywords added in V44 are plain symbols to the CBM Installer 43.3, and older scripts use them as names, e.g. (set back 1).                                                         */
 sym:            SYM                              |
                 BACK                             { $$ = DBG_ALLOC(strdup("back")); } |

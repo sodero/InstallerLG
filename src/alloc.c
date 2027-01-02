@@ -296,37 +296,6 @@ entry_p new_lsymref(char *name, int32_t line)
 }
 
 //------------------------------------------------------------------------------
-// Name:        new_lazy
-// Description: Make a lazy variable, an extension of InstallerLG: the symbol
-//              of (set ^x <expression>) refers to a LAZY, which refers to the
-//              expression, see n_set(). The expression stays where it is, and
-//              runs each time ^x is referred to, see lazy() in eval.c.
-// Input:       entry_p sym:    The symbol, an LSYMBOL.
-//              entry_p val:    The expression.
-// Return:      entry_p:        The LAZY on success, NULL otherwise.
-//------------------------------------------------------------------------------
-entry_p new_lazy(entry_p sym, entry_p val)
-{
-    // We rely on everything being set to '0'
-    entry_p entry = DBG_ALLOC(calloc(1, sizeof(entry_t)));
-
-    if(entry && DBG_ADDR(sym) && DBG_ADDR(val))
-    {
-        // The symbol owns the LAZY, but the LAZY doesn't own the expression,
-        // refer to del().
-        entry->type = LAZY;
-        entry->resolved = val;
-        entry->parent = sym;
-        sym->resolved = entry;
-        return entry;
-    }
-
-    free(entry);
-    (void) PANIC(NULL);
-    return NULL;
-}
-
-//------------------------------------------------------------------------------
 // Name:        move_contxt
 // Description: Move children and symbols from one context to another. The empty
 //              source context will be freed afterwards.

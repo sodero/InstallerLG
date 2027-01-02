@@ -153,13 +153,13 @@ entry_p n_set(entry_p contxt)
         entry_p res = end();
 
         // A (set ^x ...), where ^x isn't a lazy parameter, makes a lazy
-        // variable, an extension of InstallerLG: the symbol refers to a LAZY,
-        // made by the parser, see new_lazy().
-        bool lzy = (*sym)->type == LSYMBOL;
+        // variable, an extension of InstallerLG: the symbol refers to the
+        // expression, which runs at each reference, see lazy() in eval.c.
+        bool lzy = (*sym)->type == LSYMBOL, lzv = lzy && !find_lazy(*sym);
 
-        if(lzy && !find_lazy(*sym))
+        if(lzv)
         {
-            res = (*sym)->resolved;
+            res = *val;
         }
         else
         {
@@ -213,9 +213,7 @@ entry_p n_set(entry_p contxt)
         }
         else
         {
-            // Create global reference, unless it's there: the same (set ^x ...)
-            // run again keeps its LAZY, which may be running, e.g. (procedure
-            // P (set ^x (P))) when ^x is read.
+            // Create global reference, unless it's there.
             if((*sym)->resolved != res)
             {
                 del((*sym)->resolved);
@@ -234,7 +232,7 @@ entry_p n_set(entry_p contxt)
         // variable has no value yet, so the (set) has none either.
         if(*(++sym) == *(++val))
         {
-            return res->type == LAZY ? end() : res;
+            return lzv ? end() : res;
         }
     }
 

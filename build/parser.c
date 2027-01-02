@@ -4449,13 +4449,13 @@ yyreduce:
 
   case 78: /* sps: sps LSYM xpb  */
 #line 427 "../src/parser.y"
-                                                 { entry_p sym = new_lsymbol((yyvsp[-1].s)); (void) new_lazy(sym, (yyvsp[0].e)); (yyval.e) = push(push_pair((yyvsp[-2].e), sym), (yyvsp[0].e)); }
+                                                 { (yyval.e) = push(push_pair((yyvsp[-2].e), new_lsymbol((yyvsp[-1].s))), (yyvsp[0].e)); }
 #line 4454 "parser.c"
     break;
 
   case 79: /* sps: LSYM xpb  */
 #line 428 "../src/parser.y"
-                                                 { entry_p sym = new_lsymbol((yyvsp[-1].s)); (void) new_lazy(sym, (yyvsp[0].e)); (yyval.e) = push(push_pair(new_contxt(), sym), (yyvsp[0].e)); }
+                                                 { (yyval.e) = push(push_pair(new_contxt(), new_lsymbol((yyvsp[-1].s))), (yyvsp[0].e)); }
 #line 4460 "parser.c"
     break;
 
@@ -4473,13 +4473,13 @@ yyreduce:
 
   case 82: /* spsx: sps LSYM xpb  */
 #line 432 "../src/parser.y"
-                                                 { entry_p sym = new_lsymbol((yyvsp[-1].s)); (void) new_lazy(sym, (yyvsp[0].e)); (yyval.e) = push(push_pair((yyvsp[-2].e), sym), (yyvsp[0].e)); }
+                                                 { (yyval.e) = push(push_pair((yyvsp[-2].e), new_lsymbol((yyvsp[-1].s))), (yyvsp[0].e)); }
 #line 4478 "parser.c"
     break;
 
   case 83: /* spsx: LSYM xpb  */
 #line 433 "../src/parser.y"
-                                                 { entry_p sym = new_lsymbol((yyvsp[-1].s)); (void) new_lazy(sym, (yyvsp[0].e)); (yyval.e) = push(push_pair(new_contxt(), sym), (yyvsp[0].e)); }
+                                                 { (yyval.e) = push(push_pair(new_contxt(), new_lsymbol((yyvsp[-1].s))), (yyvsp[0].e)); }
 #line 4484 "parser.c"
     break;
 
