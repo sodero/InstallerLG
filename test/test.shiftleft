@@ -2,3 +2,4 @@
 (shiftleft 1 1) ; "","","2",""
 (shiftleft 1 30) ; "","","1073741824",""
 (shiftleft 1 31) ; "","","-2147483648",""
+(set n 0) (shiftleft (set n (+ n 1)) (set n (+ n 2))); "","","8",""

@@ -31,6 +31,14 @@
 //------------------------------------------------------------------------------
 static entry_p h_gosub_fmt(entry_p contxt)
 {
+    // The value of an earlier call of a procedure of that name, if not a
+    // string, see own_value() in eval.c.
+    if(contxt->resolved && contxt->resolved->type != STRING)
+    {
+        del(contxt->resolved);
+        contxt->resolved = NULL;
+    }
+
     if(!contxt->resolved)
     {
         // Create resolved value on the first invocation.
@@ -317,8 +325,11 @@ entry_p n_gosub(entry_p contxt)
         set_num(contxt, LG_PRCDEP, dep);
         entry_p ret = invoke(fn);
         set_num(contxt, LG_PRCDEP, dep - 1);
+        // A call on the stack (@onerror, see n_onerror()) keeps nothing.
+        entry_p val = contxt->type == CUSREF && contxt->id ?
+                      own_value(contxt, ret) : ret;
         h_lazy_restore(fn, contxt->children, cnt);
-        return ret;
+        return val;
     }
 
     // (swing <statements>), an extension of InstallerNG (its readme, "UNDO-REDO

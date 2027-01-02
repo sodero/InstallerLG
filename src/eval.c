@@ -186,6 +186,44 @@ static void h_lazy_swap(entry_p fn, entry_p thk)
 }
 
 //------------------------------------------------------------------------------
+// Name:        own_value
+// Description: Give a reference its own copy of a value that belongs to code
+//              which may run again before the value is used: the last
+//              statement of a procedure, see n_gosub() in procedure.c, or the
+//              expression of a lazy parameter or variable, see lazy(). Two
+//              references in one command, such as (tackon (Q) (Q)), would
+//              share it, and the first could be freed. Like 44.10, each keeps
+//              its own value (issue #459).
+// Input:       entry_p ref:    The reference, a CUSREF or an LSYMREF.
+//              entry_p val:    The value.
+// Return:      entry_p:        The copy, or 'val' if it isn't a number or a
+//                              string, or out of memory.
+//------------------------------------------------------------------------------
+entry_p own_value(entry_p ref, entry_p val)
+{
+    if(!val || (val->type != NUMBER && val->type != STRING))
+    {
+        return val;
+    }
+
+    entry_p cpy = val->type == NUMBER ? new_number(val->id) :
+                  new_string(DBG_ALLOC(strdup(val->name ? val->name : "")));
+
+    // Exit on OOM.
+    LG_ASSERT(cpy, val);
+
+    // Replace the value of the last reference.
+    if(ref->resolved && ref->resolved->parent == ref)
+    {
+        del(ref->resolved);
+    }
+
+    cpy->parent = ref;
+    ref->resolved = cpy;
+    return cpy;
+}
+
+//------------------------------------------------------------------------------
 // Name:        lazy
 // Description: Resolve a lazy parameter, see n_gosub() in procedure.c, or a
 //              lazy variable, see n_set() in symbol.c. In a call, a lazy
@@ -390,7 +428,7 @@ entry_p resolve(entry_p entry)
             return resolve(find_symbol(entry));
 
         case LSYMREF:
-            return resolve(h_lsymref(entry));
+            return own_value(entry, resolve(h_lsymref(entry)));
 
         // A context is resolved by executing all functions in it.
         case CONTXT:
@@ -557,7 +595,7 @@ int32_t num(entry_p entry)
             return num(find_symbol(entry));
 
         case LSYMREF:
-            return num(h_lsymref(entry));
+            return num(resolve(entry));
 
         // Recur.
         case CUSREF:
@@ -720,7 +758,7 @@ char *str(entry_p entry)
             return str(find_symbol(entry));
 
         case LSYMREF:
-            return str(h_lsymref(entry));
+            return str(resolve(entry));
 
         // Recur.
         case CUSREF:
