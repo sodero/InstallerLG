@@ -167,3 +167,7 @@
 (procedure Q (set n (+ n 1)) (cat "a" n)) (set n 0) (tackon (Q) (Q)); "","","a1/a2",""
 (procedure Q (set n (+ n 1)) (cat "a" n)) (set n 0) ("%s %s" (Q) (Q)); "","","a1 a2",""
 (procedure P (set n (+ n 1))) (set n 0) ("%ld-%ld" (P) (P)); "","","1-2",""
+(procedure P_FMT ^x ("%ld-%ld" ^x ^x)) (set n 0) (P_FMT (set n (+ n 1))); "","","1-2",""
+(set n 0 ^x (set n (+ n 1))) ("%ld-%ld" ^x ^x); "","","1-2",""
+(set n 0 ^x (cat "a" (set n (+ n 1)))) (tackon ^x ^x); "","","a1/a2",""
+(procedure P_EQ ^x (= ^x ^x)) (set n 0) (P_EQ (set n (+ n 1))); "","","0",""
