@@ -105,3 +105,7 @@
 (set ^a (+ x 1) x 5) (+ ^a); "","","6",""
 (set ^x 3) (set y ^x) (set ^x 4) (+ y ^x); "","","7",""
 (set @strict 0) (cat ^undefined "x"); "","","x",""
+(set @@a 3) (+ @@a 1); "","","4",""
+(set @@x "g") (procedure P (set @@x "l") @@x) (cat (P) @@x); "","","lg",""
+(set @@a 1 b @@a) (+ b 1); "","","2",""
+(set @@ 1) (+ @@ 1); "","","2",""
