@@ -32,9 +32,10 @@ void backed(entry_p cmd, entry_p val);
 entry_p resolve(entry_p entry);
 entry_p find_symbol(entry_p entry);
 entry_p find_lazy(entry_p entry);
-entry_p lazy_fn(entry_p entry);
+entry_p *frame(entry_p fn);
+entry_p find_local(entry_p entry);
 entry_p lazy(entry_p sym);
 entry_p own_value(entry_p ref, entry_p val);
-bool lazy_var(entry_p ref, const char **var);
+bool lazy_var(entry_p ref, const char **var, entry_p *frm);
 
 #endif

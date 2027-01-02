@@ -127,6 +127,31 @@ static bool h_param_set(entry_p par, entry_p val)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_local_param
+// Description: Give a local parameter (@@name) of a user defined procedure a
+//              copy of a value: a variable in the frame of the call, see
+//              n_gosub().
+// Input:       entry_p frm:    The frame, a CONTXT.
+//              entry_p par:    The parameter, an ESYMBOL.
+//              entry_p val:    The value, end() if there's no argument.
+// Return:      bool:           'true' on success, 'false' if out of memory.
+//------------------------------------------------------------------------------
+static bool h_local_param(entry_p frm, entry_p par, entry_p val)
+{
+    entry_p var = new_esymbol(DBG_ALLOC(strdup(par->name)));
+
+    if(!var || (val != end() && !h_param_set(var, val)) ||
+       !append(&frm->symbols, var))
+    {
+        del(var);
+        return false;
+    }
+
+    var->parent = frm;
+    return true;
+}
+
+//------------------------------------------------------------------------------
 // Name:        h_lazy_set
 // Description: Give a lazy parameter an argument for a call, see n_gosub(). The
 //              value it had before is kept, to be given back after the call.
@@ -136,11 +161,11 @@ static bool h_param_set(entry_p par, entry_p val)
 //------------------------------------------------------------------------------
 static bool h_lazy_set(entry_p par, entry_p arg)
 {
-    entry_p fn = lazy_fn(arg);
+    entry_p fn = custom(arg);
     size_t cnt = 0;
 
     // The values of the lazy parameters of the procedure the argument was
-    // written in, if any, as they are now, see lazy() in eval.c.
+    // written in, if any, and its frame, as they are now, see lazy() in eval.c.
     for(entry_p *sym = fn ? fn->symbols : NULL; sym && exists(*sym); sym++)
     {
         cnt++;
@@ -160,8 +185,9 @@ static bool h_lazy_set(entry_p par, entry_p arg)
 
     for(size_t i = 0; i < cnt; i++)
     {
-        val[i] = fn->symbols[i]->type == LSYMBOL ? fn->symbols[i]->resolved :
-                 NULL;
+        type_t typ = fn->symbols[i]->type;
+        val[i] = typ == LSYMBOL ? fn->symbols[i]->resolved :
+                 typ == CONTXT ? fn->symbols[i] : NULL;
     }
 
     // The argument and the values are not owned by the LAZY, refer to del().
@@ -251,6 +277,19 @@ entry_p n_gosub(entry_p contxt)
         // The number of arguments given to parameters, see h_lazy_restore().
         size_t cnt = 0;
 
+        // Each call has a frame of its own for its local variables (@@name),
+        // see frame() in eval.c, but the call of @onerror on the stack, see
+        // n_onerror(), which uses the one the procedure has between calls.
+        entry_p *slot = frame(fn), frm = slot && contxt->id ? new_contxt() :
+                                          NULL;
+
+        if(slot && contxt->id && !frm)
+        {
+            // Exit on OOM.
+            PANIC(contxt);
+            return end();
+        }
+
         if(arg && ina)
         {
             // From the Installer.guide:
@@ -270,31 +309,31 @@ entry_p n_gosub(entry_p contxt)
             // A lazy parameter (^name) gets the argument as written, resolved
             // where the parameter is referred to, each time, see lazy() in
             // eval.c. Unlike the others, it's local: it belongs to this call,
-            // and gets its old value back after it.
-            while(exists(*arg) && exists(*ina))
+            // and gets its old value back after it. So does a local parameter
+            // (@@name), a variable in the frame of the call.
+            while(exists(*arg) && (*arg)->type != CONTXT && exists(*ina))
             {
-                if((*arg)->type == LSYMBOL)
-                {
-                    if(!h_lazy_set(*arg, *ina))
-                    {
-                        // Exit on OOM.
-                        h_lazy_restore(fn, contxt->children, cnt);
-                        PANIC(contxt);
-                        return end();
-                    }
+                bool lzy = (*arg)->type == LSYMBOL,
+                     loc = !lzy && slot && (*arg)->call;
 
+                if((lzy && !h_lazy_set(*arg, *ina)) ||
+                   (loc && !h_local_param(frm ? frm : *slot, *arg,
+                                          resolve(*ina))) ||
+                   (!lzy && !loc && !h_param_set(*arg, resolve(*ina))))
+                {
+                    // Exit on OOM.
+                    h_lazy_restore(fn, contxt->children, cnt);
+                    del(frm);
+                    PANIC(contxt);
+                    return end();
+                }
+
+                if(lzy || loc)
+                {
                     cnt++;
                     arg++;
                     ina++;
                     continue;
-                }
-
-                if(!h_param_set(*arg, resolve(*ina)))
-                {
-                    // Exit on OOM.
-                    h_lazy_restore(fn, contxt->children, cnt);
-                    PANIC(contxt);
-                    return end();
                 }
 
                 // Turn function arguments into global variables.
@@ -309,6 +348,22 @@ entry_p n_gosub(entry_p contxt)
             }
         }
 
+        // A local parameter without an argument is empty: there's no value
+        // from an earlier call to keep.
+        for(entry_p *par = arg; par && exists(*par) && (*par)->type != CONTXT;
+            par++)
+        {
+            if((*par)->type == ESYMBOL && (*par)->call && slot &&
+               !h_local_param(frm ? frm : *slot, *par, end()))
+            {
+                // Exit on OOM.
+                h_lazy_restore(fn, contxt->children, cnt);
+                del(frm);
+                PANIC(contxt);
+                return end();
+            }
+        }
+
         // Keep track of the recursion depth (LG_PRCDEP). Do not go beyond
         // LG_MAXDEP.
         int32_t dep = get_num(contxt, LG_PRCDEP) + 1;
@@ -318,16 +373,33 @@ entry_p n_gosub(entry_p contxt)
             // We risk running out of stack if we don't abort.
             ERR(ERR_MAX_DEPTH, contxt->name);
             h_lazy_restore(fn, contxt->children, cnt);
+            del(frm);
             return end();
         }
 
-        // Invoke user defined procedure.
+        // Invoke user defined procedure, in its frame.
+        entry_p old = frm ? *slot : NULL;
+
+        if(frm)
+        {
+            *slot = frm;
+        }
+
         set_num(contxt, LG_PRCDEP, dep);
         entry_p ret = invoke(fn);
         set_num(contxt, LG_PRCDEP, dep - 1);
-        // A call on the stack (@onerror, see n_onerror()) keeps nothing.
+
+        // A call on the stack (@onerror, see n_onerror()) keeps nothing. The
+        // value is copied before the frame goes, it may be a local variable.
         entry_p val = contxt->type == CUSREF && contxt->id ?
                       own_value(contxt, ret) : ret;
+
+        if(frm)
+        {
+            *slot = old;
+            del(frm);
+        }
+
         h_lazy_restore(fn, contxt->children, cnt);
         return val;
     }
@@ -398,8 +470,9 @@ entry_p n_procedure(entry_p contxt)
     {
         // A lazy parameter is local to a call, see n_gosub(): it takes no
         // value from a global variable and is not one itself. find_lazy()
-        // finds it in the procedure.
-        if((*arg)->type == LSYMBOL)
+        // finds it in the procedure. So is a local one (@@name), a variable
+        // in the frame of the call, which comes after the parameters.
+        if((*arg)->type != ESYMBOL || (*arg)->call)
         {
             (*arg)->parent = cus;
             continue;

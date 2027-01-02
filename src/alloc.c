@@ -197,6 +197,29 @@ entry_p new_custom(char *name, int32_t line, entry_p sym, entry_p chl)
             reparent_and_set(entry->symbols, entry, end());
         }
 
+        // The frame of the local variables (@@name) between calls, after the
+        // parameters, see frame() in eval.c. Out of memory, they are global.
+        entry_p frm = new_contxt();
+
+        if(frm && !entry->symbols)
+        {
+            entry->symbols = DBG_ALLOC(calloc(LG_VECLEN + 1, sizeof(entry_p)));
+
+            if(entry->symbols)
+            {
+                entry->symbols[LG_VECLEN] = end();
+            }
+        }
+
+        if(frm && entry->symbols && append(&entry->symbols, frm))
+        {
+            frm->parent = entry;
+        }
+        else
+        {
+            del(frm);
+        }
+
         // We're finished if we don't have any children to adopt.
         if(!chl || !chl->children)
         {

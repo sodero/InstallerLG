@@ -250,6 +250,17 @@ static char *strduptr(const char *str);
     /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
     /* Symbols                                                                                                                                                                          */
     /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+    /* A local name, @@name, and a lazy local one, ^@@name. A lone @@ is a symbol and a lone ^@@ a lazy name, see below.                                                             */
+@@[^"' ;\r\n\t\(\)\\]+       {
+    yylval->s = DBG_ALLOC(strdup(yytext));
+    return yylval->s ? ELOC : OOM;
+}
+
+\^@@[^"' ;\r\n\t\(\)\\]+     {
+    yylval->s = DBG_ALLOC(strdup(yytext));
+    return yylval->s ? LLOC : OOM;
+}
+
     /* A lazy name, ^name. A lone ^ is a symbol, see below.                                                                                                                             */
 \^[^"' ;\r\n\t\(\)\\]+       {
     yylval->s = DBG_ALLOC(strdup(yytext));

@@ -134,6 +134,57 @@ static void h_set_global(entry_p contxt, const char *name, entry_p res)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_set_local
+// Description: n_set helper. Give a local variable (@@name) a value, in the
+//              frame of the running call of the procedure around the (set),
+//              see find_local() in eval.c. The variable is owned by the frame.
+// Input:       entry_p frm:        The frame, a CONTXT.
+//              const char *name:   The name of the variable.
+//              entry_p res:        The value, owned by the variable after, or
+//                                  the expression of a lazy variable.
+//              bool lzy:           'true' if the variable is lazy.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_set_local(entry_p frm, const char *name, entry_p res, bool lzy)
+{
+    entry_p var = h_set_find(frm, name);
+
+    if(!var)
+    {
+        var = new_esymbol(DBG_ALLOC(strdup(name)));
+
+        if(!var || !append(&frm->symbols, var))
+        {
+            del(var);
+
+            // Never delete the static end() or an expression.
+            if(!lzy && res != end())
+            {
+                del(res);
+            }
+
+            PANIC(frm);
+            return;
+        }
+
+        var->parent = frm;
+    }
+    else if(var->resolved && var->resolved->parent == var)
+    {
+        del(var->resolved);
+    }
+
+    var->type = lzy ? LSYMBOL : ESYMBOL;
+    var->resolved = res;
+
+    // Never reparent the static end() or an expression.
+    if(!lzy && res != end())
+    {
+        res->parent = var;
+    }
+}
+
+//------------------------------------------------------------------------------
 // (set <varname> <value> [<varname2> <value2> ...])
 //      sets the variable `<varname>' to the indicated value.
 //
@@ -192,8 +243,14 @@ entry_p n_set(entry_p contxt)
         // A (set ^v ...) of a lazy parameter whose argument is a variable sets
         // that variable instead, see lazy_var() in eval.c.
         const char *var = NULL;
+        entry_p frm = NULL;
 
-        if(lzy && lazy_var(*sym, &var))
+        // A local variable (@@name) is set in the frame of the running call
+        // of the procedure around the (set). Outside of one, it's global.
+        entry_p fn = (*sym)->call ? custom(contxt) : NULL,
+                *loc = fn ? frame(fn) : NULL;
+
+        if(lzy && lazy_var(*sym, &var, &frm))
         {
             if(!var)
             {
@@ -207,8 +264,19 @@ entry_p n_set(entry_p contxt)
                 return end();
             }
 
-            h_set_global(contxt, var, res);
-            h_level(contxt, var);
+            if(frm)
+            {
+                h_set_local(frm, var, res, false);
+            }
+            else
+            {
+                h_set_global(contxt, var, res);
+                h_level(contxt, var);
+            }
+        }
+        else if(loc)
+        {
+            h_set_local(*loc, (*sym)->name, res, lzv);
         }
         else
         {
