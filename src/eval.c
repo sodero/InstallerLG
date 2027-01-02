@@ -222,20 +222,6 @@ entry_p own_value(entry_p ref, entry_p val)
     }
 
     int32_t dep = get_num(ref, LG_PRCDEP);
-    entry_p cpy = val->type == NUMBER ? new_number(val->id) :
-                  new_string(DBG_ALLOC(strdup(val->name ? val->name : ""))),
-            hld = new_number(dep);
-
-    if(!cpy || !hld)
-    {
-        del(cpy);
-        del(hld);
-        PANIC(ref);
-        return val;
-    }
-
-    // Copy first: the value may be a deeper copy of this reference, passed up
-    // by a recursive call.
     size_t top = 0;
 
     while(exists(ref->symbols[top]))
@@ -243,10 +229,59 @@ entry_p own_value(entry_p ref, entry_p val)
         top++;
     }
 
-    while(top && ref->symbols[top - 1]->id >= dep)
+    // The copy of this depth already holds the value, as a variable that a
+    // loop reads again and again does.
+    entry_p cur = top ? ref->symbols[top - 1]->resolved : NULL;
+
+    if(cur && ref->symbols[top - 1]->id == dep && cur->type == val->type &&
+       cur->id == val->id && (val->type == NUMBER ||
+       !strcmp(cur->name, val->name ? val->name : "")))
+    {
+        return cur;
+    }
+
+    // Take the value first: it may be a deeper copy of this reference, passed
+    // up by a recursive call.
+    int32_t num = val->id;
+    char *txt = val->type == STRING ?
+                DBG_ALLOC(strdup(val->name ? val->name : "")) : NULL;
+
+    // Exit on OOM.
+    LG_ASSERT(val->type != STRING || txt, val);
+
+    while(top && ref->symbols[top - 1]->id > dep)
     {
         del(ref->symbols[--top]);
         ref->symbols[top] = NULL;
+    }
+
+    // The copy of this depth belongs to a command that has ended: reuse it.
+    entry_p hld = top && ref->symbols[top - 1]->id == dep ?
+                  ref->symbols[top - 1] : NULL, cpy = hld ? hld->resolved : NULL;
+
+    if(cpy && cpy->type == val->type)
+    {
+        free(cpy->name);
+        cpy->name = txt;
+        cpy->id = num;
+        return cpy;
+    }
+
+    if(hld)
+    {
+        del(hld);
+        ref->symbols[--top] = NULL;
+    }
+
+    cpy = txt ? new_string(txt) : new_number(num);
+    hld = new_number(dep);
+
+    if(!cpy || !hld)
+    {
+        del(cpy);
+        del(hld);
+        PANIC(ref);
+        return end();
     }
 
     hld->resolved = cpy;
@@ -458,7 +493,7 @@ entry_p resolve(entry_p entry)
 
         // References are resolved by resolving the symbol it refers to.
         case ESYMREF:
-            return resolve(find_symbol(entry));
+            return own_value(entry, resolve(find_symbol(entry)));
 
         case LSYMREF:
             return own_value(entry, resolve(h_lsymref(entry)));
@@ -788,7 +823,7 @@ char *str(entry_p entry)
 
         // Recur.
         case ESYMREF:
-            return str(find_symbol(entry));
+            return str(resolve(entry));
 
         case LSYMREF:
             return str(resolve(entry));

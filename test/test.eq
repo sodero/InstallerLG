@@ -67,3 +67,5 @@
 (= "010" 10) ; "","","0",""
 (set @strict 0) (= x "0") ; "","","1",""
 (set ^x (+ 1 1)) (= ^x 2); "","","1",""
+(set i 0 w 5 c 0) (while (< i 3) (set c (+ c (= w (set w (+ w 1))))) (set i (+ i 1))) (+ c); "","","0",""
+(set x "a" i 0 r "") (while (< i 2) (set r (cat r (= x (set x (cat x ""))) ",")) (set i (+ i 1))) (cat r); "","","1,1,",""

@@ -93,3 +93,6 @@
 (set ^x (+ 1 2)) ("%ld" ^x); "","","3",""
 (procedure P_FMT ^x ("%ld-%ld" ^x ^x)) (P_FMT (+ 2 3)); "","","5-5",""
 (set n 0) ("%ld-%ld" (set n (+ n 1)) (set n (+ n 1))); "","","1-2",""
+(set i 0 x "s") (while (< i 3) (set r ("%s%s" x (set x (cat "v" i)))) (set i (+ i 1))) (cat r); "","","v1v2",""
+(procedure SETX (set x (cat x "!"))) (set i 0 x "a") (while (< i 2) (set r ("%s|%s" x (SETX))) (set i (+ i 1))) (cat r); "","","a!|a!!",""
+(set x "a" i 0 r "") (while (< i 2) (set r (cat r ("%s %s" x (set x (cat x "b"))) ",")) (set i (+ i 1))) (cat r); "","","a ab,ab abb,",""

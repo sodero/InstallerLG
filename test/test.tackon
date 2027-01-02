@@ -54,3 +54,5 @@
 (tackon "a" "b") ; "","","a/b","printf '(tackon a b c)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 10 && rm _w"
 (tackon "a" "b") ; "","","a/b","printf '(if 0 (tackon a b c))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
 (tackon "a" "b") ; "","","a/b","printf '(exit) (tackon a b c)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
+(set i 0 y "a") (while (< i 3) (set r (tackon y (set y (cat "b" i)))) (set i (+ i 1))) (cat r); "","","b1/b2",""
+(set x "a" i 0 r "") (while (< i 2) (set r (cat r (tackon x (set x (cat x "b"))) ",")) (set i (+ i 1))) (cat r); "","","a/ab,ab/abb,",""
