@@ -248,9 +248,10 @@ An argument that the procedure never uses never runs. (^x) runs a
 lazy parameter or variable as a statement; ^x alone is its value.
 (set ^v value), where ^v is a lazy parameter whose argument is a
 variable, sets that variable to the value. If the argument isn't a
-variable, (set ^v ...) stops with "Symbol name expected". Any other (set ^x ...) makes a lazy variable, and has no
-value itself. A ^name can't name a procedure, (set ^x) needs an
-expression, and (^x) takes no arguments.
+variable, (set ^v ...) stops with "Symbol name expected". Any other
+(set ^x ...) makes a lazy variable, and has no value itself. A ^name
+can't name a procedure, (set ^x) needs an expression, and (^x) takes
+no arguments.
 
 Unlike other variables, lazy parameters are local to a call of the
 procedure: they get their old values back after it. An omitted ^
