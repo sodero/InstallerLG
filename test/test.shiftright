@@ -3,3 +3,4 @@
 (shiftright 2 2) ; "","","0",""
 (shiftright 2 16) ; "","","0",""
 (shiftright 2 31) ; "","","0",""
+(set n 8) (shiftright (set n (* n 2)) (set n 1)); "","","8",""

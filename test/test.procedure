@@ -164,3 +164,6 @@
 (procedure Q (set n (+ n 1)) (cat "ab" n)) (set n 0) (substr (Q) 1 (strlen (Q))); "","","b1",""
 (procedure P (set n (+ n 1))) (set n 0) (+ (P) (P) (P)); "","","6",""
 (procedure Q (set n (+ n 1)) (cat "a" n)) (set n 0) (while (< n 3) (Q)) (Q); "","","a4",""
+(procedure Q (set n (+ n 1)) (cat "a" n)) (set n 0) (tackon (Q) (Q)); "","","a1/a2",""
+(procedure Q (set n (+ n 1)) (cat "a" n)) (set n 0) ("%s %s" (Q) (Q)); "","","a1 a2",""
+(procedure P (set n (+ n 1))) (set n 0) ("%ld-%ld" (P) (P)); "","","1-2",""

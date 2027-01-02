@@ -218,8 +218,11 @@ entry_p n_shiftleft(entry_p contxt)
     // Two arguments.
     C_SANE(2, NULL);
 
+    // Left to right: arguments may have side effects.
+    int32_t val = num(C_ARG(1));
+
     // Set and return.
-    R_NUM(num(C_ARG(1)) << num(C_ARG(2)));
+    R_NUM(val << num(C_ARG(2)));
 }
 
 //------------------------------------------------------------------------------
@@ -233,8 +236,11 @@ entry_p n_shiftright(entry_p contxt)
     // Two arguments.
     C_SANE(2, NULL);
 
+    // Left to right: arguments may have side effects.
+    int32_t val = num(C_ARG(1));
+
     // Set and return.
-    R_NUM(num(C_ARG(1)) >> num(C_ARG(2)));
+    R_NUM(val >> num(C_ARG(2)));
 }
 
 //------------------------------------------------------------------------------

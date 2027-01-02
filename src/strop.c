@@ -351,11 +351,12 @@ static size_t n_fmt_new_buffer(entry_p contxt, entry_p **args, char **res)
         len += h_fmt_spec(fmt, &spec) ? spec.width + 32 : 0;
     }
 
-    while(--ndx)
+    // Left to right, like 44.10: arguments may have side effects.
+    for(size_t i = 1; i < ndx; i++)
     {
         // Increment by the length of all strings.
-        (*args)[ndx - 1] = resolve(C_ARG(ndx));
-        len += strlen(str((*args)[ndx - 1]));
+        (*args)[i - 1] = resolve(C_ARG(i));
+        len += strlen(str((*args)[i - 1]));
     }
 
     // Allocate room for the concatenated result.
@@ -592,8 +593,11 @@ entry_p n_tackon(entry_p contxt)
     // Two arguments.
     C_SANE(2, NULL);
 
+    // Left to right, like 44.10: arguments may have side effects.
+    const char *pre = str(C_ARG(1)), *suf = str(C_ARG(2));
+
     // All work is done by the helper.
-    char *ret = h_tackon(contxt, str(C_ARG(1)), str(C_ARG(2)));
+    char *ret = h_tackon(contxt, pre, suf);
 
     if(!ret)
     {
