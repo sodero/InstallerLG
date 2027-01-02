@@ -171,3 +171,7 @@
 (set n 0 ^x (set n (+ n 1))) ("%ld-%ld" ^x ^x); "","","1-2",""
 (set n 0 ^x (cat "a" (set n (+ n 1)))) (tackon ^x ^x); "","","a1/a2",""
 (procedure P_EQ ^x (= ^x ^x)) (set n 0) (P_EQ (set n (+ n 1))); "","","0",""
+(procedure P n (if (> n 0) (tackon (P (- n 1)) (Q)) (cat "leaf" (set k (+ k 1))))) (procedure Q (if (= k 1) (P 1) "q")) (set k 0) (P 1); "","","leaf1/leaf2/q",""
+(procedure P n (if (> n 0) ("%s|%s" (P (- n 1)) (Q)) (cat "leaf" (set k (+ k 1))))) (procedure Q (if (= k 1) (P 1) "q")) (set k 0) (P 1); "","","leaf1|leaf2|q",""
+(procedure P n (if (> n 0) (+ (P (- n 1)) (Q)) (set k (+ k 1)))) (procedure Q (if (= k 1) (P 1) 100)) (set k 0) (P 1); "","","103",""
+(procedure R ^x n (if n (tackon ^x (R "b" 0)) ^x)) (R "a" 1); "","","a/b",""
