@@ -31,6 +31,14 @@
 //------------------------------------------------------------------------------
 static entry_p h_gosub_fmt(entry_p contxt)
 {
+    // The value of an earlier call of a procedure of that name, if not a
+    // string, see h_gosub_value().
+    if(contxt->resolved && contxt->resolved->type != STRING)
+    {
+        del(contxt->resolved);
+        contxt->resolved = NULL;
+    }
+
     if(!contxt->resolved)
     {
         // Create resolved value on the first invocation.
@@ -62,6 +70,45 @@ static entry_p h_gosub_fmt(entry_p contxt)
     contxt->type = CUSREF;
 
     return res;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_gosub_value
+// Description: Helper for n_gosub. Give a call of a procedure its own copy of
+//              the value. The value belongs to the last statement of the
+//              procedure, which runs again at the next call: two calls in one
+//              command, such as (tackon (Q) (Q)), would share it, and the
+//              first could be freed. Like 44.10, each call keeps its own value
+//              (issue #459).
+// Input:       entry_p contxt:  The call, a CUSREF.
+//              entry_p val:     The value.
+// Return:      entry_p:         The copy, or 'val' if it isn't a number or a
+//                               string, if the call is on the stack
+//                               (@onerror, see n_onerror()) or out of memory.
+//------------------------------------------------------------------------------
+static entry_p h_gosub_value(entry_p contxt, entry_p val)
+{
+    if(contxt->type != CUSREF || !contxt->id || !val ||
+       (val->type != NUMBER && val->type != STRING))
+    {
+        return val;
+    }
+
+    entry_p cpy = val->type == NUMBER ? new_number(val->id) :
+                  new_string(DBG_ALLOC(strdup(val->name ? val->name : "")));
+
+    // Exit on OOM.
+    LG_ASSERT(cpy, val);
+
+    // Replace the value of the last call.
+    if(contxt->resolved && contxt->resolved->parent == contxt)
+    {
+        del(contxt->resolved);
+    }
+
+    cpy->parent = contxt;
+    contxt->resolved = cpy;
+    return cpy;
 }
 
 //------------------------------------------------------------------------------
@@ -317,8 +364,9 @@ entry_p n_gosub(entry_p contxt)
         set_num(contxt, LG_PRCDEP, dep);
         entry_p ret = invoke(fn);
         set_num(contxt, LG_PRCDEP, dep - 1);
+        entry_p val = h_gosub_value(contxt, ret);
         h_lazy_restore(fn, contxt->children, cnt);
-        return ret;
+        return val;
     }
 
     // (swing <statements>), an extension of InstallerNG (its readme, "UNDO-REDO
