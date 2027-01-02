@@ -244,17 +244,11 @@ Ordinary and lazy parameters of a (procedure):
     (set n 0)
     (message (P_LAZY (set n (+ n 1))))  ; shows "12": ran at each ^x
 
-An argument that the procedure never uses never runs. Control
-structures can then be written in the language itself:
-
-    (procedure P_UNLESS ^c ^body (if ^c 0 (^body)))
-    (P_UNLESS (exists "S:User-Startup") (message "No User-Startup"))
-    (P_UNLESS 1 (message "Never shown"))
-
-(^body) runs the expression as a statement; ^body alone is its value.
-(^x) runs a lazy variable the same way. (set ^v value), where ^v is a
-lazy parameter whose argument is a variable, sets that variable to
-the value, so that a procedure can have a loop variable:
+An argument that the procedure never uses never runs. (^x) runs a
+lazy parameter or variable as a statement; ^x alone is its value.
+(set ^v value), where ^v is a lazy parameter whose argument is a
+variable, sets that variable to the value, so that a procedure can
+have a loop variable:
 
     (procedure P_FOR ^v ^from ^to ^body
         (set ^v ^from)
