@@ -263,7 +263,8 @@ the value, so that a procedure can have a loop variable:
 
 If the argument isn't a variable, (set ^v ...) stops with "Symbol name
 expected". Any other (set ^x ...) makes a lazy variable, and has no
-value itself.
+value itself. A ^name can't name a procedure, (set ^x) needs an
+expression, and (^x) takes no arguments.
 
 Unlike other variables, lazy parameters are local to a call of the
 procedure: they get their old values back after it. An omitted ^

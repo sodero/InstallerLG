@@ -153,3 +153,8 @@
 (procedure P ^x ((procedure Q ^x (cat ^x)) (cat ^x))) (debug (P "a")) (debug (Q "b")); "","","a b 1",""
 (procedure P_SET (set ^x (P_SET))) (P_SET) (+ ^x); "","","0",""
 (procedure P_TWICE ^body ((^body) (^body))) (procedure P_FOUR ^body (P_TWICE (P_TWICE (^body)))) (set n 0) (P_FOUR (set n (+ n 1))) (+ n); "","","4",""
+(set ^x "g") (procedure P_SV ^x (symbolval "^x")) (P_SV "a"); "","","g",""
+(+ 1); "","","1","printf '(procedure ^p 1)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 10 && rm _w"
+(+ 1); "","","1","printf '(set ^x)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 10 && rm _w"
+(+ 1); "","","1","printf '(set ^x 1) (^x 1)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 10 && rm _w"
+(set ^x 1) (procedure P_AFT (cat "after")) (P_AFT); "","","after",""

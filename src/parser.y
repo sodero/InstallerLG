@@ -265,16 +265,16 @@ static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, 
 %define api.pure full
 %lex-param   { yyscan_t scanner }
 %parse-param { yyscan_t scanner }
-%expect 10
-/* Four of these come from names in (set): in '(set a b c)' the parser can't tell if 'b' is the value of 'a' or the next name. Shifting reads it as the value. The same goes for the  */
-/* V44 keywords that can be names, BACK and REBOOT (sym).                                                                                                                            */
+%expect 12
+/* Eight of these come from names in (set): in '(set a b c)' the parser can't tell if 'b' is the value of 'a' or the next name. Shifting reads it as the value. The same goes         */
+/* for the V44 keywords that can be names, BACK and REBOOT (sym), and for lazy names, '(set a ^b)'.                                                                                   */
 /* Options are left associative, '(o1) (o2) (o3)' is '((o1) (o2)) (o3)'. Reducing 'opts opts' before shifting the next '(' keeps the parser in a state where that                      */
 /* '(' can start another option or something else, like the command in '(run (confirm) (prompt "p") (cat "c"))'. Only 'opts: opts opts' has a precedence.                              */
 %left '('
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Primitives                                                                                                                                                                           */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-%token<s> /* string pri. */ SYM STR OOM
+%token<s> /* string pri. */ SYM LSYM STR OOM
 %token<n> /* number pri. */ INT HEX BIN
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Tokens                                                                                                                                                                               */
@@ -318,7 +318,7 @@ static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, 
 /* Use the destructor of the start symbol to set of the execution of the program.                                                                                                       */
 %destructor { run($$, yyget_extra(scanner)); } start
 /* Primitive strings are freed like you would expect                                                                                                                                    */
-%destructor { free($$); }   SYM STR sym
+%destructor { free($$); }   SYM LSYM STR sym
 /* Complex types are freed using the del() function found in alloc.c                                                                                                                   */
 %destructor { del($$); }    s p pp ps vs vos oos nvs xo ivp vp vps sqv lpb ovs onps dynopt opt opts xpb xpbs np nps cp sps spsx sargs par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
                             bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk exists expandpath earlier not
@@ -408,6 +408,7 @@ np:             INT                              { $$ = new_number($1); } |
                 BIN                              { $$ = new_number($1); } |
                 STR                              { $$ = new_string($1); } |
                 sym                              { $$ = new_symref($1, LINE); } |
+                LSYM                             { $$ = new_lsymref($1, LINE); } |
                 OOM                              { $$ = NULL; YYFPRINTF(stderr, "Out of memory in line %d\n", LINE); YYABORT; };
 /* Options first, then plain values among more options, which are ignored, (startup "a" (command "c") "x" (help "h")). See ovs.                                                     */
 onps:           opts np                          { yywarn(scanner, $2, "warning, value among options is ignored"); del($2); $$ = $1; } |
@@ -422,16 +423,22 @@ cp:             INT                              { $$ = new_number($1); } |
 sps:            sps sym xpb                      { $$ = push(push_pair($1, new_symbol($2)), $3) ; } |
                 sym xpb                          { $$ = push(push_pair(new_contxt(), new_symbol($1)), $2); } |
                 sps sym                          { $$ = push_pair($1, new_symbol($2)); } |
-                sym                              { $$ = push_pair(new_contxt(), new_symbol($1)); };
+                sym                              { $$ = push_pair(new_contxt(), new_symbol($1)); } |
+                sps LSYM xpb                     { entry_p sym = new_lsymbol($2); (void) new_lazy(sym, $3); $$ = push(push_pair($1, sym), $3); } |
+                LSYM xpb                         { entry_p sym = new_lsymbol($1); (void) new_lazy(sym, $2); $$ = push(push_pair(new_contxt(), sym), $2); };
 /* Pairs ending in a value, followed by a value where a name should be, (set a 1 "b"). See set.                                                                                     */
 spsx:           sps sym xpb                      { $$ = push(push_pair($1, new_symbol($2)), $3) ; } |
-                sym xpb                          { $$ = push(push_pair(new_contxt(), new_symbol($1)), $2); };
+                sym xpb                          { $$ = push(push_pair(new_contxt(), new_symbol($1)), $2); } |
+                sps LSYM xpb                     { entry_p sym = new_lsymbol($2); (void) new_lazy(sym, $3); $$ = push(push_pair($1, sym), $3); } |
+                LSYM xpb                         { entry_p sym = new_lsymbol($1); (void) new_lazy(sym, $2); $$ = push(push_pair(new_contxt(), sym), $2); };
 /* Keywords added in V44 are plain symbols to the CBM Installer 43.3, and older scripts use them as names, e.g. (set back 1).                                                         */
 sym:            SYM                              |
                 BACK                             { $$ = DBG_ALLOC(strdup("back")); } |
                 REBOOT                           { $$ = DBG_ALLOC(strdup("reboot")); };
 par:            par SYM                          { $$ = push($1, new_symbol($2)); } |
-                SYM                              { $$ = push(new_contxt(), new_symbol($1)); };
+                SYM                              { $$ = push(new_contxt(), new_symbol($1)); } |
+                par LSYM                         { $$ = push($1, new_lsymbol($2)); } |
+                LSYM                             { $$ = push(new_contxt(), new_lsymbol($1)); };
 c:              p                                { $$ = push(new_contxt(), $1); };
 cv:             p xpb                            { $$ = push(push(new_contxt(), $1), $2); };
 cvv:            p xpb xpb                        { $$ = push(push(push(new_contxt(), $1), $2), $3); };
@@ -755,7 +762,8 @@ dcl:            '(' DCL sym par s ')'            { $$ = new_native(DBG_ALLOC(str
                 '(' DCL sym s np ')'             { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, push($4, $5))), NUMBER); } |
                 '(' DCL sym cp ')'               { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, push(new_contxt(), $4))), NUMBER); } |
                 '(' DCL sym ')'                  { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, NULL)), NUMBER); };
-cus:            '(' SYM ps ')'                   { $$ = h_swing(scanner, new_cusref($2, LINE, $3)); } |
+cus:            '(' LSYM ')'                     { char *n = DBG_ALLOC(strdup($2)); $$ = new_native(n, LINE, n_lazy, push(new_contxt(), new_lsymref($2, LINE)), DANGLE); } |
+                '(' SYM ps ')'                   { $$ = h_swing(scanner, new_cusref($2, LINE, $3)); } |
                 '(' SYM ')'                      { $$ = h_swing(scanner, new_cusref($2, LINE, NULL)); } |
                 '(' SYM ps opts ')'              { yywarn(scanner, $4->children[0], "warning, option in a procedure call or format clause");
                                                    $$ = new_cusref($2, LINE, push($3, nest($4))); } |

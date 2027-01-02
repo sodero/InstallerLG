@@ -257,6 +257,76 @@ entry_p new_symref(char *name, int32_t line)
 }
 
 //------------------------------------------------------------------------------
+// Name:        new_lsymbol
+// Description: Allocate LSYMBOL, a lazy parameter (^name) of a procedure, an
+//              extension of InstallerLG, see n_gosub().
+// Input:       char *name:     The name, see new_symbol().
+// Return:      entry_p:        An LSYMBOL on success, NULL otherwise.
+//------------------------------------------------------------------------------
+entry_p new_lsymbol(char *name)
+{
+    entry_p entry = new_symbol(name);
+
+    if(entry)
+    {
+        entry->type = LSYMBOL;
+    }
+
+    return entry;
+}
+
+//------------------------------------------------------------------------------
+// Name:        new_lsymref
+// Description: Allocate LSYMREF, a reference to a lazy name (^name), a lazy
+//              parameter or variable, an extension of InstallerLG.
+// Input:       char *name:     The name, see new_symref().
+//              int32_t line:   The source code line number.
+// Return:      entry_p:        An LSYMREF on success, NULL otherwise.
+//------------------------------------------------------------------------------
+entry_p new_lsymref(char *name, int32_t line)
+{
+    entry_p entry = new_symref(name, line);
+
+    if(entry)
+    {
+        entry->type = LSYMREF;
+    }
+
+    return entry;
+}
+
+//------------------------------------------------------------------------------
+// Name:        new_lazy
+// Description: Make a lazy variable, an extension of InstallerLG: the symbol
+//              of (set ^x <expression>) refers to a LAZY, which refers to the
+//              expression, see n_set(). The expression stays where it is, and
+//              runs each time ^x is referred to, see lazy() in eval.c.
+// Input:       entry_p sym:    The symbol, an LSYMBOL.
+//              entry_p val:    The expression.
+// Return:      entry_p:        The LAZY on success, NULL otherwise.
+//------------------------------------------------------------------------------
+entry_p new_lazy(entry_p sym, entry_p val)
+{
+    // We rely on everything being set to '0'
+    entry_p entry = DBG_ALLOC(calloc(1, sizeof(entry_t)));
+
+    if(entry && DBG_ADDR(sym) && DBG_ADDR(val))
+    {
+        // The symbol owns the LAZY, but the LAZY doesn't own the expression,
+        // refer to del().
+        entry->type = LAZY;
+        entry->resolved = val;
+        entry->parent = sym;
+        sym->resolved = entry;
+        return entry;
+    }
+
+    free(entry);
+    (void) PANIC(NULL);
+    return NULL;
+}
+
+//------------------------------------------------------------------------------
 // Name:        move_contxt
 // Description: Move children and symbols from one context to another. The empty
 //              source context will be freed afterwards.
@@ -577,7 +647,8 @@ entry_p merge(entry_p dst, entry_p src)
 static bool push_symbol(entry_p dst, entry_p src)
 {
     // Symbols and user-defined procedures are treated as equals.
-    return ((src->type == SYMBOL || src->type == CUSTOM) &&
+    return ((src->type == SYMBOL || src->type == LSYMBOL ||
+             src->type == CUSTOM) &&
             (dst->type == CONTXT || dst->type == CUSTOM));
 }
 

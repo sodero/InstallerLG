@@ -134,41 +134,6 @@ static void h_set_global(entry_p contxt, const char *name, entry_p res)
 }
 
 //------------------------------------------------------------------------------
-// Name:        h_set_lazy
-// Description: n_set helper. The value of a lazy variable (^name, an extension
-//              of InstallerLG): (set ^x <expression>) keeps the expression as
-//              written, and it runs each time ^x is referred to, see lazy() in
-//              eval.c. The same (set) run again keeps its LAZY: the expression
-//              is the same, and it may be running, e.g. (procedure P (set ^x
-//              (P))) when ^x is read.
-// Input:       entry_p sym:        The symbol of the (set).
-//              entry_p val:        The expression.
-// Return:      entry_p:            The LAZY, or NULL if out of memory.
-//------------------------------------------------------------------------------
-static entry_p h_set_lazy(entry_p sym, entry_p val)
-{
-    if(sym->resolved && sym->resolved->type == LAZY)
-    {
-        return sym->resolved;
-    }
-
-    entry_p thk = DBG_ALLOC(calloc(1, sizeof(entry_t)));
-
-    if(thk)
-    {
-        // The expression is not owned by the LAZY, refer to del(). Nor are the
-        // values of lazy parameters kept, as for arguments, see h_lazy_set()
-        // in procedure.c: the names of the expression are looked up when it
-        // runs.
-        thk->type = LAZY;
-        thk->resolved = val;
-        thk->parent = sym;
-    }
-
-    return thk;
-}
-
-//------------------------------------------------------------------------------
 // (set <varname> <value> [<varname2> <value2> ...])
 //      sets the variable `<varname>' to the indicated value.
 //
@@ -188,14 +153,13 @@ entry_p n_set(entry_p contxt)
         entry_p res = end();
 
         // A (set ^x ...), where ^x isn't a lazy parameter, makes a lazy
-        // variable: the RHS is kept as written, see h_set_lazy(). An extension
-        // of InstallerLG.
-        if(lazy_name(*sym) && !find_lazy(*sym))
-        {
-            res = h_set_lazy(*sym, *val);
+        // variable, an extension of InstallerLG: the symbol refers to a LAZY,
+        // made by the parser, see new_lazy().
+        bool lzy = (*sym)->type == LSYMBOL;
 
-            // Exit on OOM.
-            LG_ASSERT(res, end());
+        if(lzy && !find_lazy(*sym))
+        {
+            res = (*sym)->resolved;
         }
         else
         {
@@ -230,7 +194,7 @@ entry_p n_set(entry_p contxt)
         // InstallerLG.
         const char *var = NULL;
 
-        if(lazy_var(*sym, &var))
+        if(lzy && lazy_var(*sym, &var))
         {
             if(!var)
             {
@@ -249,7 +213,9 @@ entry_p n_set(entry_p contxt)
         }
         else
         {
-            // Create global reference, unless it's there, see h_set_lazy().
+            // Create global reference, unless it's there: the same (set ^x ...)
+            // run again keeps its LAZY, which may be running, e.g. (procedure
+            // P (set ^x (P))) when ^x is read.
             if((*sym)->resolved != res)
             {
                 del((*sym)->resolved);

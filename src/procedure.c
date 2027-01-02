@@ -152,7 +152,8 @@ static bool h_lazy_set(entry_p par, entry_p arg)
 
     for(size_t i = 0; i < cnt; i++)
     {
-        val[i] = lazy_name(fn->symbols[i]) ? fn->symbols[i]->resolved : NULL;
+        val[i] = fn->symbols[i]->type == LSYMBOL ? fn->symbols[i]->resolved :
+                 NULL;
     }
 
     // The argument and the values are not owned by the LAZY, refer to del().
@@ -181,7 +182,8 @@ static void h_lazy_restore(entry_p fn, entry_p *ina, size_t cnt)
     {
         entry_p par = fn->symbols[i], thk = par->resolved;
 
-        if(lazy_name(par) && thk && thk->type == LAZY && thk->parent == par)
+        if(par->type == LSYMBOL && thk && thk->type == LAZY &&
+           thk->parent == par)
         {
             par->resolved = thk->children[0];
             thk->children[0] = NULL;
@@ -201,14 +203,6 @@ entry_p n_gosub(entry_p contxt)
 {
     LG_ASSERT(s_sane(global(contxt), 0), end());
 
-    // (^name) runs the lazy parameter or variable ^name, see lazy() in
-    // eval.c: unlike ^name alone, a value, this is a statement, e.g. in a
-    // loop body.
-    if(lazy_name(contxt))
-    {
-        return resolve(find_symbol(contxt));
-    }
-
     bool strict = get_num(contxt, "@strict") == LG_TRUE;
 
     // Set if a variable has the name, see h_gosub_fmt().
@@ -217,8 +211,10 @@ entry_p n_gosub(entry_p contxt)
     // Search for a procedure that matches the reference name.
     for(entry_p *cus = global(contxt)->symbols; exists(*cus); cus++)
     {
-        // There should be nothing but variables and user procedures here.
-        LG_ASSERT((*cus)->type == CUSTOM || (*cus)->type == SYMBOL, end());
+        // There should be nothing but variables, lazy ones included, and user
+        // procedures here.
+        LG_ASSERT((*cus)->type == CUSTOM || (*cus)->type == SYMBOL ||
+                  (*cus)->type == LSYMBOL, end());
 
         // Skip symbol if we don't have a match. Note that in sloppy mode the
         // ambiguous (sym) form is allowed where 'sym' can be either a user
@@ -270,7 +266,7 @@ entry_p n_gosub(entry_p contxt)
             // after it.
             while(exists(*arg) && exists(*ina))
             {
-                if(lazy_name(*arg))
+                if((*arg)->type == LSYMBOL)
                 {
                     if(!h_lazy_set(*arg, *ina))
                     {
@@ -350,6 +346,21 @@ entry_p n_gosub(entry_p contxt)
 }
 
 //------------------------------------------------------------------------------
+// (^name)
+//
+// Run the lazy parameter or variable ^name, an extension of InstallerLG, see
+// lazy() in eval.c: unlike ^name alone, a value, this is a statement, e.g. in a
+// loop body.
+//------------------------------------------------------------------------------
+entry_p n_lazy(entry_p contxt)
+{
+    // The reference, an LSYMREF.
+    C_SANE(1, NULL);
+
+    return resolve(C_ARG(1));
+}
+
+//------------------------------------------------------------------------------
 // (procedure <procedure-name> [<args>] <statements>)
 //    user defined procedure
 //
@@ -379,7 +390,7 @@ entry_p n_procedure(entry_p contxt)
         // A lazy parameter is local to a call, see n_gosub(): it takes no
         // value from a global variable and is not one itself. find_lazy()
         // finds it in the procedure.
-        if(lazy_name(*arg))
+        if((*arg)->type == LSYMBOL)
         {
             (*arg)->parent = cus;
             continue;

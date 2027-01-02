@@ -1297,7 +1297,7 @@ static void dump_indent(entry_p entry, size_t indent)
     // Data type descriptions.
     const char *tps[] = { "NUMBER", "STRING", "SYMBOL", "SYMREF", "NATIVE",
                           "OPTION", "CUSTOM", "CUSREF", "CONTXT", "DANGLE",
-                          "LAZY" };
+                          "LAZY", "LSYMBOL", "LSYMREF" };
 
     // All entries have a type, a parent and an ID.
     OUT("%s\n", tps[entry->type]);
@@ -1755,10 +1755,10 @@ static bool h_callable(entry_p top, const char *name)
     }
 
     // (diskimage) is a statement of the Commodore Installer 43.3 that
-    // InstallerLG doesn't have. (^name) may run a lazy variable, see n_set().
-    return !name || *name == '@' || *name == '^' ||
-           !strcasecmp(name, "true") || !strcasecmp(name, "false") ||
-           !strcasecmp(name, "diskimage") || native_exists(top, n_symbolset);
+    // InstallerLG doesn't have.
+    return !name || *name == '@' || !strcasecmp(name, "true") ||
+           !strcasecmp(name, "false") || !strcasecmp(name, "diskimage") ||
+           native_exists(top, n_symbolset);
 }
 
 //------------------------------------------------------------------------------

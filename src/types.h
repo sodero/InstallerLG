@@ -90,7 +90,9 @@ typedef enum
     CUSREF,
     CONTXT,
     DANGLE,
-    LAZY                    // A lazy parameter's argument, see n_gosub().
+    LAZY,                   // A lazy argument or expression, see lazy().
+    LSYMBOL,                // A lazy parameter (^name), see n_gosub().
+    LSYMREF                 // A reference to a lazy name (^name).
 } type_t;
 
 //------------------------------------------------------------------------------
