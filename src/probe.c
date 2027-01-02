@@ -2732,7 +2732,7 @@ entry_p n_iconinfo(entry_p contxt)
 
             // This is a new symbol. Create, append to this function and push to
             // the global context.
-            entry_p sym = new_symbol(DBG_ALLOC(strdup(name)));
+            entry_p sym = new_esymbol(DBG_ALLOC(strdup(name)));
 
             if(!sym)
             {

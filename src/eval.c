@@ -260,7 +260,7 @@ bool lazy_var(entry_p ref, const char **var)
 
     // No argument, or one that isn't a variable, or one that refers to itself.
     if(!thk || thk->type != LAZY || thk->id ||
-       (thk->resolved->type != SYMREF && thk->resolved->type != LSYMREF))
+       (thk->resolved->type != ESYMREF && thk->resolved->type != LSYMREF))
     {
         return true;
     }
@@ -284,8 +284,8 @@ bool lazy_var(entry_p ref, const char **var)
 //------------------------------------------------------------------------------
 // Name:        find_symbol
 // Description: Find the referent of a symbolic reference.
-// Input:       entry_p entry:  A symbolic reference, SYMREF.
-// Return:      entry_p:        A symbol, SYMBOL, matching the symbolic
+// Input:       entry_p entry:  A symbolic reference, ESYMREF.
+// Return:      entry_p:        A symbol, ESYMBOL, matching the symbolic
 //                              reference. NULL if no match is found.
 //------------------------------------------------------------------------------
 entry_p find_symbol(entry_p entry)
@@ -300,7 +300,7 @@ entry_p find_symbol(entry_p entry)
     for(entry_p *tmp = contxt->symbols; exists(*tmp); tmp++)
     {
         // Entry might be a CUSTOM. Ignore everything but SYMBOLS.
-        if(((*tmp)->type == SYMBOL || (*tmp)->type == LSYMBOL) &&
+        if(((*tmp)->type == ESYMBOL || (*tmp)->type == LSYMBOL) &&
            !strcasecmp((*tmp)->name, entry->name))
         {
             // Swap symbol order to speed up future lookups before returning.
@@ -325,7 +325,7 @@ entry_p find_symbol(entry_p entry)
 //              first, see find_lazy(), or else a lazy variable, a global one,
 //              see find_symbol().
 // Input:       entry_p entry:  An LSYMREF.
-// Return:      entry_p:        An LSYMBOL or SYMBOL if found, end() otherwise.
+// Return:      entry_p:        An LSYMBOL or ESYMBOL if found, end() otherwise.
 //------------------------------------------------------------------------------
 static entry_p h_lsymref(entry_p entry)
 {
@@ -379,7 +379,7 @@ entry_p resolve(entry_p entry)
     switch(entry->type)
     {
         // Symbols are resolved from birth.
-        case SYMBOL:
+        case ESYMBOL:
             return entry->resolved;
 
         // Lazy parameters and variables are resolved at each reference.
@@ -387,7 +387,7 @@ entry_p resolve(entry_p entry)
             return lazy(entry);
 
         // References are resolved by resolving the symbol it refers to.
-        case SYMREF:
+        case ESYMREF:
             return resolve(find_symbol(entry));
 
         case LSYMREF:
@@ -546,7 +546,7 @@ int32_t num(entry_p entry)
             return entry->id;
 
         // Recur.
-        case SYMBOL:
+        case ESYMBOL:
             return num(entry->resolved);
 
         // Recur.
@@ -554,7 +554,7 @@ int32_t num(entry_p entry)
             return num(lazy(entry));
 
         // Recur.
-        case SYMREF:
+        case ESYMREF:
             return num(find_symbol(entry));
 
         case LSYMREF:
@@ -709,7 +709,7 @@ char *str(entry_p entry)
             return h_str_opt(entry);
 
         // Recur.
-        case SYMBOL:
+        case ESYMBOL:
             return str(entry->resolved);
 
         // Recur.
@@ -717,7 +717,7 @@ char *str(entry_p entry)
             return str(lazy(entry));
 
         // Recur.
-        case SYMREF:
+        case ESYMREF:
             return str(find_symbol(entry));
 
         case LSYMREF:

@@ -7895,7 +7895,7 @@ static const char *h_rexx_var(const struct IGData *my, const char *name,
     {
         const struct entry_s *val = (*sym)->resolved;
 
-        if((*sym)->type != SYMBOL || strcasecmp((*sym)->name, name) || !val)
+        if((*sym)->type != ESYMBOL || strcasecmp((*sym)->name, name) || !val)
         {
             continue;
         }

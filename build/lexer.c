@@ -2218,7 +2218,7 @@ YY_RULE_SETUP
 #line 261 "../src/lexer.l"
 {
     yylval->s = DBG_ALLOC(strdup(yytext));
-    return yylval->s ? SYM : OOM;
+    return yylval->s ? ESYM : OOM;
 }
 	YY_BREAK
 /* Like in the CBM Installer, a backslash outside a string may go on a symbol, a\b, or end a line, which goes on on the next one (see below). Anywhere else it is an "unexpected    */

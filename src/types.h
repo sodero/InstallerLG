@@ -82,8 +82,8 @@ typedef enum
 {
     NUMBER,
     STRING,
-    SYMBOL,
-    SYMREF,
+    ESYMBOL,
+    ESYMREF,
     NATIVE,
     OPTION,
     CUSTOM,
@@ -91,7 +91,7 @@ typedef enum
     CONTXT,
     DANGLE,
     LAZY,                   // A lazy parameter's argument, see n_gosub().
-    LSYMBOL,                // A lazy parameter (^name), see n_gosub().
+    LSYMBOL,                // A lazy parameter or variable (^name).
     LSYMREF                 // A reference to a lazy name (^name).
 } type_t;
 

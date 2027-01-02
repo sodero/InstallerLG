@@ -54,7 +54,7 @@ extern int yydebug;
     YYEOF = 0,                     /* "end of file"  */
     YYerror = 256,                 /* error  */
     YYUNDEF = 257,                 /* "invalid token"  */
-    SYM = 258,                     /* SYM  */
+    ESYM = 258,                    /* "SYM"  */
     LSYM = 259,                    /* LSYM  */
     STR = 260,                     /* STR  */
     OOM = 261,                     /* OOM  */

@@ -355,7 +355,7 @@ enum yysymbol_kind_t
   YYSYMBOL_YYerror = 1,                    /* error  */
   YYSYMBOL_YYUNDEF = 2,                    /* "invalid token"  */
   YYSYMBOL_3_ = 3,                         /* '('  */
-  YYSYMBOL_SYM = 4,                        /* SYM  */
+  YYSYMBOL_ESYM = 4,                       /* "SYM"  */
   YYSYMBOL_LSYM = 5,                       /* LSYM  */
   YYSYMBOL_STR = 6,                        /* STR  */
   YYSYMBOL_OOM = 7,                        /* OOM  */
@@ -1141,55 +1141,55 @@ static const char *yysymbol_name (yysymbol_kind_t yysymbol) YY_ATTRIBUTE_UNUSED;
    First, the terminals, then, starting at YYNTOKENS, nonterminals.  */
 static const char *const yytname[] =
 {
-  "\"end of file\"", "error", "\"invalid token\"", "'('", "SYM", "LSYM",
-  "STR", "OOM", "INT", "HEX", "BIN", "EQ", "GT", "GTE", "LT", "LTE", "NEQ",
-  "IF", "SELECT", "UNTIL", "WHILE", "TRACE", "RETRACE", "ASTRAW", "ASBRAW",
-  "ASBEVAL", "EVAL", "OPTIONS", "EXECUTE", "REXX", "RUN", "SENDREXX",
-  "ABORT", "EXIT", "ONERROR", "TRAP", "REBOOT", "COPYFILES", "COPYLIB",
-  "DELETE", "EXISTS", "EXPANDPATH", "FILEONLY", "FOREACH", "MAKEASSIGN",
-  "MAKEDIR", "PROTECT", "STARTUP", "TEXTFILE", "TOOLTYPE", "TRANSCRIPT",
-  "RENAME", "COMPLETE", "DEBUG", "MESSAGE", "USER", "WELCOME", "WORKING",
-  "AND", "BITAND", "BITNOT", "BITOR", "BITXOR", "NOT", "IN", "OR",
-  "SHIFTLEFT", "SHIFTRIGHT", "XOR", "BACKDROP", "CLOSEMEDIA", "EFFECT",
-  "SETMEDIA", "SHOWMEDIA", "DATABASE", "EARLIER", "GETASSIGN", "GETDEVICE",
-  "GETDISKSPACE", "GETENV", "GETSIZE", "GETSUM", "GETVERSION", "ICONINFO",
-  "QUERYDISPLAY", "CUS", "DCL", "ASKBOOL", "ASKCHOICE", "ASKDIR",
-  "ASKDISK", "ASKFILE", "ASKNUMBER", "ASKOPTIONS", "ASKSTRING", "CAT",
-  "FMT", "PATHONLY", "PATMATCH", "STRLEN", "SUBSTR", "TACKON", "SET",
-  "SYMBOLSET", "SYMBOLVAL", "OPENWBOBJECT", "SHOWWBOBJECT",
-  "CLOSEWBOBJECT", "ALL", "APPEND", "ASSIGNS", "BACK", "CHOICES",
-  "COMMAND", "COMPRESSION", "CONFIRM", "DEFAULT", "DELOPTS", "DEST",
-  "DISK", "FILES", "FONTS", "GETDEFAULTTOOL", "GETPOSITION", "GETSTACK",
-  "GETTOOLTYPE", "HELP", "INFOS", "\"unterminated string\"",
-  "\"backslash outside a string\"", "INCLUDE", "NEWNAME", "NEWPATH",
-  "NOGAUGE", "NOPOSITION", "NOREQ", "OPTIONAL", "OVERRIDE", "PATTERN",
-  "PROMPT", "QUIET", "RANGE", "RESIDENT", "SAFE", "SETDEFAULTTOOL",
-  "SETPOSITION", "SETSTACK", "SETTOOLTYPE", "SOURCE", "SWAPCOLORS", "UNIX",
-  "')'", "'+'", "'/'", "'*'", "'-'", "'='", "'>'", "'<'", "$accept",
-  "start", "s", "p", "sqv", "lpb", "pp", "ps", "vp", "vps", "opts", "ovs",
-  "vs", "vos", "oos", "nvs", "xo", "xpb", "xpbs", "np", "onps", "nps",
-  "cp", "sps", "spsx", "sym", "par", "c", "cv", "cvv", "opt", "ivp", "add",
-  "div", "mul", "sub", "eq", "gt", "gte", "lt", "lte", "neq", "if",
-  "select", "until", "while", "trace", "retrace", "astraw", "asbraw",
-  "asbeval", "eval", "options", "execute", "rexx", "run", "sendrexx",
-  "abort", "exit", "onerror", "reboot", "trap", "copyfiles", "copylib",
-  "delete", "exists", "expandpath", "fileonly", "foreach", "makeassign",
-  "makedir", "protect", "startup", "textfile", "tooltype", "transcript",
-  "rename", "complete", "debug", "message", "user", "welcome", "working",
-  "and", "bitand", "bitnot", "bitor", "bitxor", "not", "in", "or",
-  "shiftleft", "shiftright", "xor", "backdrop", "closemedia", "effect",
-  "setmedia", "showmedia", "database", "earlier", "getassign", "getdevice",
-  "getdiskspace", "getenv", "getsize", "getsum", "getversion", "iconinfo",
-  "querydisplay", "dcl", "cus", "askbool", "askchoice", "askdir",
-  "askdisk", "askfile", "asknumber", "askoptions", "askstring", "cat",
-  "fmt", "pathonly", "patmatch", "strlen", "substr", "tackon", "set",
-  "sargs", "symbolset", "symbolval", "openwbobject", "showwbobject",
-  "closewbobject", "all", "append", "assigns", "back", "choices",
-  "command", "compression", "confirm", "default", "delopts", "dest",
-  "disk", "dynopt", "files", "fonts", "getdefaulttool", "getposition",
-  "getstack", "gettooltype", "help", "infos", "include", "newname",
-  "newpath", "nogauge", "noposition", "noreq", "optional", "override",
-  "pattern", "prompt", "quiet", "range", "resident", "safe",
+  "\"end of file\"", "error", "\"invalid token\"", "'('", "\"SYM\"",
+  "LSYM", "STR", "OOM", "INT", "HEX", "BIN", "EQ", "GT", "GTE", "LT",
+  "LTE", "NEQ", "IF", "SELECT", "UNTIL", "WHILE", "TRACE", "RETRACE",
+  "ASTRAW", "ASBRAW", "ASBEVAL", "EVAL", "OPTIONS", "EXECUTE", "REXX",
+  "RUN", "SENDREXX", "ABORT", "EXIT", "ONERROR", "TRAP", "REBOOT",
+  "COPYFILES", "COPYLIB", "DELETE", "EXISTS", "EXPANDPATH", "FILEONLY",
+  "FOREACH", "MAKEASSIGN", "MAKEDIR", "PROTECT", "STARTUP", "TEXTFILE",
+  "TOOLTYPE", "TRANSCRIPT", "RENAME", "COMPLETE", "DEBUG", "MESSAGE",
+  "USER", "WELCOME", "WORKING", "AND", "BITAND", "BITNOT", "BITOR",
+  "BITXOR", "NOT", "IN", "OR", "SHIFTLEFT", "SHIFTRIGHT", "XOR",
+  "BACKDROP", "CLOSEMEDIA", "EFFECT", "SETMEDIA", "SHOWMEDIA", "DATABASE",
+  "EARLIER", "GETASSIGN", "GETDEVICE", "GETDISKSPACE", "GETENV", "GETSIZE",
+  "GETSUM", "GETVERSION", "ICONINFO", "QUERYDISPLAY", "CUS", "DCL",
+  "ASKBOOL", "ASKCHOICE", "ASKDIR", "ASKDISK", "ASKFILE", "ASKNUMBER",
+  "ASKOPTIONS", "ASKSTRING", "CAT", "FMT", "PATHONLY", "PATMATCH",
+  "STRLEN", "SUBSTR", "TACKON", "SET", "SYMBOLSET", "SYMBOLVAL",
+  "OPENWBOBJECT", "SHOWWBOBJECT", "CLOSEWBOBJECT", "ALL", "APPEND",
+  "ASSIGNS", "BACK", "CHOICES", "COMMAND", "COMPRESSION", "CONFIRM",
+  "DEFAULT", "DELOPTS", "DEST", "DISK", "FILES", "FONTS", "GETDEFAULTTOOL",
+  "GETPOSITION", "GETSTACK", "GETTOOLTYPE", "HELP", "INFOS",
+  "\"unterminated string\"", "\"backslash outside a string\"", "INCLUDE",
+  "NEWNAME", "NEWPATH", "NOGAUGE", "NOPOSITION", "NOREQ", "OPTIONAL",
+  "OVERRIDE", "PATTERN", "PROMPT", "QUIET", "RANGE", "RESIDENT", "SAFE",
+  "SETDEFAULTTOOL", "SETPOSITION", "SETSTACK", "SETTOOLTYPE", "SOURCE",
+  "SWAPCOLORS", "UNIX", "')'", "'+'", "'/'", "'*'", "'-'", "'='", "'>'",
+  "'<'", "$accept", "start", "s", "p", "sqv", "lpb", "pp", "ps", "vp",
+  "vps", "opts", "ovs", "vs", "vos", "oos", "nvs", "xo", "xpb", "xpbs",
+  "np", "onps", "nps", "cp", "sps", "spsx", "sym", "par", "c", "cv", "cvv",
+  "opt", "ivp", "add", "div", "mul", "sub", "eq", "gt", "gte", "lt", "lte",
+  "neq", "if", "select", "until", "while", "trace", "retrace", "astraw",
+  "asbraw", "asbeval", "eval", "options", "execute", "rexx", "run",
+  "sendrexx", "abort", "exit", "onerror", "reboot", "trap", "copyfiles",
+  "copylib", "delete", "exists", "expandpath", "fileonly", "foreach",
+  "makeassign", "makedir", "protect", "startup", "textfile", "tooltype",
+  "transcript", "rename", "complete", "debug", "message", "user",
+  "welcome", "working", "and", "bitand", "bitnot", "bitor", "bitxor",
+  "not", "in", "or", "shiftleft", "shiftright", "xor", "backdrop",
+  "closemedia", "effect", "setmedia", "showmedia", "database", "earlier",
+  "getassign", "getdevice", "getdiskspace", "getenv", "getsize", "getsum",
+  "getversion", "iconinfo", "querydisplay", "dcl", "cus", "askbool",
+  "askchoice", "askdir", "askdisk", "askfile", "asknumber", "askoptions",
+  "askstring", "cat", "fmt", "pathonly", "patmatch", "strlen", "substr",
+  "tackon", "set", "sargs", "symbolset", "symbolval", "openwbobject",
+  "showwbobject", "closewbobject", "all", "append", "assigns", "back",
+  "choices", "command", "compression", "confirm", "default", "delopts",
+  "dest", "disk", "dynopt", "files", "fonts", "getdefaulttool",
+  "getposition", "getstack", "gettooltype", "help", "infos", "include",
+  "newname", "newpath", "nogauge", "noposition", "noreq", "optional",
+  "override", "pattern", "prompt", "quiet", "range", "resident", "safe",
   "setdefaulttool", "setposition", "setstack", "settooltype", "source",
   "swapcolors", "unix", YY_NULLPTR
 };
@@ -2736,7 +2736,7 @@ yydestruct (const char *yymsg,
   YY_IGNORE_MAYBE_UNINITIALIZED_BEGIN
   switch (yykind)
     {
-    case YYSYMBOL_SYM: /* SYM  */
+    case YYSYMBOL_ESYM: /* "SYM"  */
 #line 321 "../src/parser.y"
             { free(((*yyvaluep).s)); }
 #line 2743 "parser.c"
@@ -4353,7 +4353,7 @@ yyreduce:
 
   case 62: /* np: sym  */
 #line 410 "../src/parser.y"
-                                                 { (yyval.e) = new_symref((yyvsp[0].s), LINE); }
+                                                 { (yyval.e) = new_esymref((yyvsp[0].s), LINE); }
 #line 4358 "parser.c"
     break;
 
@@ -4425,25 +4425,25 @@ yyreduce:
 
   case 74: /* sps: sps sym xpb  */
 #line 423 "../src/parser.y"
-                                                 { (yyval.e) = push(push_pair((yyvsp[-2].e), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)) ; }
+                                                 { (yyval.e) = push(push_pair((yyvsp[-2].e), new_esymbol((yyvsp[-1].s))), (yyvsp[0].e)) ; }
 #line 4430 "parser.c"
     break;
 
   case 75: /* sps: sym xpb  */
 #line 424 "../src/parser.y"
-                                                 { (yyval.e) = push(push_pair(new_contxt(), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)); }
+                                                 { (yyval.e) = push(push_pair(new_contxt(), new_esymbol((yyvsp[-1].s))), (yyvsp[0].e)); }
 #line 4436 "parser.c"
     break;
 
   case 76: /* sps: sps sym  */
 #line 425 "../src/parser.y"
-                                                 { (yyval.e) = push_pair((yyvsp[-1].e), new_symbol((yyvsp[0].s))); }
+                                                 { (yyval.e) = push_pair((yyvsp[-1].e), new_esymbol((yyvsp[0].s))); }
 #line 4442 "parser.c"
     break;
 
   case 77: /* sps: sym  */
 #line 426 "../src/parser.y"
-                                                 { (yyval.e) = push_pair(new_contxt(), new_symbol((yyvsp[0].s))); }
+                                                 { (yyval.e) = push_pair(new_contxt(), new_esymbol((yyvsp[0].s))); }
 #line 4448 "parser.c"
     break;
 
@@ -4461,13 +4461,13 @@ yyreduce:
 
   case 80: /* spsx: sps sym xpb  */
 #line 430 "../src/parser.y"
-                                                 { (yyval.e) = push(push_pair((yyvsp[-2].e), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)) ; }
+                                                 { (yyval.e) = push(push_pair((yyvsp[-2].e), new_esymbol((yyvsp[-1].s))), (yyvsp[0].e)) ; }
 #line 4466 "parser.c"
     break;
 
   case 81: /* spsx: sym xpb  */
 #line 431 "../src/parser.y"
-                                                 { (yyval.e) = push(push_pair(new_contxt(), new_symbol((yyvsp[-1].s))), (yyvsp[0].e)); }
+                                                 { (yyval.e) = push(push_pair(new_contxt(), new_esymbol((yyvsp[-1].s))), (yyvsp[0].e)); }
 #line 4472 "parser.c"
     break;
 
@@ -4495,15 +4495,15 @@ yyreduce:
 #line 4496 "parser.c"
     break;
 
-  case 87: /* par: par SYM  */
+  case 87: /* par: par "SYM"  */
 #line 438 "../src/parser.y"
-                                                 { (yyval.e) = push((yyvsp[-1].e), new_symbol((yyvsp[0].s))); }
+                                                  { (yyval.e) = push((yyvsp[-1].e), new_esymbol((yyvsp[0].s))); }
 #line 4502 "parser.c"
     break;
 
-  case 88: /* par: SYM  */
+  case 88: /* par: "SYM"  */
 #line 439 "../src/parser.y"
-                                                 { (yyval.e) = push(new_contxt(), new_symbol((yyvsp[0].s))); }
+                                                  { (yyval.e) = push(new_contxt(), new_esymbol((yyvsp[0].s))); }
 #line 4508 "parser.c"
     break;
 
@@ -4923,7 +4923,7 @@ yyreduce:
 
   case 300: /* startup: '(' STARTUP opts ')'  */
 #line 695 "../src/parser.y"
-                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@app-name")), LINE)), (yyvsp[-1].e)), false), NUMBER); }
+                                                 { (yyval.e) = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), new_esymref(DBG_ALLOC(strdup("@app-name")), LINE)), (yyvsp[-1].e)), false), NUMBER); }
 #line 4928 "parser.c"
     break;
 
@@ -5245,28 +5245,28 @@ yyreduce:
 #line 5246 "parser.c"
     break;
 
-  case 354: /* cus: '(' SYM ps ')'  */
+  case 354: /* cus: '(' "SYM" ps ')'  */
 #line 766 "../src/parser.y"
-                                                 { (yyval.e) = h_swing(scanner, new_cusref((yyvsp[-2].s), LINE, (yyvsp[-1].e))); }
+                                                  { (yyval.e) = h_swing(scanner, new_cusref((yyvsp[-2].s), LINE, (yyvsp[-1].e))); }
 #line 5252 "parser.c"
     break;
 
-  case 355: /* cus: '(' SYM ')'  */
+  case 355: /* cus: '(' "SYM" ')'  */
 #line 767 "../src/parser.y"
-                                                 { (yyval.e) = h_swing(scanner, new_cusref((yyvsp[-1].s), LINE, NULL)); }
+                                                  { (yyval.e) = h_swing(scanner, new_cusref((yyvsp[-1].s), LINE, NULL)); }
 #line 5258 "parser.c"
     break;
 
-  case 356: /* cus: '(' SYM ps opts ')'  */
+  case 356: /* cus: '(' "SYM" ps opts ')'  */
 #line 768 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, option in a procedure call or format clause");
+                                                  { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, option in a procedure call or format clause");
                                                    (yyval.e) = new_cusref((yyvsp[-3].s), LINE, push((yyvsp[-2].e), nest((yyvsp[-1].e)))); }
 #line 5265 "parser.c"
     break;
 
-  case 357: /* cus: '(' SYM opts ')'  */
+  case 357: /* cus: '(' "SYM" opts ')'  */
 #line 770 "../src/parser.y"
-                                                 { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, option in a procedure call or format clause");
+                                                  { yywarn(scanner, (yyvsp[-1].e)->children[0], "warning, option in a procedure call or format clause");
                                                    (yyval.e) = new_cusref((yyvsp[-2].s), LINE, push(new_contxt(), nest((yyvsp[-1].e)))); }
 #line 5272 "parser.c"
     break;
@@ -5561,13 +5561,13 @@ yyreduce:
 
   case 406: /* delopts: '(' DELOPTS ')'  */
 #line 838 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); }
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push(new_contxt(), new_esymref(DBG_ALLOC(strdup("@null")), LINE))); }
 #line 5566 "parser.c"
     break;
 
   case 407: /* delopts: '(' DELOPTS opts ')'  */
 #line 839 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE)), nest((yyvsp[-1].e)))); }
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push(push(new_contxt(), new_esymref(DBG_ALLOC(strdup("@null")), LINE)), nest((yyvsp[-1].e)))); }
 #line 5572 "parser.c"
     break;
 
@@ -5651,7 +5651,7 @@ yyreduce:
 
   case 421: /* help: '(' HELP ')'  */
 #line 853 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("help")), OPT_HELP, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); }
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("help")), OPT_HELP, push(new_contxt(), new_esymref(DBG_ALLOC(strdup("@null")), LINE))); }
 #line 5656 "parser.c"
     break;
 
@@ -5717,13 +5717,13 @@ yyreduce:
 
   case 432: /* optional: '(' OPTIONAL ')'  */
 #line 864 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); }
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, push(new_contxt(), new_esymref(DBG_ALLOC(strdup("@null")), LINE))); }
 #line 5722 "parser.c"
     break;
 
   case 433: /* optional: '(' OPTIONAL opts ')'  */
 #line 865 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, push(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE)), nest((yyvsp[-1].e)))); }
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, push(push(new_contxt(), new_esymref(DBG_ALLOC(strdup("@null")), LINE)), nest((yyvsp[-1].e)))); }
 #line 5728 "parser.c"
     break;
 
@@ -5747,7 +5747,7 @@ yyreduce:
 
   case 437: /* prompt: '(' PROMPT ')'  */
 #line 869 "../src/parser.y"
-                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("prompt")), OPT_PROMPT, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); }
+                                                 { (yyval.e) = new_option(DBG_ALLOC(strdup("prompt")), OPT_PROMPT, push(new_contxt(), new_esymref(DBG_ALLOC(strdup("@null")), LINE))); }
 #line 5752 "parser.c"
     break;
 

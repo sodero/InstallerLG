@@ -71,7 +71,7 @@ static entry_p h_gosub_fmt(entry_p contxt)
 //              still has the value it got then. They aren't variables in the
 //              CBM installer, so calling them is calling a name that isn't set
 //              (TragicWB-1.3: (fail "...")).
-// Input:       entry_p sym:    A SYMBOL.
+// Input:       entry_p sym:    An ESYMBOL.
 // Return:      bool:           'true' if it is, 'false' otherwise.
 //------------------------------------------------------------------------------
 static bool h_gosub_predef(entry_p sym)
@@ -96,7 +96,7 @@ static bool h_gosub_predef(entry_p sym)
 // Name:        h_param_set
 // Description: Give a parameter of a user defined procedure a copy of a value.
 //              The parameters are global variables (see n_gosub()).
-// Input:       entry_p par:    The parameter, a SYMBOL.
+// Input:       entry_p par:    The parameter, an ESYMBOL.
 //              entry_p val:    The value.
 // Return:      bool:           'true' on success, 'false' if out of memory.
 //------------------------------------------------------------------------------
@@ -122,7 +122,7 @@ static bool h_param_set(entry_p par, entry_p val)
 // Name:        h_lazy_set
 // Description: Give a lazy parameter an argument for a call, see n_gosub(). The
 //              value it had before is kept, to be given back after the call.
-// Input:       entry_p par:    The parameter, a SYMBOL.
+// Input:       entry_p par:    The parameter, an ESYMBOL.
 //              entry_p arg:    The argument as written by the caller.
 // Return:      bool:           'true' on success, 'false' if out of memory.
 //------------------------------------------------------------------------------
@@ -213,7 +213,7 @@ entry_p n_gosub(entry_p contxt)
     {
         // There should be nothing but variables, lazy ones included, and user
         // procedures here.
-        LG_ASSERT((*cus)->type == CUSTOM || (*cus)->type == SYMBOL ||
+        LG_ASSERT((*cus)->type == CUSTOM || (*cus)->type == ESYMBOL ||
                   (*cus)->type == LSYMBOL, end());
 
         // Skip symbol if we don't have a match. Note that in sloppy mode the
@@ -226,7 +226,7 @@ entry_p n_gosub(entry_p contxt)
         }
 
         // See above. Ambiguous form.
-        if((*cus)->type == SYMBOL)
+        if((*cus)->type == ESYMBOL)
         {
             var = !h_gosub_predef(*cus);
             break;
@@ -405,7 +405,7 @@ entry_p n_procedure(entry_p contxt)
         // #Documents) pass 0 (guideformat, issue #181).
         for(entry_p *old = dst->symbols; exists(*old); old++)
         {
-            if(*old != *arg && (*old)->type == SYMBOL && (*old)->resolved &&
+            if(*old != *arg && (*old)->type == ESYMBOL && (*old)->resolved &&
                !strcasecmp((*old)->name, (*arg)->name))
             {
                 // Exit on OOM.

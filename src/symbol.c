@@ -106,7 +106,7 @@ static void h_level(entry_p contxt, const char *name)
 //------------------------------------------------------------------------------
 static void h_set_global(entry_p contxt, const char *name, entry_p res)
 {
-    entry_p var = new_symbol(DBG_ALLOC(strdup(name)));
+    entry_p var = new_esymbol(DBG_ALLOC(strdup(name)));
 
     if(!var)
     {
@@ -278,7 +278,7 @@ static entry_p n_symbolset_exists(entry_p contxt, entry_p esm, entry_p res)
 static entry_p n_symbolset_new(entry_p contxt, const char *lhs, entry_p res)
 {
     // Append new symbol to current context.
-    entry_p nsm = new_symbol(DBG_ALLOC(strdup(lhs)));
+    entry_p nsm = new_esymbol(DBG_ALLOC(strdup(lhs)));
 
     if(!nsm || !append(&contxt->symbols, nsm))
     {
@@ -368,7 +368,7 @@ entry_p n_symbolval(entry_p contxt)
     C_SANE(1, NULL);
 
     // Initialize and resolve dummy.
-    entry_t entry = { .type = SYMREF, .id = contxt->id, .name = str(C_ARG(1)),
+    entry_t entry = { .type = ESYMREF, .id = contxt->id, .name = str(C_ARG(1)),
                       .parent = contxt };
     entry_p ret = resolve(&entry);
 

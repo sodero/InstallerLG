@@ -46,8 +46,8 @@ unsigned long __stack = 131072;
 //------------------------------------------------------------------------------
 static void init_num(entry_p contxt, const char *sym, int32_t num)
 {
-    // Create SYMBOL -> VALUE tuple.
-    entry_p var = new_symbol(DBG_ALLOC(strdup(sym))), val = new_number(num);
+    // Create ESYMBOL -> VALUE tuple.
+    entry_p var = new_esymbol(DBG_ALLOC(strdup(sym))), val = new_number(num);
 
     if(!var || !val)
     {
@@ -77,8 +77,8 @@ static void init_num(entry_p contxt, const char *sym, int32_t num)
 //------------------------------------------------------------------------------
 static void init_str(entry_p contxt, const char *sym, const char *str)
 {
-    // Create SYMBOL -> VALUE tuple.
-    entry_p var = new_symbol(DBG_ALLOC(strdup(sym))),
+    // Create ESYMBOL -> VALUE tuple.
+    entry_p var = new_esymbol(DBG_ALLOC(strdup(sym))),
             val = new_string(DBG_ALLOC(strdup(str)));
 
     if(!var || !val)
