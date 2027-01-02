@@ -31,14 +31,6 @@
 //------------------------------------------------------------------------------
 static entry_p h_gosub_fmt(entry_p contxt)
 {
-    // The value of an earlier call of a procedure of that name, if not a
-    // string, see own_value() in eval.c.
-    if(contxt->resolved && contxt->resolved->type != STRING)
-    {
-        del(contxt->resolved);
-        contxt->resolved = NULL;
-    }
-
     if(!contxt->resolved)
     {
         // Create resolved value on the first invocation.

@@ -193,7 +193,11 @@ static void h_lazy_swap(entry_p fn, entry_p thk)
 //              expression of a lazy parameter or variable, see lazy(). Two
 //              references in one command, such as (tackon (Q) (Q)), would
 //              share it, and the first could be freed. Like 44.10, each keeps
-//              its own value (issue #459).
+//              its own value (issue #459). By recursion, a reference in a
+//              procedure can run again while a command around it still holds
+//              its value, so it keeps a copy for each procedure depth: at
+//              depth d, the copies of depth d and deeper belong to commands
+//              that have ended.
 // Input:       entry_p ref:    The reference, a CUSREF or an LSYMREF.
 //              entry_p val:    The value.
 // Return:      entry_p:        The copy, or 'val' if it isn't a number or a
@@ -206,20 +210,49 @@ entry_p own_value(entry_p ref, entry_p val)
         return val;
     }
 
-    entry_p cpy = val->type == NUMBER ? new_number(val->id) :
-                  new_string(DBG_ALLOC(strdup(val->name ? val->name : "")));
-
-    // Exit on OOM.
-    LG_ASSERT(cpy, val);
-
-    // Replace the value of the last reference.
-    if(ref->resolved && ref->resolved->parent == ref)
+    // The copies are kept in the symbols of the reference, the deepest last,
+    // each in a NUMBER holding the depth.
+    if(!ref->symbols)
     {
-        del(ref->resolved);
+        ref->symbols = DBG_ALLOC(calloc(LG_VECLEN + 1, sizeof(entry_p)));
+
+        // Exit on OOM.
+        LG_ASSERT(ref->symbols, val);
+        ref->symbols[LG_VECLEN] = end();
     }
 
-    cpy->parent = ref;
-    ref->resolved = cpy;
+    int32_t dep = get_num(ref, LG_PRCDEP);
+    entry_p cpy = val->type == NUMBER ? new_number(val->id) :
+                  new_string(DBG_ALLOC(strdup(val->name ? val->name : ""))),
+            hld = new_number(dep);
+
+    if(!cpy || !hld)
+    {
+        del(cpy);
+        del(hld);
+        PANIC(ref);
+        return val;
+    }
+
+    // Copy first: the value may be a deeper copy of this reference, passed up
+    // by a recursive call.
+    size_t top = 0;
+
+    while(exists(ref->symbols[top]))
+    {
+        top++;
+    }
+
+    while(top && ref->symbols[top - 1]->id >= dep)
+    {
+        del(ref->symbols[--top]);
+        ref->symbols[top] = NULL;
+    }
+
+    hld->resolved = cpy;
+    hld->parent = ref;
+    cpy->parent = hld;
+    (void) append(&ref->symbols, hld);
     return cpy;
 }
 
