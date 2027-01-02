@@ -250,10 +250,16 @@ static char *strduptr(const char *str);
     /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
     /* Symbols                                                                                                                                                                          */
     /*----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
+    /* A lazy name, ^name. A lone ^ is a symbol, see below.                                                                                                                             */
+\^[^"' ;\r\n\t\(\)\\]+       {
+    yylval->s = DBG_ALLOC(strdup(yytext));
+    return yylval->s ? LSYM : OOM;
+}
+
     /* Like in the CBM Installer, a symbol may start with any character that can't start something else, e.g. *name, +a or //. A lone +, -, * or / is an operator, see above.           */
 [^"' ;\r\n\t\(\)\\][^"' ;\r\n\t\(\)]*  {
     yylval->s = DBG_ALLOC(strdup(yytext));
-    return yylval->s ? SYM : OOM;
+    return yylval->s ? ESYM : OOM;
 }
 
     /* Like in the CBM Installer, a backslash outside a string may go on a symbol, a\b, or end a line, which goes on on the next one (see below). Anywhere else it is an "unexpected    */

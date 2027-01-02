@@ -93,6 +93,47 @@ static void h_level(entry_p contxt, const char *name)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_set_global
+// Description: n_set helper. Give a global variable, named, a value, for a (set)
+//              of a lazy parameter whose argument is that variable, see
+//              lazy_var(). Like a plain (set), this replaces whatever has the
+//              name in the global table, a variable or a procedure, see push().
+//              The new variable is owned by the root, like those of init().
+// Input:       entry_p contxt:     Execution context.
+//              const char *name:   The name of the variable.
+//              entry_p res:        The value, owned by the variable after.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_set_global(entry_p contxt, const char *name, entry_p res)
+{
+    entry_p var = new_esymbol(DBG_ALLOC(strdup(name)));
+
+    if(!var)
+    {
+        // Never delete the static end().
+        if(res != end())
+        {
+            del(res);
+        }
+
+        PANIC(contxt);
+        return;
+    }
+
+    // Never reparent the static end().
+    var->resolved = res;
+
+    if(res != end())
+    {
+        res->parent = var;
+    }
+
+    // On OOM, push() deletes 'var' and its value.
+    var->parent = global(contxt);
+    (void) push(global(contxt), var);
+}
+
+//------------------------------------------------------------------------------
 // (set <varname> <value> [<varname2> <value2> ...])
 //      sets the variable `<varname>' to the indicated value.
 //
@@ -109,48 +150,88 @@ entry_p n_set(entry_p contxt)
 
     while(exists(*sym) && exists(*val))
     {
-        // Resolve the RHS value.
-        entry_p rhs = resolve(*val);
-
-        if(DID_ERR)
-        {
-            // Unresolvable.
-            return end();
-        }
-
-        // A RHS without a value, such as a variable that isn't set (sloppy
-        // mode), an (if) or (while) that runs no statement or an empty
-        // procedure, is end(). The LHS gets it too, the way CBM Installer
-        // 44.10 empties the LHS instead of keeping its value.
         entry_p res = end();
 
-        if(rhs != end())
+        // A (set ^x ...), where ^x isn't a lazy parameter, makes a lazy
+        // variable: the symbol refers to the expression, which runs at each
+        // reference, see lazy() in eval.c.
+        bool lzy = (*sym)->type == LSYMBOL, lzv = lzy && !find_lazy(*sym);
+
+        if(lzv)
         {
-            // Do a deep copy the resolved RHS.
-            res = h_copy_deep(rhs);
+            res = *val;
+        }
+        else
+        {
+            // Resolve the RHS value.
+            entry_p rhs = resolve(*val);
 
-            // Exit on OOM.
-            LG_ASSERT(res, end());
+            if(DID_ERR)
+            {
+                // Unresolvable.
+                return end();
+            }
 
-            // Reparent.
-            res->parent = *sym;
+            // A RHS without a value, such as a variable that isn't set (sloppy
+            // mode), an (if) or (while) that runs no statement or an empty
+            // procedure, is end(). The LHS gets it too, the way CBM Installer
+            // 44.10 empties the LHS instead of keeping its value.
+            if(rhs != end())
+            {
+                // Do a deep copy the resolved RHS.
+                res = h_copy_deep(rhs);
+
+                // Exit on OOM.
+                LG_ASSERT(res, end());
+
+                // Reparent.
+                res->parent = *sym;
+            }
         }
 
-        // Create global reference.
-        del((*sym)->resolved);
-        (*sym)->resolved = res;
+        // A (set ^v ...) of a lazy parameter whose argument is a variable sets
+        // that variable instead, see lazy_var() in eval.c.
+        const char *var = NULL;
 
-        // Push cannot fail in this context.
-        push(global(contxt), *sym);
-        (*sym)->parent = contxt;
+        if(lzy && lazy_var(*sym, &var))
+        {
+            if(!var)
+            {
+                // Never delete the static end().
+                if(res != end())
+                {
+                    del(res);
+                }
 
-        // A (set @user-level ...) changes the requesters' level too.
-        h_level(contxt, (*sym)->name);
+                ERR(ERR_NOT_A_SYMBOL, (*sym)->name);
+                return end();
+            }
 
-        // We're at the end of the list when both are NULL or end().
+            h_set_global(contxt, var, res);
+            h_level(contxt, var);
+        }
+        else
+        {
+            // Create global reference, unless it's there.
+            if((*sym)->resolved != res)
+            {
+                del((*sym)->resolved);
+                (*sym)->resolved = res;
+            }
+
+            // Push cannot fail in this context.
+            push(global(contxt), *sym);
+            (*sym)->parent = contxt;
+
+            // A (set @user-level ...) changes the requesters' level too.
+            h_level(contxt, (*sym)->name);
+        }
+
+        // We're at the end of the list when both are NULL or end(). A lazy
+        // variable has no value yet, so the (set) has none either.
         if(*(++sym) == *(++val))
         {
-            return res;
+            return lzv ? end() : res;
         }
     }
 
@@ -196,7 +277,7 @@ static entry_p n_symbolset_exists(entry_p contxt, entry_p esm, entry_p res)
 static entry_p n_symbolset_new(entry_p contxt, const char *lhs, entry_p res)
 {
     // Append new symbol to current context.
-    entry_p nsm = new_symbol(DBG_ALLOC(strdup(lhs)));
+    entry_p nsm = new_esymbol(DBG_ALLOC(strdup(lhs)));
 
     if(!nsm || !append(&contxt->symbols, nsm))
     {
@@ -286,7 +367,7 @@ entry_p n_symbolval(entry_p contxt)
     C_SANE(1, NULL);
 
     // Initialize and resolve dummy.
-    entry_t entry = { .type = SYMREF, .id = contxt->id, .name = str(C_ARG(1)),
+    entry_t entry = { .type = ESYMREF, .id = contxt->id, .name = str(C_ARG(1)),
                       .parent = contxt };
     entry_p ret = resolve(&entry);
 

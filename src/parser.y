@@ -265,16 +265,16 @@ static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, 
 %define api.pure full
 %lex-param   { yyscan_t scanner }
 %parse-param { yyscan_t scanner }
-%expect 10
-/* Four of these come from names in (set): in '(set a b c)' the parser can't tell if 'b' is the value of 'a' or the next name. Shifting reads it as the value. The same goes for the  */
-/* V44 keywords that can be names, BACK and REBOOT (sym).                                                                                                                            */
+%expect 12
+/* Eight of these come from names in (set): in '(set a b c)' the parser can't tell if 'b' is the value of 'a' or the next name. Shifting reads it as the value. The same goes         */
+/* for the V44 keywords that can be names, BACK and REBOOT (sym), and for lazy names, '(set a ^b)'.                                                                                   */
 /* Options are left associative, '(o1) (o2) (o3)' is '((o1) (o2)) (o3)'. Reducing 'opts opts' before shifting the next '(' keeps the parser in a state where that                      */
 /* '(' can start another option or something else, like the command in '(run (confirm) (prompt "p") (cat "c"))'. Only 'opts: opts opts' has a precedence.                              */
 %left '('
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Primitives                                                                                                                                                                           */
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
-%token<s> /* string pri. */ SYM STR OOM
+%token<s> /* string pri. */ ESYM "SYM" LSYM STR OOM
 %token<n> /* number pri. */ INT HEX BIN
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* Tokens                                                                                                                                                                               */
@@ -318,7 +318,7 @@ static entry_p h_cmd(yyscan_t scanner, const char *name, int line, call_t call, 
 /* Use the destructor of the start symbol to set of the execution of the program.                                                                                                       */
 %destructor { run($$, yyget_extra(scanner)); } start
 /* Primitive strings are freed like you would expect                                                                                                                                    */
-%destructor { free($$); }   SYM STR sym
+%destructor { free($$); }   ESYM LSYM STR sym
 /* Complex types are freed using the del() function found in alloc.c                                                                                                                   */
 %destructor { del($$); }    s p pp ps vs vos oos nvs xo ivp vp vps sqv lpb ovs onps dynopt opt opts xpb xpbs np nps cp sps spsx sargs par c cv cvv add sub div mul gt gte eq set cus dcl fmt if while until and or xor bitand bitor
                             bitxor bitnot shiftleft shiftright in strlen substr askdir askfile askstring asknumber askchoice askoptions askbool askdisk exists expandpath earlier not
@@ -407,7 +407,8 @@ np:             INT                              { $$ = new_number($1); } |
                 HEX                              { $$ = new_number($1); } |
                 BIN                              { $$ = new_number($1); } |
                 STR                              { $$ = new_string($1); } |
-                sym                              { $$ = new_symref($1, LINE); } |
+                sym                              { $$ = new_esymref($1, LINE); } |
+                LSYM                             { $$ = new_lsymref($1, LINE); } |
                 OOM                              { $$ = NULL; YYFPRINTF(stderr, "Out of memory in line %d\n", LINE); YYABORT; };
 /* Options first, then plain values among more options, which are ignored, (startup "a" (command "c") "x" (help "h")). See ovs.                                                     */
 onps:           opts np                          { yywarn(scanner, $2, "warning, value among options is ignored"); del($2); $$ = $1; } |
@@ -419,19 +420,25 @@ cp:             INT                              { $$ = new_number($1); } |
                 HEX                              { $$ = new_number($1); } |
                 BIN                              { $$ = new_number($1); } |
                 STR                              { $$ = new_string($1); };
-sps:            sps sym xpb                      { $$ = push(push_pair($1, new_symbol($2)), $3) ; } |
-                sym xpb                          { $$ = push(push_pair(new_contxt(), new_symbol($1)), $2); } |
-                sps sym                          { $$ = push_pair($1, new_symbol($2)); } |
-                sym                              { $$ = push_pair(new_contxt(), new_symbol($1)); };
+sps:            sps sym xpb                      { $$ = push(push_pair($1, new_esymbol($2)), $3) ; } |
+                sym xpb                          { $$ = push(push_pair(new_contxt(), new_esymbol($1)), $2); } |
+                sps sym                          { $$ = push_pair($1, new_esymbol($2)); } |
+                sym                              { $$ = push_pair(new_contxt(), new_esymbol($1)); } |
+                sps LSYM xpb                     { $$ = push(push_pair($1, new_lsymbol($2)), $3); } |
+                LSYM xpb                         { $$ = push(push_pair(new_contxt(), new_lsymbol($1)), $2); };
 /* Pairs ending in a value, followed by a value where a name should be, (set a 1 "b"). See set.                                                                                     */
-spsx:           sps sym xpb                      { $$ = push(push_pair($1, new_symbol($2)), $3) ; } |
-                sym xpb                          { $$ = push(push_pair(new_contxt(), new_symbol($1)), $2); };
+spsx:           sps sym xpb                      { $$ = push(push_pair($1, new_esymbol($2)), $3) ; } |
+                sym xpb                          { $$ = push(push_pair(new_contxt(), new_esymbol($1)), $2); } |
+                sps LSYM xpb                     { $$ = push(push_pair($1, new_lsymbol($2)), $3); } |
+                LSYM xpb                         { $$ = push(push_pair(new_contxt(), new_lsymbol($1)), $2); };
 /* Keywords added in V44 are plain symbols to the CBM Installer 43.3, and older scripts use them as names, e.g. (set back 1).                                                         */
-sym:            SYM                              |
+sym:            ESYM                              |
                 BACK                             { $$ = DBG_ALLOC(strdup("back")); } |
                 REBOOT                           { $$ = DBG_ALLOC(strdup("reboot")); };
-par:            par SYM                          { $$ = push($1, new_symbol($2)); } |
-                SYM                              { $$ = push(new_contxt(), new_symbol($1)); };
+par:            par ESYM                          { $$ = push($1, new_esymbol($2)); } |
+                ESYM                              { $$ = push(new_contxt(), new_esymbol($1)); } |
+                par LSYM                         { $$ = push($1, new_lsymbol($2)); } |
+                LSYM                             { $$ = push(new_contxt(), new_lsymbol($1)); };
 c:              p                                { $$ = push(new_contxt(), $1); };
 cv:             p xpb                            { $$ = push(push(new_contxt(), $1), $2); };
 cvv:            p xpb xpb                        { $$ = push(push(push(new_contxt(), $1), $2), $3); };
@@ -685,7 +692,7 @@ startup:        '(' STARTUP p opts ')'           { $$ = new_native(DBG_ALLOC(str
                 '(' STARTUP p nps opts ')'       { yywarn(scanner, $4->children[0], "warning, extra value to (startup) is ignored"); del($4); $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $3), $5), false), NUMBER); } |
                 '(' STARTUP opts p ')'           { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $4), $3), false), NUMBER); } |
                 '(' STARTUP opts p opts ')'      { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $4), merge($3, $5)), false), NUMBER); } |
-                '(' STARTUP opts ')'             { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@app-name")), LINE)), $3), false), NUMBER); } |
+                '(' STARTUP opts ')'             { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), new_esymref(DBG_ALLOC(strdup("@app-name")), LINE)), $3), false), NUMBER); } |
                 '(' STARTUP p ')'                { $$ = new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(push(new_contxt(), $3), false), NUMBER); } |
                 '(' STARTUP p vps ')'            { $$ = lift(new_native(DBG_ALLOC(strdup("startup")), LINE, n_startup, hoist(merge(push(new_contxt(), $3), $4), false), NUMBER), 1); } |
                 '(' STARTUP ')'                  { $$ = h_count(scanner, "startup", LINE, NULL, 1, 1, true); } |
@@ -755,11 +762,12 @@ dcl:            '(' DCL sym par s ')'            { $$ = new_native(DBG_ALLOC(str
                 '(' DCL sym s np ')'             { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, push($4, $5))), NUMBER); } |
                 '(' DCL sym cp ')'               { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, push(new_contxt(), $4))), NUMBER); } |
                 '(' DCL sym ')'                  { $$ = new_native(DBG_ALLOC(strdup("procedure")), LINE, n_procedure, push(new_contxt(), new_custom($3, LINE, NULL, NULL)), NUMBER); };
-cus:            '(' SYM ps ')'                   { $$ = h_swing(scanner, new_cusref($2, LINE, $3)); } |
-                '(' SYM ')'                      { $$ = h_swing(scanner, new_cusref($2, LINE, NULL)); } |
-                '(' SYM ps opts ')'              { yywarn(scanner, $4->children[0], "warning, option in a procedure call or format clause");
+cus:            '(' LSYM ')'                     { char *n = DBG_ALLOC(strdup($2)); $$ = new_native(n, LINE, n_lazy, push(new_contxt(), new_lsymref($2, LINE)), DANGLE); } |
+                '(' ESYM ps ')'                   { $$ = h_swing(scanner, new_cusref($2, LINE, $3)); } |
+                '(' ESYM ')'                      { $$ = h_swing(scanner, new_cusref($2, LINE, NULL)); } |
+                '(' ESYM ps opts ')'              { yywarn(scanner, $4->children[0], "warning, option in a procedure call or format clause");
                                                    $$ = new_cusref($2, LINE, push($3, nest($4))); } |
-                '(' SYM opts ')'                 { yywarn(scanner, $3->children[0], "warning, option in a procedure call or format clause");
+                '(' ESYM opts ')'                 { yywarn(scanner, $3->children[0], "warning, option in a procedure call or format clause");
                                                    $$ = new_cusref($2, LINE, push(new_contxt(), nest($3))); };
 /*--------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------*/
 /* prompt.c|h                                                                                                                                                                           */
@@ -827,8 +835,8 @@ confirm:        '(' CONFIRM ps xo ')'            { $$ = new_option(DBG_ALLOC(str
                 '(' CONFIRM ')'                  { $$ = new_option(DBG_ALLOC(strdup("confirm")), OPT_CONFIRM, NULL); };
 default:        '(' DEFAULT p xo ')'             { $$ = new_option(DBG_ALLOC(strdup("default")), OPT_DEFAULT, h_nest(push(new_contxt(), $3), $4)); };
 delopts:        '(' DELOPTS ps xo ')'            { $$ = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, h_nest($3, $4)); } |
-                '(' DELOPTS ')'                  { $$ = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); } |
-                '(' DELOPTS opts ')'             { $$ = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE)), nest($3))); };
+                '(' DELOPTS ')'                  { $$ = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push(new_contxt(), new_esymref(DBG_ALLOC(strdup("@null")), LINE))); } |
+                '(' DELOPTS opts ')'             { $$ = new_option(DBG_ALLOC(strdup("delopts")), OPT_DELOPTS, push(push(new_contxt(), new_esymref(DBG_ALLOC(strdup("@null")), LINE)), nest($3))); };
 dest:           '(' DEST p xo ')'                { $$ = new_option(DBG_ALLOC(strdup("dest")), OPT_DEST, h_nest(push(new_contxt(), $3), $4)); } |
                 '(' DEST p ps xo ')'             { $$ = new_option(DBG_ALLOC(strdup("dest")), OPT_DEST, h_nest(push(new_contxt(), h_count(scanner, "dest", LINE, merge(push(new_contxt(), $3), $4), 1, 1, true)), $5)); };
 disk:           '(' DISK nvs ')'                 { $$ = h_flag(scanner, "disk", OPT_DISK, $3); };
@@ -842,7 +850,7 @@ getposition:    '(' GETPOSITION pp xo ')'        { $$ = new_option(DBG_ALLOC(str
 getstack:       '(' GETSTACK p xo ')'            { $$ = new_option(DBG_ALLOC(strdup("getstack")), OPT_GETSTACK, h_nest(push(new_contxt(), $3), $4)); };
 gettooltype:    '(' GETTOOLTYPE pp xo ')'        { $$ = new_option(DBG_ALLOC(strdup("gettooltype")), OPT_GETTOOLTYPE, h_nest($3, $4)); };
 help:           '(' HELP ps xo ')'               { $$ = new_option(DBG_ALLOC(strdup("help")), OPT_HELP, h_nest($3, $4)); } |
-                '(' HELP ')'                     { $$ = new_option(DBG_ALLOC(strdup("help")), OPT_HELP, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); };
+                '(' HELP ')'                     { $$ = new_option(DBG_ALLOC(strdup("help")), OPT_HELP, push(new_contxt(), new_esymref(DBG_ALLOC(strdup("@null")), LINE))); };
 infos:          '(' INFOS nvs ')'                { $$ = h_flag(scanner, "infos", OPT_INFOS, $3); };
 include:        '(' INCLUDE p xo ')'             { $$ = new_option(DBG_ALLOC(strdup("include")), OPT_INCLUDE, h_nest(push(new_contxt(), $3), $4)); };
 newname:        '(' NEWNAME p xo ')'             { $$ = new_option(DBG_ALLOC(strdup("newname")), OPT_NEWNAME, h_nest(push(new_contxt(), $3), $4)); } |
@@ -853,12 +861,12 @@ nogauge:        '(' NOGAUGE nvs ')'              { $$ = h_flag(scanner, "nogauge
 noposition:     '(' NOPOSITION nvs ')'           { $$ = h_flag(scanner, "noposition", OPT_NOPOSITION, $3); };
 noreq:          '(' NOREQ nvs ')'                { $$ = h_flag(scanner, "noreq", OPT_NOREQ, $3); };
 optional:       '(' OPTIONAL ps xo ')'           { $$ = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, h_nest($3, $4)); } |
-                '(' OPTIONAL ')'                 { $$ = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); } |
-                '(' OPTIONAL opts ')'            { $$ = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, push(push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE)), nest($3))); };
+                '(' OPTIONAL ')'                 { $$ = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, push(new_contxt(), new_esymref(DBG_ALLOC(strdup("@null")), LINE))); } |
+                '(' OPTIONAL opts ')'            { $$ = new_option(DBG_ALLOC(strdup("optional")), OPT_OPTIONAL, push(push(new_contxt(), new_esymref(DBG_ALLOC(strdup("@null")), LINE)), nest($3))); };
 override:       '(' OVERRIDE p xo ')'            { $$ = new_option(DBG_ALLOC(strdup("override")), OPT_OVERRIDE, h_nest(push(new_contxt(), $3), $4)); };
 pattern:        '(' PATTERN p xo ')'             { $$ = new_option(DBG_ALLOC(strdup("pattern")), OPT_PATTERN, h_nest(push(new_contxt(), $3), $4)); };
 prompt:         '(' PROMPT ps xo ')'             { $$ = new_option(DBG_ALLOC(strdup("prompt")), OPT_PROMPT, h_nest($3, $4)); } |
-                '(' PROMPT ')'                   { $$ = new_option(DBG_ALLOC(strdup("prompt")), OPT_PROMPT, push(new_contxt(), new_symref(DBG_ALLOC(strdup("@null")), LINE))); };
+                '(' PROMPT ')'                   { $$ = new_option(DBG_ALLOC(strdup("prompt")), OPT_PROMPT, push(new_contxt(), new_esymref(DBG_ALLOC(strdup("@null")), LINE))); };
 quiet:          '(' QUIET nvs ')'                { $$ = h_flag(scanner, "quiet", OPT_QUIET, $3); };
 range:          '(' RANGE pp xo ')'              { $$ = new_option(DBG_ALLOC(strdup("range")), OPT_RANGE, h_nest($3, $4)); };
 resident:       '(' RESIDENT nvs ')'             { $$ = h_flag(scanner, "resident", OPT_RESIDENT, $3); };

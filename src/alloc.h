@@ -20,8 +20,10 @@
 entry_p new_contxt(void);
 entry_p new_number(int32_t num);
 entry_p new_string(char *name);
-entry_p new_symbol(char *name);
-entry_p new_symref(char *name, int32_t line);
+entry_p new_esymbol(char *name);
+entry_p new_esymref(char *name, int32_t line);
+entry_p new_lsymbol(char *name);
+entry_p new_lsymref(char *name, int32_t line);
 entry_p new_cusref(char *name, int32_t line, entry_p arg);
 entry_p new_option(char *name, opt_t type, entry_p chl);
 entry_p new_custom(char *name, int32_t line, entry_p sym, entry_p chl);

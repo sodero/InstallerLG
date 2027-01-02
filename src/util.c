@@ -187,7 +187,7 @@ static void get_fake_opt(entry_p fake, entry_p *cache)
     // The parser gives (optional) and (delopts) without arguments the argument
     // @null.
     entry_p arg = fake->children ? fake->children[0] : NULL;
-    bool bare = !exists(arg) || (arg->type == SYMREF && arg->name &&
+    bool bare = !exists(arg) || (arg->type == ESYMREF && arg->name &&
                 !strcmp(arg->name, "@null") && !exists(fake->children[1]));
 
     // Like in the CBM installer, (delopts) without arguments does nothing.
@@ -737,7 +737,7 @@ static bool x_children(entry_p contxt)
 //              children or symbols needed and that these are valid. This
 //              might fail if we're out of memory or if the parser is broken.
 // Input:       entry_p contxt:  The context.
-//              type_t:          NATIVE or SYMBOL.
+//              type_t:          NATIVE or ESYMBOL.
 //              size_t cnt:      The number of children / symbols needed.
 // Return:      bool:            'true' if context is valid, 'false' otherwise.
 //------------------------------------------------------------------------------
@@ -811,7 +811,7 @@ bool c_sane(entry_p contxt, size_t cnt)
 bool s_sane(entry_p contxt, size_t cnt)
 {
     return global(contxt) && contxt->symbols &&
-           x_sane(contxt, SYMBOL, cnt);
+           x_sane(contxt, ESYMBOL, cnt);
 }
 
 //------------------------------------------------------------------------------
@@ -831,13 +831,13 @@ void set_num(entry_p contxt, char *var, int32_t val)
     LG_ASSERT(contxt && var, LG_VOID);
 
     // Dummy reference used for searching, named and parented.
-    entry_t ref = { .type = SYMREF, .name = var, .parent = contxt };
+    entry_t ref = { .type = ESYMREF, .name = var, .parent = contxt };
 
     // Find whatever 'var' is.
     entry_p sym = find_symbol(&ref);
 
     // This should be a symbol and it should be a resolved numerical one.
-    if(sym && sym->type == SYMBOL && sym->resolved &&
+    if(sym && sym->type == ESYMBOL && sym->resolved &&
        sym->resolved->type == NUMBER)
     {
         // Success.
@@ -861,13 +861,13 @@ int32_t get_num(entry_p contxt, char *var)
     LG_ASSERT(contxt && var, 0);
 
     // Dummy reference used for searching, named and parented.
-    entry_t ref = { .type = SYMREF, .name = var, .parent = contxt };
+    entry_t ref = { .type = ESYMREF, .name = var, .parent = contxt };
 
     // Find whatever 'var' is.
     entry_p sym = find_symbol(&ref);
 
     // This should be a symbol. And it should be a resolved numerical one.
-    if(sym && sym->type == SYMBOL && sym->resolved &&
+    if(sym && sym->type == ESYMBOL && sym->resolved &&
        sym->resolved->type == NUMBER)
     {
         // Success.
@@ -928,13 +928,13 @@ char *get_str(entry_p contxt, char *var)
     LG_ASSERT(contxt && var, "");
 
     // Dummy reference used to find the variable, named and parented.
-    entry_t ref = { .type = SYMREF, .name = var, .parent = contxt };
+    entry_t ref = { .type = ESYMREF, .name = var, .parent = contxt };
 
     // Find whatever 'v' is.
     entry_p sym = find_symbol(&ref);
 
     // This should be a symbol. And it should be a resolved string.
-    if(sym && sym->type == SYMBOL && sym->resolved && sym->resolved->name &&
+    if(sym && sym->type == ESYMBOL && sym->resolved && sym->resolved->name &&
        sym->resolved->type == STRING)
     {
         // Success.
@@ -1251,14 +1251,14 @@ void set_str(entry_p contxt, char *var, char *val)
     LG_ASSERT(contxt && var, LG_VOID);
 
     // Dummy reference used for searching, named and parented.
-    entry_t ref = { .type = SYMREF, .name = var, .parent = contxt };
+    entry_t ref = { .type = ESYMREF, .name = var, .parent = contxt };
 
     // Find whatever 'v' is.
     entry_p sym = find_symbol(&ref);
 
     // This should be a symbol. And it
     // should be a resolved string.
-    if(sym && sym->type == SYMBOL && sym->resolved &&
+    if(sym && sym->type == ESYMBOL && sym->resolved &&
        sym->resolved->type == STRING)
     {
         // Taking ownership of 'val'.
@@ -1295,8 +1295,9 @@ static void dump_indent(entry_p entry, size_t indent)
     }
 
     // Data type descriptions.
-    const char *tps[] = { "NUMBER", "STRING", "SYMBOL", "SYMREF", "NATIVE",
-                          "OPTION", "CUSTOM", "CUSREF", "CONTXT", "DANGLE" };
+    const char *tps[] = { "NUMBER", "STRING", "ESYMBOL", "ESYMREF", "NATIVE",
+                          "OPTION", "CUSTOM", "CUSREF", "CONTXT", "DANGLE",
+                          "LAZY", "LSYMBOL", "LSYMREF" };
 
     // All entries have a type, a parent and an ID.
     OUT("%s\n", tps[entry->type]);
@@ -1704,7 +1705,7 @@ static bool h_defined(entry_p contxt, const char *name)
         return false;
     }
 
-    if((contxt->type == CUSTOM || contxt->type == SYMBOL) && contxt->name &&
+    if((contxt->type == CUSTOM || contxt->type == ESYMBOL) && contxt->name &&
        !strcasecmp(contxt->name, name))
     {
         return true;

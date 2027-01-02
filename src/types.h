@@ -82,14 +82,17 @@ typedef enum
 {
     NUMBER,
     STRING,
-    SYMBOL,
-    SYMREF,
+    ESYMBOL,
+    ESYMREF,
     NATIVE,
     OPTION,
     CUSTOM,
     CUSREF,
     CONTXT,
-    DANGLE
+    DANGLE,
+    LAZY,
+    LSYMBOL,
+    LSYMREF
 } type_t;
 
 //------------------------------------------------------------------------------

@@ -71,7 +71,7 @@ static entry_p h_gosub_fmt(entry_p contxt)
 //              still has the value it got then. They aren't variables in the
 //              CBM installer, so calling them is calling a name that isn't set
 //              (TragicWB-1.3: (fail "...")).
-// Input:       entry_p sym:    A SYMBOL.
+// Input:       entry_p sym:    An ESYMBOL.
 // Return:      bool:           'true' if it is, 'false' otherwise.
 //------------------------------------------------------------------------------
 static bool h_gosub_predef(entry_p sym)
@@ -96,7 +96,7 @@ static bool h_gosub_predef(entry_p sym)
 // Name:        h_param_set
 // Description: Give a parameter of a user defined procedure a copy of a value.
 //              The parameters are global variables (see n_gosub()).
-// Input:       entry_p par:    The parameter, a SYMBOL.
+// Input:       entry_p par:    The parameter, an ESYMBOL.
 //              entry_p val:    The value.
 // Return:      bool:           'true' on success, 'false' if out of memory.
 //------------------------------------------------------------------------------
@@ -119,6 +119,80 @@ static bool h_param_set(entry_p par, entry_p val)
 }
 
 //------------------------------------------------------------------------------
+// Name:        h_lazy_set
+// Description: Give a lazy parameter an argument for a call, see n_gosub(). The
+//              value it had before is kept, to be given back after the call.
+// Input:       entry_p par:    The parameter, an ESYMBOL.
+//              entry_p arg:    The argument as written by the caller.
+// Return:      bool:           'true' on success, 'false' if out of memory.
+//------------------------------------------------------------------------------
+static bool h_lazy_set(entry_p par, entry_p arg)
+{
+    entry_p fn = lazy_fn(arg);
+    size_t cnt = 0;
+
+    // The values of the lazy parameters of the procedure the argument was
+    // written in, if any, as they are now, see lazy() in eval.c.
+    for(entry_p *sym = fn ? fn->symbols : NULL; sym && exists(*sym); sym++)
+    {
+        cnt++;
+    }
+
+    entry_p thk = DBG_ALLOC(calloc(1, sizeof(entry_t)));
+    entry_p *old = DBG_ALLOC(calloc(2, sizeof(entry_p)));
+    entry_p *val = cnt ? DBG_ALLOC(calloc(cnt + 1, sizeof(entry_p))) : NULL;
+
+    if(!thk || !old || (cnt && !val))
+    {
+        free(thk);
+        free(old);
+        free(val);
+        return false;
+    }
+
+    for(size_t i = 0; i < cnt; i++)
+    {
+        val[i] = fn->symbols[i]->type == LSYMBOL ? fn->symbols[i]->resolved :
+                 NULL;
+    }
+
+    // The argument and the values are not owned by the LAZY, refer to del().
+    thk->type = LAZY;
+    thk->resolved = arg;
+    thk->symbols = val;
+    thk->children = old;
+    thk->parent = par;
+    old[0] = par->resolved;
+    par->resolved = thk;
+    return true;
+}
+
+//------------------------------------------------------------------------------
+// Name:        h_lazy_restore
+// Description: Give the lazy parameters of a procedure back the values they had
+//              before a call, see n_gosub().
+// Input:       entry_p fn:     The procedure, a CUSTOM.
+//              entry_p *ina:   The arguments of the call.
+//              size_t cnt:     The number of arguments given to parameters.
+// Return:      -
+//------------------------------------------------------------------------------
+static void h_lazy_restore(entry_p fn, entry_p *ina, size_t cnt)
+{
+    for(size_t i = 0; i < cnt && exists(fn->symbols[i]) && exists(ina[i]); i++)
+    {
+        entry_p par = fn->symbols[i], thk = par->resolved;
+
+        if(par->type == LSYMBOL && thk && thk->type == LAZY &&
+           thk->parent == par)
+        {
+            par->resolved = thk->children[0];
+            thk->children[0] = NULL;
+            del(thk);
+        }
+    }
+}
+
+//------------------------------------------------------------------------------
 // (<procedure-name>)
 //
 // Trampoline function for invoking user defined procedures.
@@ -128,6 +202,7 @@ static bool h_param_set(entry_p par, entry_p val)
 entry_p n_gosub(entry_p contxt)
 {
     LG_ASSERT(s_sane(global(contxt), 0), end());
+
     bool strict = get_num(contxt, "@strict") == LG_TRUE;
 
     // Set if a variable has the name, see h_gosub_fmt().
@@ -136,8 +211,10 @@ entry_p n_gosub(entry_p contxt)
     // Search for a procedure that matches the reference name.
     for(entry_p *cus = global(contxt)->symbols; exists(*cus); cus++)
     {
-        // There should be nothing but variables and user procedures here.
-        LG_ASSERT((*cus)->type == CUSTOM || (*cus)->type == SYMBOL, end());
+        // There should be nothing but variables, lazy ones included, and user
+        // procedures here.
+        LG_ASSERT((*cus)->type == CUSTOM || (*cus)->type == ESYMBOL ||
+                  (*cus)->type == LSYMBOL, end());
 
         // Skip symbol if we don't have a match. Note that in sloppy mode the
         // ambiguous (sym) form is allowed where 'sym' can be either a user
@@ -149,7 +226,7 @@ entry_p n_gosub(entry_p contxt)
         }
 
         // See above. Ambiguous form.
-        if((*cus)->type == SYMBOL)
+        if((*cus)->type == ESYMBOL)
         {
             var = !h_gosub_predef(*cus);
             break;
@@ -162,6 +239,9 @@ entry_p n_gosub(entry_p contxt)
 
         // Copy parameter values to procedure context.
         entry_p *arg = fn->symbols, *ina = contxt->children;
+
+        // The number of arguments given to parameters, see h_lazy_restore().
+        size_t cnt = 0;
 
         if(arg && ina)
         {
@@ -178,14 +258,41 @@ entry_p n_gosub(entry_p contxt)
             //
             // (message (P_ADDMUL 1 2 3)) ; shows 9
             // (message (P_ADDMUL 4 5))   ; shows 27
+            //
+            // A lazy parameter (^name) gets the argument as written, resolved
+            // where the parameter is referred to, each time, see lazy() in
+            // eval.c. Unlike the others, it's local: it belongs to this call,
+            // and gets its old value back after it.
             while(exists(*arg) && exists(*ina))
             {
-                // Exit on OOM.
-                LG_ASSERT(h_param_set(*arg, resolve(*ina)), end());
+                if((*arg)->type == LSYMBOL)
+                {
+                    if(!h_lazy_set(*arg, *ina))
+                    {
+                        // Exit on OOM.
+                        h_lazy_restore(fn, contxt->children, cnt);
+                        PANIC(contxt);
+                        return end();
+                    }
+
+                    cnt++;
+                    arg++;
+                    ina++;
+                    continue;
+                }
+
+                if(!h_param_set(*arg, resolve(*ina)))
+                {
+                    // Exit on OOM.
+                    h_lazy_restore(fn, contxt->children, cnt);
+                    PANIC(contxt);
+                    return end();
+                }
 
                 // Turn function arguments into global variables.
                 push(global(contxt), *arg);
                 (*arg)->parent = fn;
+                cnt++;
 
                 // Continue until we have no more arguments or until the
                 // procedure doesn't take any more arguments.
@@ -202,6 +309,7 @@ entry_p n_gosub(entry_p contxt)
         {
             // We risk running out of stack if we don't abort.
             ERR(ERR_MAX_DEPTH, contxt->name);
+            h_lazy_restore(fn, contxt->children, cnt);
             return end();
         }
 
@@ -209,6 +317,7 @@ entry_p n_gosub(entry_p contxt)
         set_num(contxt, LG_PRCDEP, dep);
         entry_p ret = invoke(fn);
         set_num(contxt, LG_PRCDEP, dep - 1);
+        h_lazy_restore(fn, contxt->children, cnt);
         return ret;
     }
 
@@ -233,6 +342,20 @@ entry_p n_gosub(entry_p contxt)
 
     // Transform into a string format call. See description of h_gosub_fmt().
     return h_gosub_fmt(contxt);
+}
+
+//------------------------------------------------------------------------------
+// (^name)
+//
+// Run the lazy parameter or variable ^name, see lazy() in eval.c: unlike ^name
+// alone, a value, this is a statement, e.g. in a loop body.
+//------------------------------------------------------------------------------
+entry_p n_lazy(entry_p contxt)
+{
+    // The reference, an LSYMREF.
+    C_SANE(1, NULL);
+
+    return resolve(C_ARG(1));
 }
 
 //------------------------------------------------------------------------------
@@ -262,6 +385,15 @@ entry_p n_procedure(entry_p contxt)
     // Create global reference to arguments and reparent.
     for(entry_p *arg = cus->symbols; exists(*arg); arg++)
     {
+        // A lazy parameter is local to a call, see n_gosub(): it takes no
+        // value from a global variable and is not one itself. find_lazy()
+        // finds it in the procedure.
+        if((*arg)->type == LSYMBOL)
+        {
+            (*arg)->parent = cus;
+            continue;
+        }
+
         // A parameter is the global variable of that name. Like the CBM
         // installer 44.10, a variable that is already set keeps its value
         // when a procedure with a parameter of that name is defined: the
@@ -271,7 +403,7 @@ entry_p n_procedure(entry_p contxt)
         // #Documents) pass 0 (guideformat, issue #181).
         for(entry_p *old = dst->symbols; exists(*old); old++)
         {
-            if(*old != *arg && (*old)->type == SYMBOL && (*old)->resolved &&
+            if(*old != *arg && (*old)->type == ESYMBOL && (*old)->resolved &&
                !strcasecmp((*old)->name, (*arg)->name))
             {
                 // Exit on OOM.

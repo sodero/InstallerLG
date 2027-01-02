@@ -31,5 +31,9 @@ void retraced(entry_p list, entry_p val);
 void backed(entry_p cmd, entry_p val);
 entry_p resolve(entry_p entry);
 entry_p find_symbol(entry_p entry);
+entry_p find_lazy(entry_p entry);
+entry_p lazy_fn(entry_p entry);
+entry_p lazy(entry_p thk);
+bool lazy_var(entry_p ref, const char **var);
 
 #endif

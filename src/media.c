@@ -309,7 +309,7 @@ static int32_t h_create_id(entry_p contxt, int32_t mid)
     }
 
     // Create media ID and a symbol with the user defined name.
-    entry_p nid = new_number(mid), nsm = new_symbol(DBG_ALLOC(strdup(var)));
+    entry_p nid = new_number(mid), nsm = new_esymbol(DBG_ALLOC(strdup(var)));
 
     if(nid && nsm)
     {

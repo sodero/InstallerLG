@@ -95,3 +95,5 @@
 (if 1 () (debug "b")) ; "","","Line 1: Empty clause not allowed '()' 0",""
 (set @strict 0) (if 1 () (debug "b")) (debug "c") ; "","","c 1",""
 (if 0 () (debug "b")) ; "","","b 1","printf '(if 0 () 1)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
+(set ^c (= n 1)) (set n 1) (if ^c "y" "n"); "","","y",""
+(procedure P_IF ^c ^t ^e (if ^c (^t) (^e))) (P_IF 0 (debug "t") (debug "e")); "","","e 1",""

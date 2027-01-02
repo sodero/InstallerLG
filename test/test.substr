@@ -30,3 +30,4 @@
 (substr "abc" 1 1 9) ; "","","Line 1: Too many arguments 'substr' 0",""
 (substr "abc" 1 1) ; "","","b","printf '(if 0 (substr a 1 2 3))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
 (substr "abc" 1 1) ; "","","b","printf '(substr a 1 2 3)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 10 && rm _w"
+(set ^x (cat "ab" "cd")) (substr ^x 1 2); "","","bc",""

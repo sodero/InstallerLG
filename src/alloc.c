@@ -104,14 +104,14 @@ entry_p new_string(char *name)
 }
 
 //------------------------------------------------------------------------------
-// Name:        new_symbol
-// Description: Allocate SYMBOL.
+// Name:        new_esymbol
+// Description: Allocate ESYMBOL.
 // Input:       char *name: The name of the symbol. The string won't be copied
 //                          and it will be free:d by del() so it must be
 //                          allocated by the calling function.
-// Return:      entry_p:    A SYMBOL on success, NULL otherwise.
+// Return:      entry_p:    An ESYMBOL on success, NULL otherwise.
 //------------------------------------------------------------------------------
-entry_p new_symbol(char *name)
+entry_p new_esymbol(char *name)
 {
     // We rely on everything being set to '0'
     entry_p entry = DBG_ALLOC(calloc(1, sizeof(entry_t)));
@@ -120,7 +120,7 @@ entry_p new_symbol(char *name)
     {
         // The value of the symbol will dangle until the first (set).
         entry->resolved = end();
-        entry->type = SYMBOL;
+        entry->type = ESYMBOL;
         entry->name = name;
         return entry;
     }
@@ -225,15 +225,15 @@ entry_p new_custom(char *name, int32_t line, entry_p sym, entry_p chl)
 }
 
 //------------------------------------------------------------------------------
-// Name:        new_symref
-// Description: Allocate SYMREF, a reference to a symbol / variable.
+// Name:        new_esymref
+// Description: Allocate ESYMREF, a reference to a symbol / variable.
 // Input:       char *name:     The name of the referenced symbol. This string
 //                              won't be copied and it will be free:d by del()
 //                              so it must be allocated by the calling function.
 //              int32_t line:   The source code line number.
-// Return:      entry_p:        A SYMREF on success, NULL otherwise.
+// Return:      entry_p:        An ESYMREF on success, NULL otherwise.
 //------------------------------------------------------------------------------
-entry_p new_symref(char *name, int32_t line)
+entry_p new_esymref(char *name, int32_t line)
 {
     // We rely on everything being set to '0'
     entry_p entry = DBG_ALLOC(calloc(1, sizeof(entry_t)));
@@ -242,7 +242,7 @@ entry_p new_symref(char *name, int32_t line)
     // in error messages when referring to non existing symbols in strict mode.
     if(DBG_ADDR(name) && entry && (line > 0))
     {
-        entry->type = SYMREF;
+        entry->type = ESYMREF;
         entry->name = name;
         entry->id = line;
         return entry;
@@ -254,6 +254,45 @@ entry_p new_symref(char *name, int32_t line)
 
     (void) PANIC(NULL);
     return NULL;
+}
+
+//------------------------------------------------------------------------------
+// Name:        new_lsymbol
+// Description: Allocate LSYMBOL, a lazy parameter (^name) of a procedure, see
+//              n_gosub(), or a lazy variable, see n_set().
+// Input:       char *name:     The name, see new_esymbol().
+// Return:      entry_p:        An LSYMBOL on success, NULL otherwise.
+//------------------------------------------------------------------------------
+entry_p new_lsymbol(char *name)
+{
+    entry_p entry = new_esymbol(name);
+
+    if(entry)
+    {
+        entry->type = LSYMBOL;
+    }
+
+    return entry;
+}
+
+//------------------------------------------------------------------------------
+// Name:        new_lsymref
+// Description: Allocate LSYMREF, a reference to a lazy name (^name), a lazy
+//              parameter or variable.
+// Input:       char *name:     The name, see new_esymref().
+//              int32_t line:   The source code line number.
+// Return:      entry_p:        An LSYMREF on success, NULL otherwise.
+//------------------------------------------------------------------------------
+entry_p new_lsymref(char *name, int32_t line)
+{
+    entry_p entry = new_esymref(name, line);
+
+    if(entry)
+    {
+        entry->type = LSYMREF;
+    }
+
+    return entry;
 }
 
 //------------------------------------------------------------------------------
@@ -577,7 +616,8 @@ entry_p merge(entry_p dst, entry_p src)
 static bool push_symbol(entry_p dst, entry_p src)
 {
     // Symbols and user-defined procedures are treated as equals.
-    return ((src->type == SYMBOL || src->type == CUSTOM) &&
+    return ((src->type == ESYMBOL || src->type == LSYMBOL ||
+             src->type == CUSTOM) &&
             (dst->type == CONTXT || dst->type == CUSTOM));
 }
 

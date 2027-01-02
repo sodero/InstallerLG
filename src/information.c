@@ -54,7 +54,7 @@ static void h_debug_all(entry_p contxt)
         entry_p res = NULL;
 
         // Set non strict mode when resolving symbol references.
-        if((*cur)->type == SYMREF)
+        if((*cur)->type == ESYMREF || (*cur)->type == LSYMREF)
         {
             // Save level of strictness.
             int32_t mode = get_num(contxt, "@strict");

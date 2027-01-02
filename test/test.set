@@ -100,3 +100,8 @@
 (procedure P_X) (set x 5) (set x (P_X)) (cat "[" x "]" (BITAND x 1) (if x "T" "F")) ; "","","[]0F",""
 (set @strict 0) (set x 5 y 6) (set x nosuch y 7) (cat "[" x "]" y) ; "","","[]7",""
 (set @strict 0) (set x 1023) (set x nosuch) (askoptions (prompt "p") (help "h") (default (BITAND x 1)) (choices "C" "" "")) ; "","|","p 1 [ ] C [Proceed] / Abort / ? > 0",""
+(set n 1 ^b (* n 10)) (set n 2) (+ ^b); "","","20",""
+(set ^b 1) (set ^b 2) (+ ^b); "","","2",""
+(set ^a (+ x 1) x 5) (+ ^a); "","","6",""
+(set ^x 3) (set y ^x) (set ^x 4) (+ y ^x); "","","7",""
+(set @strict 0) (cat ^undefined "x"); "","","x",""
