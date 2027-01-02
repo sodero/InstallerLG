@@ -20,3 +20,5 @@
 (set s "") (foreach "_fed_" "p" (set s (cat s @each-type))) (debug s) ; "rm -Rf _fed_ && mkdir _fed_ && touch _fed_/b _fed_/AboutWindow _fed_/Aboutbox _fed_/a _fed_/zz _fed_/_x && mkdir _fed_/C _fed_/0d","","11111122 1","rm -Rf _fed_"
 (cat (set n 0) (foreach "_fed_" "p" (set n (+ n 1))) "|" n) ; "rm -Rf _fed_ && mkdir _fed_ && touch _fed_/a _fed_/b","","0|2","rm -Rf _fed_"
 (cat (set n 0) (foreach "_fed_" "p" (set n (+ n 1))) "|" n) ; "rm -Rf _fed_ && mkdir _fed_","","0|0","rm -Rf _fed_"
+(procedure P_EACH ^body (foreach "_fel_" "#?" (^body))) (set n 0) (P_EACH (set n (+ n 1))) (+ n); "rm -Rf _fel_ && mkdir _fel_ && touch _fel_/a && touch _fel_/b && touch _fel_/c","","3","rm -Rf _fel_"
+(set n 0 ^cnt (set n (+ n 1))) (foreach "_fel_" "#?" (^cnt)) (+ n); "rm -Rf _fel_ && mkdir _fel_ && touch _fel_/a && touch _fel_/b && touch _fel_/c","","3","rm -Rf _fel_"

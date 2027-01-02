@@ -48,3 +48,5 @@
 (set @strict 0) (cat) (debug "x") ; "","","x 1",""
 (cat "a") ; "","","a","printf '(if 0 (cat))' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
 (cat "a") ; "","","a","printf '(cat)' > _w && test $($prg _w SYNTAX 2> /dev/null || echo $?) = 5 && rm _w"
+(set s "a" ^x (cat s "b")) (set s "c") (cat ^x ^x); "","","cbcb",""
+(procedure P_CAT ^s (cat ^s ^s)) (set n 0) (P_CAT (set n (+ n 1))); "","","12",""

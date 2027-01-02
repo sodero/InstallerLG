@@ -25,3 +25,5 @@
 (set a 1) (while (<= a 1) (set a (+ a 1)) 4 5) (+ a) ; "","","2",""
 (set a 1) (cat "[" (while (< a 2) (set a (+ a 1)) 5) "]") ; "","","[]",""
 (set a 1) (cat "[" (while (< a 2) (set a (+ a 1))) "]" a) ; "","","[]2",""
+(set i 0 ^more (< i 3)) (while ^more (set i (+ i 1))) (+ i); "","","3",""
+(procedure P_WH ^c ^b (while ^c (^b))) (set i 0) (P_WH (< i 4) (set i (+ i 1))) (+ i); "","","4",""

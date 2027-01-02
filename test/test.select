@@ -25,3 +25,5 @@
 (+ 1 (select 2 "1" "2")) ; "","","Line 1: No such item '2' 0",""
 ("%s" (select 1 "1" "2")) ; "","","2",""
 ("%s" (select 0 "one" "two")) ; "","","one",""
+(set ^i (+ n 1) n 1) (select ^i "a" "b" "c"); "","","c",""
+(procedure P_SEL ^i (select ^i "a" "b")) (P_SEL (+ 0 1)); "","","b",""

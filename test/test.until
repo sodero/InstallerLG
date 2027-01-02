@@ -37,3 +37,5 @@
 (set a 0) (until (> a 1) (set a (+ a 1)) 7 (set a (+ a 1))) (+ a) ; "","","2",""
 (set a 1) (cat "[" (until (> a 1) (set a (+ a 1)) 5) "]") ; "","","[]",""
 (set a 1) (cat "[" (until (> a 1) (set a (+ a 1))) "]" a) ; "","","[]2",""
+(set i 0 ^done (= i 3)) (until ^done (set i (+ i 1))) (+ i); "","","3",""
+(procedure P_UN ^c ^b (until ^c (^b))) (set i 0) (P_UN (= i 2) (set i (+ i 1))) (+ i); "","","2",""
